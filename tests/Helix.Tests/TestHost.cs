@@ -43,7 +43,7 @@ public static class TestHost
         {
             SourceFiles = sources,
             AsLibrary = true,
-            ArchiveName = HelixFormat.BclName,
+            ArchiveName = HelixFormat.CoreLibName,
             OutputPath = outputPath,
             IncludeSource = false,
             BaseDirectory = bclDir,

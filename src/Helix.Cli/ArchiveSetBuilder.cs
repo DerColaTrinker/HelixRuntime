@@ -67,7 +67,7 @@ public static class ArchiveSetBuilder
         }
         else
         {
-            errors.Add("Basisklassenbibliothek (Helix.Bcl.lib.hxa) wurde nicht gefunden – bitte publish.sh/publish.cmd ausführen oder --bcl angeben.");
+            errors.Add("Basisklassenbibliothek (libs/core.lib.hxa) wurde nicht gefunden – bitte publish.sh/publish.cmd ausführen oder --bcl angeben.");
         }
 
         var set = ArchiveSet.Create(readersInOrder);

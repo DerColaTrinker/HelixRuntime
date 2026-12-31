@@ -3,8 +3,8 @@
 # publish.sh – baut die Helix-Toolchain als selbstständige Distribution.
 #
 # Ergebnis: publish/<rid>/ mit
-#   - helix            (einzelne, eigenständige Binary – .NET ist eingebettet)
-#   - Helix.Bcl.lib.hxa (Basisklassenbibliothek, mit dem frischen helix gebaut)
+#   - helix                (einzelne, eigenständige Binary – .NET ist eingebettet)
+#   - libs/core.lib.hxa    (Basisklassenbibliothek, mit dem frischen helix gebaut)
 #
 # Verwendung:  ./publish.sh [rid]
 #   rid = Runtime-Identifier, z. B. linux-x64 (Standard) oder linux-arm64
@@ -30,15 +30,16 @@ dotnet publish "$SCRIPT_DIR/src/Helix.Cli/Helix.Cli.csproj" \
 
 # 2) Die Basisklassenbibliothek mit dem frisch gebauten helix übersetzen –
 #    Bootstrapping: Das Werkzeug baut seine eigene Standardbibliothek.
+#    Sie liegt im libs/-Unterordner, wo die Runtime sie findet.
 "$PUBLISH_DIR/helix" build --lib "$SCRIPT_DIR/bcl" \
-    --name Helix.Bcl \
-    --out "$PUBLISH_DIR/Helix.Bcl.lib.hxa" \
+    --name core \
+    --out "$PUBLISH_DIR/libs/core.lib.hxa" \
     --no-src
 
 echo ""
 echo "==> Fertig: $PUBLISH_DIR"
-echo "    helix               (Toolchain)"
-echo "    Helix.Bcl.lib.hxa   (Basisklassenbibliothek)"
+echo "    helix                (Toolchain)"
+echo "    libs/core.lib.hxa    (Basisklassenbibliothek)"
 echo ""
 echo "Schnelltest:"
 echo "  cd \"$PUBLISH_DIR\" && ./helix version"

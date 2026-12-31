@@ -34,7 +34,7 @@ vollständig kompiliert und ausgeführt werden kann.
 | Dependency-Auflösung v1 | Keine transitiven Abhängigkeiten, kein Versions-Solver – Referenzen sind eine Dateiliste |
 | Debugger | REPL: Breakpoints, step/next/finish, backtrace, locals, print, list |
 | Build-System | Konvention statt Projektdatei: `src/` als Quellordner, Ausgabename = Ordnername, `libs/` für Referenzen |
-| BCL | In HCS selbst geschrieben (`bcl/`), wird zu `Helix.Bcl.lib.hxa` kompiliert; native Funktionen der Runtime werden über `extern`-Methoden (Intrinsics) erreicht |
+| BCL | In HCS selbst geschrieben (`bcl/`), wird zu `libs/core.lib.hxa` neben dem helix-Programm kompiliert; native Funktionen der Runtime werden über `extern`-Methoden (Intrinsics) erreicht |
 | Kommentare | Quellcodekommentare auf Deutsch (Lernprojekt) |
 | C#-Konvention | Pro C#-Type eine eigene Datei |
 

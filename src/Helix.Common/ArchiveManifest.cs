@@ -9,7 +9,7 @@ public sealed class ArchiveManifest
     /// <summary>Formatversion des Archivs (aktuell immer 1).</summary>
     public int FormatVersion { get; set; } = HelixFormat.FormatVersion;
 
-    /// <summary>Name des Archivs, z. B. "MeineApp" oder "Helix.Bcl".</summary>
+    /// <summary>Name des Archivs, z. B. "MeineApp" oder "core" (Basisklassenbibliothek).</summary>
     public string Name { get; set; } = "";
 
     /// <summary>Frei wählbare Versionsangabe, z. B. "1.0.0".</summary>
