@@ -701,6 +701,8 @@ Alle drei sind structs mit einem `long`-Feld (Ticks).
 
 ### Ein-/Ausgabe
 
+**Dateien und Ordner** (Bequem-Funktionen):
+
 ```hx
 using System.IO;
 
@@ -714,6 +716,51 @@ string[] dateien = Directory.GetFiles("ordner");
 string[] ordner = Directory.GetDirectories(".");
 if (Directory.Exists("ordner")) { Directory.Delete("ordner"); }
 ```
+
+**Stream-System** (alle Klassen in `System.IO`, komplett in HCS
+implementiert – keine neuen VM-Intrinsics):
+
+```
+Stream (abstract)                     StreamReader (abstract)    StreamWriter (abstract)
+├── MemoryStream                      ├── TextStreamReader       ├── TextStreamWriter
+│   (später: FileStream)              └── BinaryStreamReader     └── BinaryStreamWriter
+```
+
+```hx
+MemoryStream ms = new MemoryStream();
+TextStreamWriter raus = new TextStreamWriter(ms);
+raus.WriteLine("Hallo ÄÖÜ");            // UTF-8-kodiert (1–3 Bytes je Zeichen)
+
+ms.Position = 0;                         // zurückspulen
+TextStreamReader rein = new TextStreamReader(ms);
+string zeile = rein.ReadLine();          // "Hallo ÄÖÜ"
+string alles = rein.ReadAll();
+
+// Binär: typisierte Werte, little-endian, signiert
+BinaryStreamWriter bin = new BinaryStreamWriter(ms);
+bin.WriteInt(42);
+bin.WriteLong(9000000000L);
+bin.WriteString("Grüße");                // int-Längenpräfix + UTF-8-Bytes
+
+ms.Position = 0;
+BinaryStreamReader binIn = new BinaryStreamReader(ms);
+int x = binIn.ReadInt();
+long l = binIn.ReadLong();
+string s = binIn.ReadString();
+```
+
+| Klasse | Wesentliche Member |
+|---|---|
+| `Stream` | `Read(buf, off, n)` → Anzahl (0 = Ende), `Write(buf, off, n)`, `Seek(pos)`, `ReadByte()` (−1 = Ende), `WriteByte(w)`, `CanRead/CanWrite/CanSeek/Length/Position`, `Close()` |
+| `MemoryStream` | wachsender Bytepuffer im Speicher, `ToArray()`, `SetLength(n)` |
+| `StreamReader` | Basis aller Leser: `ReadByte()`, `BasisStream`, `Close()` |
+| `TextStreamReader` | `ReadChar()` (int, −1 = Ende), `ReadLine()` (null = Ende; erkennt `\n` und `\r\n`), `ReadAll()` |
+| `TextStreamWriter` | `Write(text)`, `WriteChar(c)`, `WriteLine()`, `WriteLine(text)` |
+| `BinaryStreamReader` | `ReadByteWert()`, `ReadBool()`, `ReadChar()`, `ReadInt()`, `ReadLong()`, `ReadString()` |
+| `BinaryStreamWriter` | `WriteByteWert(w)`, `WriteBool(b)`, `WriteChar(c)`, `WriteInt(i)`, `WriteLong(l)`, `WriteString(s)` |
+
+Binärformat (wie .NETs BinaryWriter): Zahlen little-endian und signiert,
+Strings mit `int`-Präfix der UTF-8-Bytelänge (Nicht die Zeichenanzahl!).
 
 ### Utilities
 

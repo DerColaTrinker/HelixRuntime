@@ -45,6 +45,7 @@ public static class EndToEndTests
         tests.Add(("Reflection (Packages inspizieren)", TestReflection));
         tests.Add(("Exception.StackTrace (Fangstelle)", TestExceptionStackTrace));
         tests.Add(("Bitweise Operatoren (& | ^ ~ << >>)", TestBitwiseOperators));
+        tests.Add(("Stream-System (Memory/Text/Binary)", TestStreamSystem));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1974,6 +1975,91 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "2\n7\n5\n-7\n16\n4\n-4\n1099511627776\n-6\n-128\n200\n65\n3\n32\ntrue\ntrue\ntrue\nfalse\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestStreamSystem()
+    {
+        string source = """
+            using System;
+            using System.IO;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // ---- MemoryStream: Roh-Bytes + Position ----
+                        MemoryStream ms = new MemoryStream();
+                        ms.WriteByte(65);
+                        ms.WriteByte(66);
+                        ms.WriteByte(67);
+                        Console.WriteLine(ms.Length);          // 3
+                        Console.WriteLine(ms.Position);        // 3
+                        ms.Seek(0);
+                        Console.WriteLine(ms.ReadByte());      // 65
+                        Console.WriteLine(ms.ReadByte() == -1 == false);  // noch Daten
+                        ms.Position = 2;
+                        Console.WriteLine(ms.ReadByte());      // 67
+                        Console.WriteLine(ms.ReadByte() == -1);  // Ende
+
+                        // ---- Text: UTF-8 mit Umlauten ----
+                        MemoryStream textSpeicher = new MemoryStream();
+                        TextStreamWriter raus = new TextStreamWriter(textSpeicher);
+                        raus.WriteLine("Erste Zeile");
+                        raus.WriteLine("Umlaute: ÄÖÜ äöü ß");
+                        raus.Write("Rest");
+                        raus.Close();
+
+                        textSpeicher.Position = 0;
+                        TextStreamReader rein = new TextStreamReader(textSpeicher);
+                        string z1 = rein.ReadLine();
+                        string z2 = rein.ReadLine();
+                        Console.WriteLine(z1);                 // Erste Zeile
+                        Console.WriteLine(z2.Length);          // 18 (Zeichen, nicht Bytes)
+                        Console.WriteLine(rein.ReadAll());     // Rest
+                        Console.WriteLine(rein.ReadLine() == null);  // Ende
+
+                        // ---- Binär: Little-Endian, signed, Strings ----
+                        MemoryStream binSpeicher = new MemoryStream();
+                        BinaryStreamWriter bin = new BinaryStreamWriter(binSpeicher);
+                        bin.WriteInt(42);
+                        bin.WriteInt(-123456);
+                        bin.WriteLong(9000000000L);
+                        bin.WriteLong(-9000000000L);
+                        bin.WriteBool(true);
+                        bin.WriteString("Grüße");
+                        bin.Close();
+
+                        binSpeicher.Position = 0;
+                        BinaryStreamReader binIn = new BinaryStreamReader(binSpeicher);
+                        Console.WriteLine(binIn.ReadInt());            // 42
+                        Console.WriteLine(binIn.ReadInt());            // -123456
+                        Console.WriteLine(binIn.ReadLong());           // 9000000000
+                        Console.WriteLine(binIn.ReadLong());           // -9000000000
+                        Console.WriteLine(binIn.ReadBool());           // true
+                        Console.WriteLine(binIn.ReadString());         // Grüße
+
+                        // ---- Breitenkonvertierung: long-Arithmetik ----
+                        long wert = 0;
+                        wert = wert + 9000000000L;
+                        Console.WriteLine(wert);               // 9000000000
+                        wert = wert - 1;
+                        Console.WriteLine(wert);               // 8999999999
+                        double d = 5;                           // int -> double
+                        d = d / 2;
+                        Console.WriteLine(d);                   // 2.5
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "3\n3\n65\ntrue\n67\ntrue\nErste Zeile\n18\nRest\ntrue\n42\n-123456\n9000000000\n-9000000000\ntrue\nGrüße\n9000000000\n8999999999\n2.5\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

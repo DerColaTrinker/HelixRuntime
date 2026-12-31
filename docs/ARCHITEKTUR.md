@@ -174,6 +174,13 @@ Alle Werte zur Laufzeit sind `object?` (boxed): `int`, `long`, `double`,
 `char`, `byte`, `bool`, `string`, Arrays, Instanzen, Delegates, `null`.
 Deshalb sind generische Rümpfe **einmal** kompiliert ausführbar.
 
+**Breitenkonvertierung bei Zuweisung:** Da die VM dynamisch speichert,
+emittiert der Emitter bei Zuweisungen an `long`/`double`-Ziele einen
+`CastClass`, wenn der Wert enger typisiert ist (int → long, int/long →
+double) – bei Feldern, lokalen Variablen, Parametern und Aufrufargumenten.
+Sonst würde `long x = 0; x << 40` mit int-Maske (31 statt 63) rechnen und
+`double d = 5; d / 2` ganzzahlig dividieren.
+
 ### Opcode-Kategorien (55 Opcodes)
 
 | Gruppe | Opcodes |

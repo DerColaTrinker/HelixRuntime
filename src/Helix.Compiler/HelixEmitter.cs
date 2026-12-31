@@ -322,6 +322,10 @@ public sealed class HelixEmitter
                         if (declarator.Initializer != null)
                         {
                             EmitExpression(declarator.Initializer, code, recordLine);
+                            // int -> long/double: Repräsentation anpassen,
+                            // damit die Variable wirklich den deklarierten
+                            // Typ trägt (wichtig für << >>, Division, …).
+                            EmitBreitenKonvertierung(localSymbol.Type, declarator.Initializer, code);
                         }
                         else
                         {
@@ -1212,6 +1216,32 @@ public sealed class HelixEmitter
         _ => HelixOpCode.Nop,
     };
 
+    /// <summary>
+    /// Fügt eine implizite Repräsentations-Umwandlung ein, wenn ein Wert
+    /// einem breiteren Zieltyp zugewiesen wird (int/byte/char → long,
+    /// int/byte/char/long → double). Die VM speichert Werte dynamisch –
+    /// ohne Cast würde eine long-Variable mit einem int weiterarbeiten
+    /// (falsche Verschiebe-Masken, int-Überlauf bei Arithmetik).
+    /// </summary>
+    private void EmitBreitenKonvertierung(TypeSymbol? ziel, ExpressionSyntax wert, CodeBuffer code)
+    {
+        if (ziel is null || wert.BoundType is null) return;
+        var von = wert.BoundType.Primitive;
+        if (ziel.FullName == "long"
+            && von is HelixPrimitiveKind.Int or HelixPrimitiveKind.Byte or HelixPrimitiveKind.Char)
+        {
+            code.Op(HelixOpCode.CastClass);
+            code.U32(AddTypeRef(_binder.LongType));
+        }
+        else if (ziel.FullName == "double"
+            && von is HelixPrimitiveKind.Int or HelixPrimitiveKind.Byte
+                or HelixPrimitiveKind.Char or HelixPrimitiveKind.Long)
+        {
+            code.Op(HelixOpCode.CastClass);
+            code.U32(AddTypeRef(_binder.DoubleType));
+        }
+    }
+
     private void EmitAssignment(AssignmentExpressionSyntax assignment, CodeBuffer code, Action<SourceSpan> recordLine)
     {
         bool isCompound = assignment.Op != AssignmentOperatorKind.Assign;
@@ -1248,6 +1278,8 @@ public sealed class HelixEmitter
                 else
                 {
                     EmitExpression(assignment.Value, code, recordLine);
+                    // int -> long/double: Repräsentation anpassen (siehe oben).
+                    EmitBreitenKonvertierung(local.Type, assignment.Value, code);
                 }
                 code.Op(HelixOpCode.StLoc);
                 code.U16((ushort)local.Slot);
@@ -1264,6 +1296,7 @@ public sealed class HelixEmitter
                 else
                 {
                     EmitExpression(assignment.Value, code, recordLine);
+                    EmitBreitenKonvertierung(parameter.Type, assignment.Value, code);
                 }
                 code.Op(HelixOpCode.StArg);
                 code.U16((ushort)parameter.Slot);
@@ -1288,25 +1321,23 @@ public sealed class HelixEmitter
                         code.U32(AddFieldRef(field));
                     }
                 }
+                else if (field.IsStatic)
+                {
+                    EmitExpression(assignment.Value, code, recordLine);
+                    EmitBreitenKonvertierung(field.Type, assignment.Value, code);
+                    code.Op(HelixOpCode.StSFld);
+                    code.U32(AddFieldRef(field));
+                }
                 else
                 {
-                    // Empfänger ZUERST, dann der Wert (StFld poppt value oben).
-                    if (!field.IsStatic)
-                    {
-                        code.Op(HelixOpCode.LdArg);
-                        code.U16(0); // this
-                    }
+                    // Implizit this: Empfänger zuerst, dann der Wert
+                    // (StFld poppt den Wert von oben).
+                    code.Op(HelixOpCode.LdArg);
+                    code.U16(0);
                     EmitExpression(assignment.Value, code, recordLine);
-                    if (field.IsStatic)
-                    {
-                        code.Op(HelixOpCode.StSFld);
-                        code.U32(AddFieldRef(field));
-                    }
-                    else
-                    {
-                        code.Op(HelixOpCode.StFld);
-                        code.U32(AddFieldRef(field));
-                    }
+                    EmitBreitenKonvertierung(field.Type, assignment.Value, code);
+                    code.Op(HelixOpCode.StFld);
+                    code.U32(AddFieldRef(field));
                 }
                 break;
 
@@ -1617,12 +1648,17 @@ public sealed class HelixEmitter
 
         for (int i = 0; i < method.Parameters.Count; i++)
         {
+            var parameter = method.Parameters[i];
             if (i < arguments.Count)
             {
-                EmitExpression(arguments[i], code, recordLine);
+                var argument = arguments[i];
+                EmitExpression(argument, code, recordLine);
+                // int -> long/double-Parameter: Repräsentation anpassen.
+                EmitBreitenKonvertierung(parameter.Type, argument, code);
             }
-            else if (method.Parameters[i].DefaultValue is LiteralExpressionSyntax defaultValue)
+            else if (parameter.DefaultValue is LiteralExpressionSyntax defaultValue)
             {
+                // Optionale Parameter: Default-Wert als Konstante.
                 EmitConstant(defaultValue, code);
             }
         }

@@ -344,6 +344,18 @@ public sealed class VirtualMachine
                                 _ => l % r,
                             });
                         }
+                        else if (frame.Stack[frame.Sp - 1] is long || frame.Stack[frame.Sp - 2] is long)
+                        {
+                            // Long-Arithmetik (ein Operand long -> beide promoted).
+                            long r = AsLong(frame.Pop()), l = AsLong(frame.Pop());
+                            frame.Push(op switch
+                            {
+                                HelixOpCode.Sub => unchecked(l - r),
+                                HelixOpCode.Mul => unchecked(l * r),
+                                HelixOpCode.Div => l == long.MinValue && r == -1 ? l : (r == 0 ? ThrowDivideByZero(frame) : l / r),
+                                _ => r == 0 ? ThrowDivideByZero(frame) : l % r,
+                            });
+                        }
                         else
                         {
                             int r = RequireInt(frame, frame.Pop(), op);
@@ -701,7 +713,7 @@ public sealed class VirtualMachine
                         object? value = frame.Pop();
 
                         // Numerische Umwandlungen (explizite Casts wie (int)d):
-                        if (targetName == "double" && value is int or char) { frame.Push(AsDouble(value)); break; }
+                        if (targetName == "double" && value is int or char or long) { frame.Push(AsDouble(value)); break; }
                         if (targetName == "long" && value is int or char or byte) { frame.Push(AsLong(value)); break; }
                         if (targetName == "int" && value is long l2) { frame.Push((int)l2); break; }
                         if (targetName == "int" && value is double d2) { frame.Push((int)d2); break; }
