@@ -327,6 +327,34 @@ Delegates funktionieren end-to-end (Deklaration, Instanziierung
 im Parser/Binder (Typparameter in delegate-Deklarationen) und die
 Duplikatprüfung akzeptiert `Action` + `Action<T>` nebeneinander.
 
+## 10f. Phase F: Reflection (✅)
+
+**Packages (= Assemblys in .NET):** Jede .hxa-Datei trägt ihre vollständigen
+Metadaten bereits in sich (die .hxt-Typdefinitionen: Name, Flags, Basis,
+Felder, Methoden mit Parametertypen, Properties, Interfaces) – Reflection
+liest genau diese Daten.
+
+**BCL-API (System.Reflection):** `Package`, `TypeInfo`, `MethodInfo`,
+`FieldInfo`, `PropertyInfo` – HCS-Wrapper mit Gettern für alle Metadaten
+plus Bequem-Wrapper (IsPublic, IsStruct, HasGetter, …, GetMethods() als
+Arrays). Konvention wie bei System.Type: Feld 0 der Wrapper-Instanz trägt
+das Handle (bzw. Feld 0/1 bei Member-Wrappern).
+
+**VM-Seite:** ~40 Intrinsics als dünne Leser der Archiv-Metadaten
+(Package::LoadPackage/Current/Get*, TypeInfo::Get*, MethodInfo::Get*, …).
+Handles sind Indizes in zwei VM-Registrierungen (_reflectionPackages,
+_reflectionTypes).
+
+**LoadPackage ohne Kontext-Effect:** Geladene Packages landen NICHT im
+Archiv-Set der VM – sie sind nur lesbar. Man kann fremde Packages
+inspizieren (z. B. die BCL), ohne Typkonflikte zu riskieren oder die
+Ausführung zu beeinflussen.
+
+**Bugfix dabei:** Struct-Flags fehlten im Archiv (type.Flags wurde im
+Binder nicht aktualisiert) – Reflection zeigte IsStruct=false. Jetzt
+korrekt; IsValueType wurde bisher nur über die ValueType-Basisklasse
+abgeleitet.
+
 **System.Delegate als Basisklasse:** Alle delegate-Deklarationen erben
 implizit von der BCL-Klasse `System.Delegate` (wie in .NET). Member:
 `GetName()` (Methodenname), `GetTarget()` (Empfänger, null bei statisch),

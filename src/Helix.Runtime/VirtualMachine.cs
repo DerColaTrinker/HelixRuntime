@@ -991,6 +991,65 @@ public sealed class VirtualMachine
     };
 
     // ==================================================================
+    // Reflection: Packages inspizieren
+    //
+    // LoadPackage lädt eine .hxa-Datei NUR zum Lesen der Metadaten – sie
+    // wird NICHT in das Archiv-Set der VM aufgenommen und kann keine Typen
+    // liefern, die im laufenden Programm ausführbar wären. So lassen sich
+    // fremde Packages inspizieren, ohne den Ausführungskontext zu ändern.
+    // ==================================================================
+
+    private readonly List<ArchiveReader> _reflectionPackages = new();
+    private readonly List<TypeDefinition> _reflectionTypes = new();
+
+    /// <summary>Registriert ein Package für Reflection (Deduplizierung per Referenz).</summary>
+    public int ReflectionRegisterPackage(ArchiveReader reader)
+    {
+        int index = _reflectionPackages.IndexOf(reader);
+        if (index >= 0) return index;
+        _reflectionPackages.Add(reader);
+        return _reflectionPackages.Count - 1;
+    }
+
+    /// <summary>Liefert das Package zu einem Handle.</summary>
+    public ArchiveReader ReflectionGetPackage(int handle)
+    {
+        if (handle < 0 || handle >= _reflectionPackages.Count)
+            throw new HelixRuntimeException($"Unbekanntes Package-Handle {handle}.");
+        return _reflectionPackages[handle];
+    }
+
+    /// <summary>Registriert eine Typdefinition für Reflection.</summary>
+    public int ReflectionRegisterType(TypeDefinition definition)
+    {
+        _reflectionTypes.Add(definition);
+        return _reflectionTypes.Count - 1;
+    }
+
+    /// <summary>Liefert die Typdefinition zu einem Handle.</summary>
+    public TypeDefinition ReflectionGetType(int handle)
+    {
+        if (handle < 0 || handle >= _reflectionTypes.Count)
+            throw new HelixRuntimeException($"Unbekanntes Typ-Handle {handle}.");
+        return _reflectionTypes[handle];
+    }
+
+    /// <summary>
+    /// Erzeugt eine Instanz einer BCL-Klasse und füllt die Instanzfelder
+    /// (Konvention: Feld 0 = Handle, wie bei System.Type).
+    /// </summary>
+    public HelixInstance CreateInstanceWithFields(string typeName, params object?[] fieldValues)
+    {
+        var typ = Archives.LoadType(typeName);
+        var instance = Heap.Allocate(typ);
+        for (int i = 0; i < fieldValues.Length && i < instance.Fields.Length; i++)
+        {
+            instance.Fields[i] = fieldValues[i];
+        }
+        return instance;
+    }
+
+    // ==================================================================
     // GC-Roots und Debugger-Unterstützung
     // ==================================================================
 

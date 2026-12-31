@@ -42,6 +42,7 @@ public static class EndToEndTests
         tests.Add(("Delegates (Methoden als Werte)", TestDelegates));
         tests.Add(("BCL-Delegates (Action, Func)", TestBclDelegates));
         tests.Add(("System.Delegate Basisklasse (GetName/GetTarget)", TestSystemDelegateBasisklasse));
+        tests.Add(("Reflection (Packages inspizieren)", TestReflection));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1782,6 +1783,99 @@ public static class EndToEndTests
         string expected = "Addiere\nZieheAb\ntrue\ntrue\ndelegate: Addiere\ntrue\n5\n6\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestReflection()
+    {
+        string source = """
+            using System;
+            using System.Reflection;
+
+            namespace Demo
+            {
+                public struct Punkt
+                {
+                    public int X { get; }
+                    public Punkt(int x) { this.X = x; }
+                }
+
+                public enum Farbe { Rot, Gruen }
+
+                public class App
+                {
+                    public int Zaehler;
+                    private int geheim;
+                    public string Name { get; }
+                    public int Breite { get; set; }
+
+                    public int Verdopple(int x) { return x * 2; }
+                    public static int Addiere(int a, int b) { return a + b; }
+                }
+
+                public class Program
+                {
+                    public static void Main(string[] args)
+                    {
+                        // Das laufende Package inspizieren.
+                        Package ich = Package.Current();
+                        Console.WriteLine(ich.GetName() == "Tests" || ich.GetName().Length > 0);
+
+                        TypeInfo punkt = ich.FindType("Demo.Punkt");
+                        Console.WriteLine(punkt.IsStruct);
+                        Console.WriteLine(punkt.GetBaseTypeName());
+
+                        Console.WriteLine(ich.FindType("Demo.Farbe").IsEnum);
+                        Console.WriteLine(ich.FindType("Demo.App").IsClass);
+
+                        // Member-Details von App
+                        TypeInfo app = ich.FindType("Demo.App");
+                        Console.WriteLine(app.GetFieldCount());        // Zaehler, geheim, Name-Backing, Breite-Backing
+                        Console.WriteLine(app.GetProperties().Length); // Name, Breite
+
+                        PropertyInfo breite = app.GetProperty(1);
+                        Console.WriteLine(breite.GetName());
+                        Console.WriteLine(breite.HasGetter);
+                        Console.WriteLine(breite.HasSetter);
+
+                        // Methoden per Name suchen (Reihenfolge im Archiv ist nicht garantiert).
+                        MethodInfo addiere = null;
+                        MethodInfo[] alle = app.GetMethods();
+                        for (int i = 0; i < alle.Length; i++)
+                        {
+                            if (alle[i].GetName() == "Addiere") { addiere = alle[i]; }
+                        }
+                        Console.WriteLine(addiere.IsStatic);
+                        Console.WriteLine(addiere.GetParameterCount());
+                        Console.WriteLine(addiere.GetParameterTypeName(0));
+                        Console.WriteLine(addiere.GetReturnTypeName());
+
+                        // Ein fremdes Package laden (die eigene .hxa-Datei neu
+                        // von der Festplatte) – nur zum Inspizieren.
+                        Package fremd = Package.LoadPackage(args[0]);
+                        Console.WriteLine(fremd.FindType("Demo.Punkt").IsStruct);
+                        Console.WriteLine(fremd.FindType("Demo.NichtVorhanden") == null);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+
+        // Das Archiv als Datei ablegen, damit LoadPackage es laden kann.
+        string pfad = Path.Combine(Path.GetTempPath(), "helix-refl-" + Guid.NewGuid().ToString("N") + ".hxa");
+        File.WriteAllBytes(pfad, archive!);
+        try
+        {
+            var (exit, outText, errText) = TestHost.Run(archive!, new[] { pfad });
+            string expected = "true\ntrue\nSystem.ValueType\ntrue\ntrue\n4\n2\nBreite\ntrue\ntrue\ntrue\n2\nint\nint\ntrue\ntrue\n";
+            return Check("Exit-Code 0", exit == 0, errText)
+                && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+        }
+        finally
+        {
+            File.Delete(pfad);
+        }
     }
 
     private static bool TestAccessError()

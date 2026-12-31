@@ -252,6 +252,55 @@ statisch: `String.IsNullOrEmpty(s)`.
 - `System.Collections.ArrayList`: dynamische Liste mit `Add`, `Count`,
   Indexer, `Contains`, `RemoveAt`, `Clear`
 
+## Reflection — Packages inspizieren
+
+Kompilierte Dateien heißen in Helix **Packages** (in .NET: Assemblys).
+Jedes Package (.hxa) enthält die vollständigen Metadaten aller Typen und
+Member – Reflection liest sie über die BCL (`System.Reflection`):
+
+```hx
+using System.Reflection;
+
+// Das laufende Package inspizieren:
+Package ich = Package.Current();
+TypeInfo t = ich.FindType("Demo.Punkt");
+Console.WriteLine(t.IsStruct);              // true
+Console.WriteLine(t.GetBaseTypeName());     // "System.ValueType"
+
+// Member lesen:
+TypeInfo app = ich.FindType("Demo.App");
+foreach (MethodInfo m in app.GetMethods())
+{
+    if (m.IsPublic && !m.IsStatic) { Console.WriteLine(m.GetName()); }
+}
+PropertyInfo p = app.GetProperty(0);
+Console.WriteLine(p.HasGetter);
+
+// Ein FREMDES Package laden – nur zum Inspizieren:
+Package fremd = Package.LoadPackage("libs/core.lib.hxa");
+TypeInfo liste = fremd.FindType("System.Collections.List<T>");
+Console.WriteLine(liste.GetInterfaceName(0));
+```
+
+**Wichtig:** `LoadPackage` lädt ein Package ausschließlich zum Lesen der
+Metadaten. Es wird **nicht** in das Archiv-Set der VM aufgenommen – die
+Typen sind im laufenden Programm nicht ausführbar und der Ausführungs-
+kontext bleibt unverändert (keine Typkonflikte, kein Seiteneffekt).
+
+### Die Reflection-Klassen
+
+| Klasse | Inhalt |
+|---|---|
+| `Package` | `LoadPackage`, `Current`, `GetName`, `GetVersion`, `GetPath`, `GetTypeCount`, `GetTypeName`, `FindType` |
+| `TypeInfo` | Name/Flags/Basis, Felder, Methoden, Properties, Interfaces (`GetMethods()` etc. als Arrays) |
+| `MethodInfo` | `GetName`, `GetReturnTypeName`, `GetParameterCount`, `GetParameterTypeName`, Flags (`IsPublic`, `IsStatic`, `IsVirtual`, …) |
+| `FieldInfo` | `GetName`, `GetTypeName`, Flags (`IsPublic`, `IsStatic`, `IsReadOnly`, `IsConst`) |
+| `PropertyInfo` | `GetName`, `GetTypeName`, Flags (`IsPublic`, `IsStatic`, `HasGetter`, `HasSetter`) |
+
+Die Flags-Getter lesen Bitmasken (dokumentiert in den BCL-Dateien); da HCS
+(noch) keine bitweisen Operatoren kennt, prüfen die Wrapper Bits per
+Arithmetik: `(flags / bit) % 2 == 1`.
+
 ## Bewusst nicht in v1
 
 Pointer/unsafe, Events (kommen später über die BCL), generische

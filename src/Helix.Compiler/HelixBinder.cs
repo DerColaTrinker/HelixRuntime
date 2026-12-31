@@ -608,6 +608,7 @@ public sealed class HelixBinder
         if (classDecl.IsStruct)
         {
             flags |= TypeFlags.Struct | TypeFlags.Sealed;
+            type.Flags = flags; // sonst fehlt das Struct-Bit im Archiv (Reflection!)
         }
 
         // Typparameter: "class List<T>" -> FullName "Demo.List<T>", Typparameter T.
