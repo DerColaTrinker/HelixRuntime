@@ -219,6 +219,87 @@ public sealed class HelixLexer
             return new HelixToken(HelixTokenKind.StringLiteral, _source.Text[start.._pos], 0, sb.ToString(), span);
         }
 
+        // Interpolierter String: $"Text {ausdruck} mehr"
+        if (c == '$' && _pos + 1 < _source.Text.Length && _source.Text[_pos + 1] == '"')
+        {
+            Advance(); // $
+            Advance(); // "
+            var parts = new List<(bool IsExpression, string Text)>();
+            var literal = new System.Text.StringBuilder();
+
+            while (true)
+            {
+                if (_pos >= _source.Text.Length)
+                {
+                    Error("Nicht abgeschlossener interpolierter String.", span);
+                    break;
+                }
+                char ch = _source.Text[_pos];
+
+                if (ch == '"')
+                {
+                    Advance();
+                    break; // Ende
+                }
+
+                if (ch == '{' && _pos + 1 < _source.Text.Length && _source.Text[_pos + 1] == '{')
+                {
+                    literal.Append('{');
+                    Advance(); Advance();
+                    continue;
+                }
+                if (ch == '}' && _pos + 1 < _source.Text.Length && _source.Text[_pos + 1] == '}')
+                {
+                    literal.Append('}');
+                    Advance(); Advance();
+                    continue;
+                }
+
+                if (ch == '{')
+                {
+                    // Expression-Loch: Text sammeln, dann Expression lesen.
+                    if (literal.Length > 0)
+                    {
+                        parts.Add((false, literal.ToString()));
+                        literal.Clear();
+                    }
+                    Advance(); // {
+                    int tiefe = 1;
+                    var expr = new System.Text.StringBuilder();
+                    while (tiefe > 0 && _pos < _source.Text.Length)
+                    {
+                        char ec = _source.Text[_pos];
+                        if (ec == '{') tiefe++;
+                        else if (ec == '}') tiefe--;
+                        if (tiefe > 0) expr.Append(ec);
+                        Advance();
+                    }
+                    parts.Add((true, expr.ToString()));
+                    continue;
+                }
+
+                if (ch == '\\' && _pos + 1 < _source.Text.Length)
+                {
+                    Advance();
+                    char esc = _source.Text[_pos];
+                    literal.Append(esc switch { 'n' => '\n', 't' => '\t', 'r' => '\r', '"' => '"', '\\' => '\\', _ => esc });
+                    Advance();
+                    continue;
+                }
+
+                literal.Append(ch);
+                Advance();
+            }
+
+            if (literal.Length > 0)
+            {
+                parts.Add((false, literal.ToString()));
+            }
+
+            return new HelixToken(HelixTokenKind.InterpolatedString, _source.Text[start.._pos], 0, 0, "",
+                parts, span);
+        }
+
         // Zeichenliteral: 'a', '\n', '\''
         if (c == '\'')
         {

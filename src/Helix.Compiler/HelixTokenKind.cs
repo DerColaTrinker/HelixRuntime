@@ -12,6 +12,7 @@ public enum HelixTokenKind
     DoubleLiteral,
     LongLiteral,
     CharLiteral,
+    InterpolatedString,
     StringLiteral,
 
     // Schlüsselwörter

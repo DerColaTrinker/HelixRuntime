@@ -11,6 +11,7 @@ public sealed class HelixToken
     public int IntValue { get; }
     public double DoubleValue { get; }
     public string StringValue { get; }
+    public List<(bool IsExpression, string Text)>? InterpolatedParts { get; }
     public SourceSpan Span { get; }
 
     public HelixToken(HelixTokenKind kind, string text, int intValue, string stringValue, SourceSpan span)
@@ -19,12 +20,19 @@ public sealed class HelixToken
     }
 
     public HelixToken(HelixTokenKind kind, string text, int intValue, double doubleValue, string stringValue, SourceSpan span)
+        : this(kind, text, intValue, doubleValue, stringValue, null, span)
+    {
+    }
+
+    public HelixToken(HelixTokenKind kind, string text, int intValue, double doubleValue,
+        string stringValue, List<(bool IsExpression, string Text)>? interpolatedParts, SourceSpan span)
     {
         Kind = kind;
         Text = text;
         IntValue = intValue;
         DoubleValue = doubleValue;
         StringValue = stringValue;
+        InterpolatedParts = interpolatedParts;
         Span = span;
     }
 

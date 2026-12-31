@@ -61,6 +61,48 @@ public sealed class HelixParser
         return expr;
     }
 
+    /// <summary>
+    /// Parst einen interpolierten String $"Text {ausdruck} mehr" und baut ihn
+    /// als Verkettung aus String-Literalen und Teilausdrücken auf:
+    ///   $"a {x} b"  ->  ("a" + x + " b")
+    /// Die Konvertierung nicht-stringlicher Werte übernimmt die bestehende
+    /// Verkettungslogik (VM ruft ValueToStringForConcat auf).
+    /// </summary>
+    private ExpressionSyntax ParseInterpolatedString()
+    {
+        var start = Current;
+        var parts = Current.InterpolatedParts!;
+        Advance();
+
+        ExpressionSyntax? ergebnis = null;
+        foreach (var part in parts)
+        {
+            ExpressionSyntax stueck;
+            if (part.IsExpression)
+            {
+                // Teilausdruck mit eigenem Parser parsen.
+                var subDiag = new DiagnosticBag();
+                var subParser = new HelixParser(new SourceText(start.Span.File, part.Text), subDiag);
+                stueck = subParser.ParseExpressionForDebug();
+                foreach (var meldung in subDiag.Items)
+                {
+                    _diagnostics.Add(meldung.Severity, meldung.Code, meldung.Message, start.Span);
+                }
+            }
+            else
+            {
+                stueck = new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', part.Text, start.Span);
+            }
+
+            ergebnis = ergebnis == null
+                ? stueck
+                : new BinaryExpressionSyntax(BinaryOperatorKind.Add, ergebnis, stueck, start.Span);
+        }
+
+        // Leerer interpolierter String: $"" -> "".
+        return ergebnis ?? new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "", Span(start));
+    }
+
     // ------------------------------------------------------------------
     // Namespace und Typen
     // ------------------------------------------------------------------
@@ -1071,6 +1113,9 @@ public sealed class HelixParser
             case HelixTokenKind.StringLiteral:
                 Advance();
                 return new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', CurrentAt(start).StringValue, Span(start));
+
+            case HelixTokenKind.InterpolatedString:
+                return ParseInterpolatedString();
 
             case HelixTokenKind.TrueKw:
                 Advance();
