@@ -62,7 +62,7 @@ namespace System.IO
 
         public override void Write(byte[] puffer, int offset, int anzahl)
         {
-            this.Sicherstellen(this.position + anzahl);
+            this.EnsureCapacity(this.position + anzahl);
             for (int i = 0; i < anzahl; i++)
             {
                 this.daten[this.position + i] = puffer[offset + i];
@@ -86,14 +86,14 @@ namespace System.IO
         public void SetLength(long laenge)
         {
             if (laenge < 0) { throw new IOException("Länge kann nicht negativ sein."); }
-            this.Sicherstellen((int)laenge);
+            this.EnsureCapacity((int)laenge);
             this.laenge = (int)laenge;
             if (this.position > this.laenge) { this.position = this.laenge; }
         }
 
         // Stellt sicher, dass der Puffer mindestens "mindestLaenge" Bytes fasst
         // (Verdoppeln bis es passt, dann umkopieren).
-        private void Sicherstellen(int mindestLaenge)
+        private void EnsureCapacity(int mindestLaenge)
         {
             if (mindestLaenge <= this.daten.Length) { return; }
             int neu = this.daten.Length;

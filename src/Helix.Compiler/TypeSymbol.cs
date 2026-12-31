@@ -85,19 +85,20 @@ public sealed class TypeSymbol : Symbol
     public static TypeSymbol TypeParameter(string name)
         => new(name, HelixPrimitiveKind.None, null, false, null, null) { IsTypeParameter = true };
 
+    // Memoisierung generischer Instanzen (pro Kompilierung; wird im
+    // Binder-Konstruktor zurückgesetzt). Nötig für rekursive Sichten:
+    // Span<T>.AsReadOnly() -> ReadOnlySpan<T>, dessen Slice() wiederum
+    // ReadOnlySpan<T> liefert — ohne Cache würde die Instanziierung
+    // endlos rekursieren.
+    private static readonly Dictionary<string, TypeSymbol> instanceCache = new();
+
+    /// <summary>Leert den Instanzen-Cache (am Anfang jeder Kompilierung).</summary>
+    public static void ResetInstanceCache() => instanceCache.Clear();
+
     /// <summary>
     /// Erzeugt eine instanziierte Kopie der generischen Definition mit
     /// substituierten Member-Typen. Die Bodies der Member werden geteilt.
     /// </summary>
-    // Memoisierung generischer Instanzen (pro Kompilierung; wird im
-    // Binder-Konstruktor zurückgesetzt). Nötig für rekursive Sichten:
-    // Span<T>.AlsNurLesen() -> ReadOnlySpan<T>, dessen Slice() wiederum
-    // ReadOnlySpan<T> liefert — ohne Cache würde die Instanziierung
-    // endlos rekursieren.
-    private static readonly Dictionary<string, TypeSymbol> instanzCache = new();
-
-    /// <summary>Leert den Instanzen-Cache (am Anfang jeder Kompilierung).</summary>
-    public static void InstanzCacheZurücksetzen() => instanzCache.Clear();
 
     public static TypeSymbol GenericInstance(TypeSymbol definition, List<TypeSymbol> arguments)
     {
@@ -105,7 +106,7 @@ public sealed class TypeSymbol : Symbol
         string fullName = definition.FullName[..definition.FullName.IndexOf('<')] + "<" + argsText + ">";
 
         // Cache-Hit: dieselbe Instanz zurückgeben (bricht Rekursionszyklen).
-        if (instanzCache.TryGetValue(fullName, out var vorhandene)) return vorhandene;
+        if (instanceCache.TryGetValue(fullName, out var vorhandene)) return vorhandene;
 
         var instance = new TypeSymbol(fullName, HelixPrimitiveKind.None, null,
             definition.IsExternal, definition.ExternalDefinition, definition.Declaration)
@@ -116,7 +117,7 @@ public sealed class TypeSymbol : Symbol
         };
         // VOR dem Kopieren der Member registrieren — rekursive
         // Mitgliedstypen treffen dann auf den Cache statt neu zu bauen.
-        instanzCache[fullName] = instance;
+        instanceCache[fullName] = instance;
         instance.GenericDefinition = definition;
         instance.GenericArguments.AddRange(arguments);
 
@@ -303,19 +304,19 @@ public sealed class TypeSymbol : Symbol
             {
                 foreach (var iface in t.Interfaces)
                 {
-                    if (InterfaceErbt(iface, other)) return true;
+                    if (InterfaceInherits(iface, other)) return true;
                 }
             }
         }
         return false;
     }
 
-    private static bool InterfaceErbt(TypeSymbol iface, TypeSymbol target)
+    private static bool InterfaceInherits(TypeSymbol iface, TypeSymbol target)
     {
         if (iface.FullName == target.FullName) return true;
         foreach (var b in iface.Interfaces)
         {
-            if (InterfaceErbt(b, target)) return true;
+            if (InterfaceInherits(b, target)) return true;
         }
         return false;
     }
@@ -358,33 +359,33 @@ public sealed class TypeSymbol : Symbol
     /// <summary>Findet eine Property in der Vererbungskette oder in Interfaces.</summary>
     public PropertySymbol? FindProperty(string name)
     {
-        var besucht = new HashSet<TypeSymbol>();
+        var visited = new HashSet<TypeSymbol>();
         for (TypeSymbol? t = this; t != null; t = t.BaseType)
         {
-            if (!besucht.Add(t)) continue;
+            if (!visited.Add(t)) continue;
             foreach (var p in t.Properties)
             {
                 if (p.Name == name) return p;
             }
             foreach (var iface in t.Interfaces)
             {
-                var found = SucheInterfaceProperty(iface, name, besucht);
+                var found = FindInterfaceProperty(iface, name, visited);
                 if (found != null) return found;
             }
         }
         return null;
     }
 
-    private static PropertySymbol? SucheInterfaceProperty(TypeSymbol iface, string name, HashSet<TypeSymbol> besucht)
+    private static PropertySymbol? FindInterfaceProperty(TypeSymbol iface, string name, HashSet<TypeSymbol> visited)
     {
-        if (!besucht.Add(iface)) return null;
+        if (!visited.Add(iface)) return null;
         foreach (var p in iface.Properties)
         {
             if (p.Name == name) return p;
         }
         foreach (var b in iface.Interfaces)
         {
-            var found = SucheInterfaceProperty(b, name, besucht);
+            var found = FindInterfaceProperty(b, name, visited);
             if (found != null) return found;
         }
         return null;

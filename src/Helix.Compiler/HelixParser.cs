@@ -59,7 +59,7 @@ public sealed class HelixParser
     /// "&lt; Typ (, Typ)* &gt; (" – z. B. "Max&lt;int&gt;(1, 2)".
     /// Unterscheidet damit Aufrufe von Vergleichen ("a &lt; b").
     /// </summary>
-    private bool IstTypArgumentListe()
+    private bool IsTypeArgumentList()
     {
         int gesichert = _index;
         int diagAnzahl = _diagnostics.Items.Count;
@@ -188,22 +188,22 @@ public sealed class HelixParser
             unit.Namespaces.Add(ParseNamespace());
             return;
         }
-        if (IstEnumDeklaration())
+        if (IsEnumDeclaration())
         {
             unit.Enums.Add(ParseEnum());
             return;
         }
-        if (IstInterfaceDeklaration())
+        if (IsInterfaceDeclaration())
         {
             unit.Interfaces.Add(ParseInterface());
             return;
         }
-        if (IstStructDeklaration())
+        if (IsStructDeclaration())
         {
             unit.Classes.Add(ParseStruct());
             return;
         }
-        if (IstDelegateDeklaration())
+        if (IsDelegateDeclaration())
         {
             unit.Classes.Add(ParseDelegate());
             return;
@@ -212,7 +212,7 @@ public sealed class HelixParser
     }
 
     /// <summary>Steht hier eine delegate-Deklaration?</summary>
-    private bool IstDelegateDeklaration()
+    private bool IsDelegateDeclaration()
     {
         int offset = 0;
         while (IsModifier(Peek(offset).Kind)) offset++;
@@ -261,7 +261,7 @@ public sealed class HelixParser
     }
 
     /// <summary>Steht hier eine interface-Deklaration?</summary>
-    private bool IstInterfaceDeklaration()
+    private bool IsInterfaceDeclaration()
     {
         int offset = 0;
         while (IsModifier(Peek(offset).Kind)) offset++;
@@ -347,7 +347,7 @@ public sealed class HelixParser
     /// Steht hier eine enum-Deklaration? Modifier ("public enum") müssen
     /// übersprungen werden, bevor das Schlüsselwort sichtbar ist.
     /// </summary>
-    private bool IstEnumDeklaration()
+    private bool IsEnumDeclaration()
     {
         int offset = 0;
         while (IsModifier(Peek(offset).Kind)) offset++;
@@ -355,7 +355,7 @@ public sealed class HelixParser
     }
 
     /// <summary>Steht hier eine struct-Deklaration?</summary>
-    private bool IstStructDeklaration()
+    private bool IsStructDeclaration()
     {
         int offset = 0;
         while (IsModifier(Peek(offset).Kind)) offset++;
@@ -413,22 +413,22 @@ public sealed class HelixParser
 
     private void ParseTopLevelMember(NamespaceDeclarationSyntax ns)
     {
-        if (IstEnumDeklaration())
+        if (IsEnumDeclaration())
         {
             ns.Enums.Add(ParseEnum());
             return;
         }
-        if (IstStructDeklaration())
+        if (IsStructDeclaration())
         {
             ns.Classes.Add(ParseStruct());
             return;
         }
-        if (IstDelegateDeklaration())
+        if (IsDelegateDeclaration())
         {
             ns.Classes.Add(ParseDelegate());
             return;
         }
-        if (IstInterfaceDeklaration())
+        if (IsInterfaceDeclaration())
         {
             ns.Interfaces.Add(ParseInterface());
             return;
@@ -543,7 +543,7 @@ public sealed class HelixParser
         var nameToken = ExpectIdentifier("Membername");
 
         // Operator-Überladung: "public static Vector operator +(Vector a, Vector b)"
-        if (nameToken.Text == "operator" && IstOperatorToken(Current.Kind) && Current.Kind != HelixTokenKind.LParen)
+        if (nameToken.Text == "operator" && IsOperatorToken(Current.Kind) && Current.Kind != HelixTokenKind.LParen)
         {
             var opToken = Advance();
             string opName = OperatorMethodName(opToken.Kind)
@@ -1201,7 +1201,7 @@ public sealed class HelixParser
                         expr = new MemberAccessExpressionSyntax(expr, member.Text, expr.Span);
                         break;
                     }
-                case HelixTokenKind.Lt when IstTypArgumentListe():
+                case HelixTokenKind.Lt when IsTypeArgumentList():
                     {
                         // Explizite Typargumente: "Max<int>(1, 2)".
                         Advance();
@@ -1580,7 +1580,7 @@ public sealed class HelixParser
     }
 
     /// <summary>Ist das Token ein überladbarer Operator?</summary>
-    private static bool IstOperatorToken(HelixTokenKind kind) => kind is
+    private static bool IsOperatorToken(HelixTokenKind kind) => kind is
         HelixTokenKind.Plus or HelixTokenKind.Minus or HelixTokenKind.Star or HelixTokenKind.Slash
         or HelixTokenKind.Percent or HelixTokenKind.Eq or HelixTokenKind.Ne
         or HelixTokenKind.Lt or HelixTokenKind.Gt or HelixTokenKind.Le or HelixTokenKind.Ge

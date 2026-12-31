@@ -80,7 +80,7 @@ public sealed class HelixBinder
     public HelixBinder(List<CompilationUnitSyntax> units, List<ArchiveReader> references, DiagnosticBag diagnostics)
     {
         // Generische Instanzen sind pro Kompilierung gültig.
-        TypeSymbol.InstanzCacheZurücksetzen();
+        TypeSymbol.ResetInstanceCache();
         _units = units;
         _references = references;
         _diag = diagnostics;
@@ -200,7 +200,7 @@ public sealed class HelixBinder
     /// Löst einen Typ-Verweis aus einem externen Archiv auf – inklusive
     /// Typparametern der umgebenden generischen Definition ("IEnumerator<T>").
     /// </summary>
-    private TypeSymbol? LeseExternenTyp(string typeRef, Dictionary<string, TypeSymbol> typparameter)
+    private TypeSymbol? ReadExternalType(string typeRef, Dictionary<string, TypeSymbol> typparameter)
     {
         // Typparameter direkt auflösen ("T", "T[]").
         string kern = typeRef.EndsWith("[]") ? typeRef[..^2] : typeRef;
@@ -278,7 +278,7 @@ public sealed class HelixBinder
             {
                 typparameter[tp.FullName] = tp;
             }
-            TypeSymbol? LeseTyp(string typeRef) => LeseExternenTyp(typeRef, typparameter);
+            TypeSymbol? LeseTyp(string typeRef) => ReadExternalType(typeRef, typparameter);
             foreach (var fieldDef in def.Fields)
             {
                 var fieldType = LeseTyp(fieldDef.TypeRef);
@@ -359,7 +359,7 @@ public sealed class HelixBinder
             }
             foreach (string ifaceRef in type.ExternalDefinition!.InterfaceRefs)
             {
-                TypeSymbol? iface = LeseExternenTyp(ifaceRef, typparameterFuerIfaces);
+                TypeSymbol? iface = ReadExternalType(ifaceRef, typparameterFuerIfaces);
                 if (iface != null) type.Interfaces.Add(iface);
             }
         }
@@ -1316,7 +1316,7 @@ public sealed class HelixBinder
 
             // Interface-Implementierung prüfen: Alle Member der Interfaces
             // (inkl. geerbter) müssen in der Klasse oder Basiskette existieren.
-            foreach (var iface in SammleInterfaces(type.Interfaces, new HashSet<TypeSymbol>()))
+            foreach (var iface in CollectInterfaces(type.Interfaces, new HashSet<TypeSymbol>()))
             {
                 foreach (var iMethode in iface.Methods)
                 {
@@ -1394,13 +1394,13 @@ public sealed class HelixBinder
     }
 
     /// <summary>Sammelt alle Interfaces inkl. der geerbten (zyklenfest).</summary>
-    private static IEnumerable<TypeSymbol> SammleInterfaces(IEnumerable<TypeSymbol> direkte, HashSet<TypeSymbol> besucht)
+    private static IEnumerable<TypeSymbol> CollectInterfaces(IEnumerable<TypeSymbol> direkte, HashSet<TypeSymbol> besucht)
     {
         foreach (var iface in direkte)
         {
             if (!besucht.Add(iface)) continue;
             yield return iface;
-            foreach (var geerbt in SammleInterfaces(iface.Interfaces, besucht)) yield return geerbt;
+            foreach (var geerbt in CollectInterfaces(iface.Interfaces, besucht)) yield return geerbt;
         }
     }
 

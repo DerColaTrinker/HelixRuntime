@@ -130,19 +130,19 @@ public sealed class RuntimeType
             if (ReferenceEquals(t, this)) return true;
             foreach (var iface in t.Interfaces)
             {
-                if (InterfaceErbt(iface, this, besucht)) return true;
+                if (InterfaceInherits(iface, this, besucht)) return true;
             }
         }
         return false;
     }
 
-    private static bool InterfaceErbt(RuntimeType iface, RuntimeType target, HashSet<RuntimeType> besucht)
+    private static bool InterfaceInherits(RuntimeType iface, RuntimeType target, HashSet<RuntimeType> besucht)
     {
         if (!besucht.Add(iface)) return false;
         if (ReferenceEquals(iface, target) || iface.FullName == target.FullName) return true;
         foreach (var b in iface.Interfaces)
         {
-            if (InterfaceErbt(b, target, besucht)) return true;
+            if (InterfaceInherits(b, target, besucht)) return true;
         }
         return false;
     }

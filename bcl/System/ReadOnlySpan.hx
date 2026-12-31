@@ -52,7 +52,7 @@ namespace System
         {
             get
             {
-                this.PrüfeIndex(index);
+                this.CheckIndex(index);
                 return this.daten[this.start + index];
             }
         }
@@ -99,15 +99,15 @@ namespace System
             return kopie;
         }
 
-        // Intern (für Span<T>.AlsNurLesen): Basis setzen.
-        public void SetzeBasis(T[] array, int start, int length)
+        // Intern (für Span<T>.AsReadOnly): Basis setzen.
+        public void SetBase(T[] array, int start, int length)
         {
             this.daten = array;
             this.start = start;
             this.laenge = length;
         }
 
-        private void PrüfeIndex(int index)
+        private void CheckIndex(int index)
         {
             if (this.daten == null || index < 0 || index >= this.laenge)
             {

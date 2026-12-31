@@ -80,16 +80,16 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Tier
+                public class Animal
                 {
                     private string name;
 
-                    public Tier(string name)
+                    public Animal(string name)
                     {
                         this.name = name;
                     }
 
-                    // Auto-Property (mit Schreibzugriff von außen).
+                    // Auto-Property (mit Schreibzugriff von outer).
                     public int Alter { get; set; }
 
                     public string Name
@@ -108,9 +108,9 @@ public static class EndToEndTests
                     }
                 }
 
-                public class Hund : Tier
+                public class Dog : Animal
                 {
-                    public Hund(string name) : base(name)
+                    public Dog(string name) : base(name)
                     {
                     }
 
@@ -129,8 +129,8 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        Tier t = new Tier("Katze");
-                        Hund h = new Hund("Bello");
+                        Animal t = new Animal("Cat");
+                        Dog h = new Dog("Bello");
                         t.Alter = 3;
                         Console.WriteLine(t.Alter);
                         Console.WriteLine(t.ToString());
@@ -144,7 +144,7 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        string expected = "3\nKatze sagt ...\nBello sagt Wuff\nBello sagt Wuff\n...\n";
+        string expected = "3\nCat sagt ...\nBello sagt Wuff\nBello sagt Wuff\n...\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
@@ -200,9 +200,9 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class MeineFehler : Exception
+                public class MyError : Exception
                 {
-                    public MeineFehler(string nachricht) : base(nachricht)
+                    public MyError(string nachricht) : base(nachricht)
                     {
                     }
                 }
@@ -213,9 +213,9 @@ public static class EndToEndTests
                     {
                         try
                         {
-                            throw new MeineFehler("etwas ist passiert");
+                            throw new MyError("etwas ist passiert");
                         }
-                        catch (MeineFehler f)
+                        catch (MyError f)
                         {
                             Console.WriteLine("Gefangen: " + f.Message);
                         }
@@ -378,22 +378,22 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Zaehler
+                public class Counter
                 {
-                    public static int Instanzen = 0;
+                    public static int Instances = 0;
                     public const int Max = 100;
                     public readonly string name;
 
-                    public Zaehler(string name)
+                    public Counter(string name)
                     {
                         this.name = name;
-                        Instanzen = Instanzen + 1;
+                        Instances = Instances + 1;
                     }
                 }
 
-                public static class Helfer
+                public static class Helper
                 {
-                    public static int Verdopple(int x)
+                    public static int DoubleValue(int x)
                     {
                         return x * 2;
                     }
@@ -403,11 +403,11 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        new Zaehler("a");
-                        new Zaehler("b");
-                        Console.WriteLine(Zaehler.Instanzen);
-                        Console.WriteLine(Zaehler.Max);
-                        Console.WriteLine(Helfer.Verdopple(21));
+                        new Counter("a");
+                        new Counter("b");
+                        Console.WriteLine(Counter.Instances);
+                        Console.WriteLine(Counter.Max);
+                        Console.WriteLine(Helper.DoubleValue(21));
                         Console.WriteLine(Math.Abs(-5));
                         Console.WriteLine(Math.Min(3, 7));
                         Console.WriteLine(Math.Max(3, 7));
@@ -460,19 +460,19 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Tier
+                public class Animal
                 {
                     public virtual string Name()
                     {
-                        return "Tier";
+                        return "Animal";
                     }
                 }
 
-                public class Katze : Tier
+                public class Cat : Animal
                 {
                     public override string Name()
                     {
-                        return "Katze";
+                        return "Cat";
                     }
                 }
 
@@ -480,14 +480,14 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        object o = new Katze();
-                        Console.WriteLine(o is Tier);
-                        Console.WriteLine(o is Katze);
+                        object o = new Cat();
+                        Console.WriteLine(o is Animal);
+                        Console.WriteLine(o is Cat);
                         Console.WriteLine(o is string);
 
-                        if (o is Katze)
+                        if (o is Cat)
                         {
-                            Katze k = (Katze)o;
+                            Cat k = (Cat)o;
                             Console.WriteLine(k.Name());
                         }
 
@@ -497,8 +497,8 @@ public static class EndToEndTests
 
                         try
                         {
-                            Tier t = new Tier();
-                            Katze k2 = (Katze)t;
+                            Animal t = new Animal();
+                            Cat k2 = (Cat)t;
                         }
                         catch (InvalidCastException)
                         {
@@ -511,7 +511,7 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        string expected = "true\ntrue\nfalse\nKatze\nHallo\nungültiger Cast\n";
+        string expected = "true\ntrue\nfalse\nCat\nHallo\nungültiger Cast\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
@@ -523,15 +523,15 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Ballast
+                public class Cargo
                 {
                     private int wert;
                     private string text;
 
-                    public Ballast(int wert)
+                    public Cargo(int wert)
                     {
                         this.wert = wert;
-                        this.text = "Ballast " + wert;
+                        this.text = "Cargo " + wert;
                     }
 
                     public int GetWert()
@@ -548,17 +548,17 @@ public static class EndToEndTests
                         // Mark-and-Sweep-GC mehrfach zum Arbeiten.
                         for (int i = 0; i < 20000; i = i + 1)
                         {
-                            Ballast b = new Ballast(i);
+                            Cargo b = new Cargo(i);
                         }
 
                         GC.Collect();
                         GC.Collect();
 
                         // Ein behaltenes Objekt muss den GC überleben.
-                        Ballast behalten = new Ballast(12345);
+                        Cargo behalten = new Cargo(12345);
                         for (int i = 0; i < 5000; i = i + 1)
                         {
-                            Ballast b = new Ballast(i);
+                            Cargo b = new Cargo(i);
                         }
                         GC.Collect();
                         Console.WriteLine("fertig " + behalten.GetWert());
@@ -625,7 +625,7 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Mappe
+                public class Folder
                 {
                     private object[] daten = new object[4];
 
@@ -640,7 +640,7 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        Mappe m = new Mappe();
+                        Folder m = new Folder();
                         m[0] = "nulltes";
                         m[1] = 42;
                         Console.WriteLine(m[0]);
@@ -659,7 +659,7 @@ public static class EndToEndTests
 
     private static bool TestGetOnlyAutoProperty()
     {
-        // 1) Schreibzugriff von außen -> Fehler ("schreibgeschützt").
+        // 1) Schreibzugriff von outer -> Fehler ("schreibgeschützt").
         var (ok1, diag1, _) = TestHost.Compile("""
             using System;
 
@@ -683,7 +683,7 @@ public static class EndToEndTests
             }
             """);
         if (!Check("Schreibzugriff abgelehnt", !ok1, "")) return false;
-        if (!Check("Meldung erwähnt schreibgeschützt", diag1.Items.Any(d => d.Message.Contains("schreibgeschützt")), "")) return false;
+        if (!Check("ShowMessage erwähnt schreibgeschützt", diag1.Items.Any(d => d.Message.Contains("schreibgeschützt")), "")) return false;
 
         // 2) Zuweisung im Konstruktor + Lesen -> läuft.
         var (ok2, diag2, archive2) = TestHost.Compile("""
@@ -771,7 +771,7 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Spur
+                public class Trail
                 {
                     public static string Text = "";
                 }
@@ -780,21 +780,21 @@ public static class EndToEndTests
                 {
                     public static void Normal()
                     {
-                        try { Spur.Text = Spur.Text + "A"; }
-                        finally { Spur.Text = Spur.Text + "B"; }
-                        Spur.Text = Spur.Text + "C";
+                        try { Trail.Text = Trail.Text + "A"; }
+                        finally { Trail.Text = Trail.Text + "B"; }
+                        Trail.Text = Trail.Text + "C";
                     }
 
                     public static int MitReturn()
                     {
                         try { return 1; }
-                        finally { Spur.Text = Spur.Text + "R"; }
+                        finally { Trail.Text = Trail.Text + "R"; }
                     }
 
                     public static void MitAusnahme()
                     {
                         try { throw new Exception("boom"); }
-                        finally { Spur.Text = Spur.Text + "F"; }
+                        finally { Trail.Text = Trail.Text + "F"; }
                     }
 
                     public static void MitBreak()
@@ -802,23 +802,23 @@ public static class EndToEndTests
                         for (int i = 0; i < 3; i++)
                         {
                             try { if (i == 1) { break; } }
-                            finally { Spur.Text = Spur.Text + "S" + i; }
+                            finally { Trail.Text = Trail.Text + "S" + i; }
                         }
                     }
 
                     public static void Main()
                     {
                         Normal();
-                        Console.WriteLine(Spur.Text);
-                        Spur.Text = "";
+                        Console.WriteLine(Trail.Text);
+                        Trail.Text = "";
                         Console.WriteLine(MitReturn());
-                        Console.WriteLine(Spur.Text);
-                        Spur.Text = "";
+                        Console.WriteLine(Trail.Text);
+                        Trail.Text = "";
                         try { MitAusnahme(); }
                         catch (Exception f) { Console.WriteLine(f.Message); }
-                        Console.WriteLine(Spur.Text);
+                        Console.WriteLine(Trail.Text);
                         MitBreak();
-                        Console.WriteLine(Spur.Text);
+                        Console.WriteLine(Trail.Text);
                     }
                 }
             }
@@ -839,11 +839,11 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public enum Farbe
+                public enum Color
                 {
-                    Rot,
-                    Gruen = 5,
-                    Blau
+                    Red,
+                    Green = 5,
+                    Blue
                 }
 
                 public class Program
@@ -882,16 +882,16 @@ public static class EndToEndTests
                                 break;
                         }
 
-                        Farbe f = Farbe.Gruen;
+                        Color f = Color.Green;
                         Console.WriteLine((int)f);
-                        Console.WriteLine(f == Farbe.Gruen);
-                        f = (Farbe)6;
+                        Console.WriteLine(f == Color.Green);
+                        f = (Color)6;
                         switch (f)
                         {
-                            case Farbe.Rot:
+                            case Color.Red:
                                 Console.WriteLine("rot");
                                 break;
-                            case Farbe.Blau:
+                            case Color.Blue:
                                 Console.WriteLine("blau");
                                 break;
                         }
@@ -914,28 +914,28 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Vektor
+                public class Vector
                 {
                     public int X { get; set; }
                     public int Y { get; set; }
 
-                    public Vektor(int x, int y)
+                    public Vector(int x, int y)
                     {
                         this.X = x;
                         this.Y = y;
                     }
 
-                    public static Vektor operator +(Vektor a, Vektor b)
+                    public static Vector operator +(Vector a, Vector b)
                     {
-                        return new Vektor(a.X + b.X, a.Y + b.Y);
+                        return new Vector(a.X + b.X, a.Y + b.Y);
                     }
 
-                    public static bool operator ==(Vektor a, Vektor b)
+                    public static bool operator ==(Vector a, Vector b)
                     {
                         return a.X == b.X && a.Y == b.Y;
                     }
 
-                    public static bool operator !=(Vektor a, Vektor b)
+                    public static bool operator !=(Vector a, Vector b)
                     {
                         return !(a == b);
                     }
@@ -950,12 +950,12 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        Vektor a = new Vektor(1, 2);
-                        Vektor b = new Vektor(10, 20);
-                        Vektor c = a + b;
+                        Vector a = new Vector(1, 2);
+                        Vector b = new Vector(10, 20);
+                        Vector c = a + b;
                         Console.WriteLine(c);
                         Console.WriteLine(a == b);
-                        Console.WriteLine(a == new Vektor(1, 2));
+                        Console.WriteLine(a == new Vector(1, 2));
                         Console.WriteLine(a != b);
                     }
                 }
@@ -976,7 +976,7 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Rechner
+                public class Calculator
                 {
                     public static int Summe(params int[] werte)
                     {
@@ -988,10 +988,10 @@ public static class EndToEndTests
                         return summe;
                     }
 
-                    public static string Gruss(string name, string gruss = "Hallo", bool ruft = false)
+                    public static string Greet(string name, string greeting = "Hallo", bool withGreeting = false)
                     {
-                        string text = gruss + ", " + name + "!";
-                        if (ruft) { text = text + "!!!"; }
+                        string text = greeting + ", " + name + "!";
+                        if (withGreeting) { text = text + "!!!"; }
                         return text;
                     }
                 }
@@ -1000,12 +1000,12 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        Console.WriteLine(Rechner.Summe());
-                        Console.WriteLine(Rechner.Summe(1, 2, 3));
-                        Console.WriteLine(Rechner.Summe(10, 20, 30, 40));
-                        Console.WriteLine(Rechner.Gruss("Anna"));
-                        Console.WriteLine(Rechner.Gruss("Ben", "Hi"));
-                        Console.WriteLine(Rechner.Gruss("Cleo", "Hola", true));
+                        Console.WriteLine(Calculator.Summe());
+                        Console.WriteLine(Calculator.Summe(1, 2, 3));
+                        Console.WriteLine(Calculator.Summe(10, 20, 30, 40));
+                        Console.WriteLine(Calculator.Greet("Anna"));
+                        Console.WriteLine(Calculator.Greet("Ben", "Hi"));
+                        Console.WriteLine(Calculator.Greet("Cleo", "Hola", true));
 
                         System.Collections.ArrayList liste = new System.Collections.ArrayList();
                         liste.Add(5);
@@ -1031,17 +1031,17 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public interface IBewegbar
+                public interface IMovable
                 {
                     string Bewege();
                 }
 
-                public class Auto : IBewegbar
+                public class Car : IMovable
                 {
                     public string Bewege() { return "wrum"; }
                 }
 
-                public class Schiff : IBewegbar
+                public class Ship : IMovable
                 {
                     public string Bewege() { return "tör"; }
                 }
@@ -1050,17 +1050,17 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        IBewegbar b = new Auto();
+                        IMovable b = new Car();
                         Console.WriteLine(b.Bewege());
-                        b = new Schiff();
+                        b = new Ship();
                         Console.WriteLine(b.Bewege());
-                        Console.WriteLine(b is IBewegbar);
-                        Console.WriteLine(b is Auto);
+                        Console.WriteLine(b is IMovable);
+                        Console.WriteLine(b is Car);
 
                         ArrayList liste = new ArrayList();
-                        liste.Add(new Auto());
-                        liste.Add(new Schiff());
-                        foreach (IBewegbar fahrzeug in liste)
+                        liste.Add(new Car());
+                        liste.Add(new Ship());
+                        foreach (IMovable fahrzeug in liste)
                         {
                             Console.WriteLine(fahrzeug.Bewege());
                         }
@@ -1294,7 +1294,7 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public enum Farbe { Rot, Gruen, Blau }
+                public enum Color { Red, Green, Blue }
 
                 public class Program
                 {
@@ -1355,28 +1355,28 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public struct Punkt
+                public struct Point
                 {
                     public int X { get; }
                     public int Y { get; }
 
-                    public Punkt(int x, int y)
+                    public Point(int x, int y)
                     {
                         this.X = x;
                         this.Y = y;
                     }
 
-                    public static Punkt operator +(Punkt a, Punkt b)
+                    public static Point operator +(Point a, Point b)
                     {
-                        return new Punkt(a.X + b.X, a.Y + b.Y);
+                        return new Point(a.X + b.X, a.Y + b.Y);
                     }
 
-                    public static bool operator ==(Punkt a, Punkt b)
+                    public static bool operator ==(Point a, Point b)
                     {
                         return a.X == b.X && a.Y == b.Y;
                     }
 
-                    public static bool operator !=(Punkt a, Punkt b)
+                    public static bool operator !=(Point a, Point b)
                     {
                         return !(a == b);
                     }
@@ -1392,11 +1392,11 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         // Wert-Semantik: unveränderlich
-                        Punkt a = new Punkt(1, 2);
-                        Punkt b = new Punkt(1, 2);
+                        Point a = new Point(1, 2);
+                        Point b = new Point(1, 2);
 
                         // Operator-Überladung
-                        Punkt c = a + b;
+                        Point c = a + b;
                         Console.WriteLine(c.ToString());
 
                         // Wert-Gleichheit (über Operator)
@@ -1530,7 +1530,7 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Werkzeuge
+                public class Tools
                 {
                     // Inferenz: T wird aus den Argumenten abgeleitet.
                     public static T Max<T>(T a, T b)
@@ -1545,7 +1545,7 @@ public static class EndToEndTests
                     }
 
                     // T in lokaler Variable + ToString (dynamisch).
-                    public static string Text<T>(T wert)
+                    public static string Describe<T>(T wert)
                     {
                         string s = wert.ToString();
                         return s;
@@ -1557,18 +1557,18 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         // Inferenz: int, double, string
-                        Console.WriteLine(Werkzeuge.Max(3, 7));
-                        Console.WriteLine(Werkzeuge.Max(2.5, 1.5));
-                        Console.WriteLine(Werkzeuge.Max("Apfel", "Banane"));
+                        Console.WriteLine(Tools.Max(3, 7));
+                        Console.WriteLine(Tools.Max(2.5, 1.5));
+                        Console.WriteLine(Tools.Max("Apfel", "Banane"));
 
                         // Explizite Typargumente
-                        Console.WriteLine(Werkzeuge.Max<int>(10, 20));
+                        Console.WriteLine(Tools.Max<int>(10, 20));
 
                         // Mehrere Typparameter
-                        Console.WriteLine(Werkzeuge.Paar(1, "zwei"));
+                        Console.WriteLine(Tools.Paar(1, "zwei"));
 
                         // ToString auf Typparameter-Wert
-                        Console.WriteLine(Werkzeuge.Text(99));
+                        Console.WriteLine(Tools.Describe(99));
                     }
                 }
             }
@@ -1589,19 +1589,19 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public delegate int Rechner(int a, int b);
+                public delegate int Calculator(int a, int b);
 
-                public class Werkzeuge
+                public class Tools
                 {
-                    public static int Addiere(int a, int b) { return a + b; }
-                    public static int Multipliziere(int a, int b) { return a * b; }
-                    public int Subtrahiere(int a, int b) { return a - b; }
+                    public static int Add(int a, int b) { return a + b; }
+                    public static int Multiply(int a, int b) { return a * b; }
+                    public int Subtract(int a, int b) { return a - b; }
                 }
 
                 public class Program
                 {
                     // Delegat als Parameter (Callback).
-                    public static int Anwenden(Rechner r, int a, int b)
+                    public static int Apply(Calculator r, int a, int b)
                     {
                         return r(a, b);
                     }
@@ -1609,24 +1609,24 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         // Methodengruppe -> Delegat (statisch)
-                        Rechner add = Werkzeuge.Addiere;
+                        Calculator add = Tools.Add;
                         Console.WriteLine(add(2, 3));
 
                         // Delegat als Argument (Callback)
-                        Console.WriteLine(Anwenden(add, 10, 20));
-                        Console.WriteLine(Anwenden(Werkzeuge.Multipliziere, 6, 7));
+                        Console.WriteLine(Apply(add, 10, 20));
+                        Console.WriteLine(Apply(Tools.Multiply, 6, 7));
 
                         // Instanzmethode als Delegat (Empfänger wird festgehalten)
-                        Werkzeuge w = new Werkzeuge();
-                        Rechner sub = w.Subtrahiere;
+                        Tools w = new Tools();
+                        Calculator sub = w.Subtract;
                         Console.WriteLine(sub(10, 4));
 
                         // null-Prüfung
-                        Rechner leer = null;
+                        Calculator leer = null;
                         Console.WriteLine(leer == null);
 
                         // Delegat im Array
-                        Rechner[] liste = new Rechner[] { Werkzeuge.Addiere, Werkzeuge.Multipliziere };
+                        Calculator[] liste = new Calculator[] { Tools.Add, Tools.Multiply };
                         Console.WriteLine(liste[0](7, 1));
                         Console.WriteLine(liste[1](7, 1));
                     }
@@ -1651,28 +1651,28 @@ public static class EndToEndTests
             {
                 public class App
                 {
-                    public static void Meldung()
+                    public static void ShowMessage()
                     {
                         Console.WriteLine("Hallo");
                     }
 
-                    public static void Drucke(string text)
+                    public static void Print(string text)
                     {
                         Console.WriteLine("Ausgabe: " + text);
                     }
 
-                    public static int Verdopple(int x)
+                    public static int DoubleValue(int x)
                     {
                         return x * 2;
                     }
 
                     // Callbacks mit BCL-Delegates
-                    public static void FuehreAus(Action aktion)
+                    public static void RunAction(Action aktion)
                     {
                         aktion();
                     }
 
-                    public static void FuerJedes(List<string> liste, Action<string> aktion)
+                    public static void ForEachOf(List<string> liste, Action<string> aktion)
                     {
                         for (int i = 0; i < liste.Count; i++)
                         {
@@ -1680,7 +1680,7 @@ public static class EndToEndTests
                         }
                     }
 
-                    public static List<int> Abbilden(List<int> quelle, Func<int, int> funktion)
+                    public static List<int> MapAll(List<int> quelle, Func<int, int> funktion)
                     {
                         List<int> ziel = new List<int>();
                         for (int i = 0; i < quelle.Count; i++)
@@ -1693,31 +1693,31 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         // Action (nicht generisch)
-                        Action meldung = App.Meldung;
+                        Action meldung = App.ShowMessage;
                         meldung();
 
                         // Action<T> (generisch)
-                        Action<string> drucke = App.Drucke;
+                        Action<string> drucke = App.Print;
                         drucke("generisch");
 
                         // Func<T, TResult>
-                        Func<int, int> verdoppeln = App.Verdopple;
+                        Func<int, int> verdoppeln = App.DoubleValue;
                         Console.WriteLine(verdoppeln(21));
 
                         // Callback
-                        FuehreAus(meldung);
+                        RunAction(meldung);
 
                         // Action<string> ueber Liste
                         List<string> namen = new List<string>();
                         namen.Add("Anna");
                         namen.Add("Ben");
-                        FuerJedes(namen, App.Drucke);
+                        ForEachOf(namen, App.Print);
 
                         // Func<int, int> als Map ueber Liste
                         List<int> zahlen = new List<int>();
                         zahlen.Add(1);
                         zahlen.Add(2);
-                        List<int> verdoppelt = Abbilden(zahlen, App.Verdopple);
+                        List<int> verdoppelt = MapAll(zahlen, App.DoubleValue);
                         Console.WriteLine(verdoppelt[0]);
                         Console.WriteLine(verdoppelt[1]);
 
@@ -1743,22 +1743,22 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public delegate int Rechner(int a, int b);
+                public delegate int Calculator(int a, int b);
 
-                public class Werkzeuge
+                public class Tools
                 {
-                    public static int Addiere(int a, int b) { return a + b; }
-                    public int ZieheAb(int a, int b) { return a - b; }
+                    public static int Add(int a, int b) { return a + b; }
+                    public int Subtract(int a, int b) { return a - b; }
                 }
 
                 public class Program
                 {
                     public static void Main()
                     {
-                        Werkzeuge w = new Werkzeuge();
+                        Tools w = new Tools();
 
-                        Rechner add = Werkzeuge.Addiere;
-                        Rechner ziehe = w.ZieheAb;
+                        Calculator add = Tools.Add;
+                        Calculator ziehe = w.Subtract;
 
                         // GetName: Name der Ziel-Methode
                         Console.WriteLine(add.GetName());
@@ -1784,7 +1784,7 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        string expected = "Addiere\nZieheAb\ntrue\ntrue\ndelegate: Addiere\ntrue\n5\n6\n";
+        string expected = "Add\nSubtract\ntrue\ntrue\ndelegate: Add\ntrue\n5\n6\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
@@ -1798,23 +1798,23 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public struct Punkt
+                public struct Point
                 {
                     public int X { get; }
-                    public Punkt(int x) { this.X = x; }
+                    public Point(int x) { this.X = x; }
                 }
 
-                public enum Farbe { Rot, Gruen }
+                public enum Color { Red, Green }
 
                 public class App
                 {
-                    public int Zaehler;
-                    private int geheim;
+                    public int Counter;
+                    private int secret;
                     public string Name { get; }
                     public int Breite { get; set; }
 
-                    public int Verdopple(int x) { return x * 2; }
-                    public static int Addiere(int a, int b) { return a + b; }
+                    public int DoubleValue(int x) { return x * 2; }
+                    public static int Add(int a, int b) { return a + b; }
                 }
 
                 public class Program
@@ -1825,16 +1825,16 @@ public static class EndToEndTests
                         Package ich = Package.Current();
                         Console.WriteLine(ich.GetName() == "Tests" || ich.GetName().Length > 0);
 
-                        TypeInfo punkt = ich.FindType("Demo.Punkt");
+                        TypeInfo punkt = ich.FindType("Demo.Point");
                         Console.WriteLine(punkt.IsStruct);
                         Console.WriteLine(punkt.GetBaseTypeName());
 
-                        Console.WriteLine(ich.FindType("Demo.Farbe").IsEnum);
+                        Console.WriteLine(ich.FindType("Demo.Color").IsEnum);
                         Console.WriteLine(ich.FindType("Demo.App").IsClass);
 
                         // Member-Details von App
                         TypeInfo app = ich.FindType("Demo.App");
-                        Console.WriteLine(app.GetFieldCount());        // Zaehler, geheim, Name-Backing, Breite-Backing
+                        Console.WriteLine(app.GetFieldCount());        // Counter, geheim, Name-Backing, Breite-Backing
                         Console.WriteLine(app.GetProperties().Length); // Name, Breite
 
                         PropertyInfo breite = app.GetProperty(1);
@@ -1847,7 +1847,7 @@ public static class EndToEndTests
                         MethodInfo[] alle = app.GetMethods();
                         for (int i = 0; i < alle.Length; i++)
                         {
-                            if (alle[i].GetName() == "Addiere") { addiere = alle[i]; }
+                            if (alle[i].GetName() == "Add") { addiere = alle[i]; }
                         }
                         Console.WriteLine(addiere.IsStatic);
                         Console.WriteLine(addiere.GetParameterCount());
@@ -1857,7 +1857,7 @@ public static class EndToEndTests
                         // Ein fremdes Package laden (die eigene .hxa-Datei neu
                         // von der Festplatte) – nur zum Inspizieren.
                         Package fremd = Package.LoadPackage(args[0]);
-                        Console.WriteLine(fremd.FindType("Demo.Punkt").IsStruct);
+                        Console.WriteLine(fremd.FindType("Demo.Point").IsStruct);
                         Console.WriteLine(fremd.FindType("Demo.NichtVorhanden") == null);
                     }
                 }
@@ -2075,25 +2075,25 @@ public static class EndToEndTests
             {
                 // Span<T> als Klassenfeld (gemanagter Cursor; in .NET wäre
                 // dafür Memory<T> nötig — der GC verfolgt hier überall).
-                public class PufferHalter
+                public class BufferHolder
                 {
-                    private Span<byte> sicht;
+                    private Span<byte> view;
                     private int position;
 
-                    public PufferHalter(byte[] daten)
+                    public BufferHolder(byte[] daten)
                     {
-                        this.sicht = new Span<byte>(daten);
+                        this.view = new Span<byte>(daten);
                         this.position = 0;
                     }
 
-                    public byte Hole()
+                    public byte Take()
                     {
-                        byte b = this.sicht[this.position];
+                        byte b = this.view[this.position];
                         this.position = this.position + 1;
                         return b;
                     }
 
-                    public int Rest { get { return this.sicht.Length - this.position; } }
+                    public int Remaining { get { return this.view.Length - this.position; } }
                 }
 
                 public class Program
@@ -2126,7 +2126,7 @@ public static class EndToEndTests
                         Console.WriteLine(s.ToArray().Length);  // 5
 
                         // ReadOnlySpan: nur lesend, für Text
-                        ReadOnlySpan<int> lesend = s.AlsNurLesen();
+                        ReadOnlySpan<int> lesend = s.AsReadOnly();
                         Console.WriteLine(lesend[3]);      // 40
                         ReadOnlySpan<char> text = new ReadOnlySpan<char>("Hä".ToCharArray());
                         Console.WriteLine(text.Length);    // 2
@@ -2142,9 +2142,9 @@ public static class EndToEndTests
                         Console.WriteLine(daten.Length);   // 2
 
                         // Cursor über ein Klassenfeld
-                        PufferHalter halter = new PufferHalter(raw);
-                        Console.WriteLine(halter.Hole());  // 0
-                        Console.WriteLine(halter.Rest);    // 4
+                        BufferHolder halter = new BufferHolder(raw);
+                        Console.WriteLine(halter.Take());  // 0
+                        Console.WriteLine(halter.Remaining);    // 4
                     }
                 }
             }
@@ -2164,28 +2164,28 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Geheim
+                public class Secret
                 {
-                    private int zahl = 5;
+                    private int value = 5;
                 }
 
                 public class Program
                 {
                     public static void Main()
                     {
-                        Geheim g = new Geheim();
+                        Secret g = new Secret();
                         // Zugriff auf ein privates Feld einer fremden Klasse:
-                        Console.WriteLine(g.zahl);
+                        Console.WriteLine(g.value);
                     }
                 }
             }
             """;
         var (success, diag, _) = TestHost.Compile(source);
         return Check("Kompilierung muss fehlschlagen", !success)
-            && Check("Diagnose erwähnt Zugriff", diag.Items.Any(d => d.Message.Contains("zahl")), "");
+            && Check("Diagnose erwähnt Zugriff", diag.Items.Any(d => d.Message.Contains("value")), "");
     }
 
-    // ---- Kleine Helfer ----
+    // ---- Kleine Helper ----
 
     private static bool Check(string name, bool condition, string detail = "")
     {

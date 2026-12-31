@@ -65,13 +65,13 @@ namespace System.IO
         public void WriteString(string text)
         {
             // Erst die UTF-8-Bytes erzeugen, um die Länge zu kennen.
-            byte[] daten = this.NachUtf8(text);
+            byte[] daten = this.ToUtf8Bytes(text);
             this.WriteInt(daten.Length);
             this.basis.Write(daten, 0, daten.Length);
         }
 
         // Kodiert einen Text als UTF-8-Bytes (1–3 Bytes je Zeichen).
-        private byte[] NachUtf8(string text)
+        private byte[] ToUtf8Bytes(string text)
         {
             // Obergrenze: 3 Bytes je Zeichen; dann auf die tatsächliche
             // Länge kürzen.

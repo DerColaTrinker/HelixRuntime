@@ -319,7 +319,7 @@ Object
 
 ## Delegates
 
-- `delegate int Rechner(int a, int b);` → Typ mit `TypeFlags.Delegate` und
+- `delegate int Calculator(int a, int b);` → Typ mit `TypeFlags.Delegate` und
   einer Signatur-Methode `.invoke` – die komplette bestehende Typ-
   Serialisierung (auch für externe Archive und Reflection) wird wiederverwendet
 - Jeder Delegat-Typ erbt implizit von `System.Delegate`

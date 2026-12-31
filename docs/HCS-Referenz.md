@@ -4,7 +4,7 @@ HCS (**H**elix-**C**#) ist eine kompilierte, statisch getypte Sprache im Stil
 von C# 1.0 – erweitert um reifizierte Generics, Interfaces, Delegates,
 structs und Reflection. Quelldateien enden auf `.hx`.
 
-Diese Referenz beschreibt den vollen Sprachumfang. Für Werkzeuge und
+Diese Referenz beschreibt den vollen Sprachumfang. Für Tools und
 Projektstruktur siehe [CLI.md](CLI.md), für die Innenseite des Systems
 [ARCHITEKTUR.md](ARCHITEKTUR.md).
 
@@ -113,9 +113,9 @@ using System.Collections;
 namespace Demo                       // Namensraum, auch verschachtelt
 {                                    // oder dateiweit: "namespace Demo;"
     public class Program { ... }
-    public struct Punkt { ... }      // mehrere Typen pro Datei erlaubt
-    public enum Farbe { ... }
-    public delegate int Rechner(int a, int b);
+    public struct Point { ... }      // mehrere Typen pro Datei erlaubt
+    public enum Color { ... }
+    public delegate int Calculator(int a, int b);
 }
 
 namespace Demo.Unterpaket            // Punkte im Namen
@@ -205,7 +205,7 @@ Span<int> fenster = s.Slice(1, 3);   // Länge begrenzen
 
 s.Slice(0, 3).Fill(7);               // Bereich befüllen
 s.Slice(3, 2).CopyTo(ziel);          // Bereich kopieren
-ReadOnlySpan<int> lesend = s.AlsNurLesen();   // nur-lesende Sicht (keine Kopie)
+ReadOnlySpan<int> lesend = s.AsReadOnly();   // nur-lesende Sicht (keine Kopie)
 
 // Praxis: binäres Parsing ohne Kopien
 Span<byte> puffer = new Span<byte>(raw);
@@ -278,9 +278,9 @@ nicht vergessen: `(flags & 4) != 0`.
 **Operator-Überladung** für eigene Typen (statisch, public, Paar `==`/`!=`):
 
 ```hx
-public static Punkt operator +(Punkt a, Punkt b) { return new Punkt(a.X + b.X, a.Y + b.Y); }
-public static bool operator ==(Punkt a, Punkt b) { return a.X == b.X && a.Y == b.Y; }
-public static bool operator !=(Punkt a, Punkt b) { return !(a == b); }
+public static Point operator +(Point a, Point b) { return new Point(a.X + b.X, a.Y + b.Y); }
+public static bool operator ==(Point a, Point b) { return a.X == b.X && a.Y == b.Y; }
+public static bool operator !=(Point a, Point b) { return !(a == b); }
 ```
 
 ## Anweisungen
@@ -357,7 +357,7 @@ Array.Reverse(z);                    // Reihenfolge umdrehen
 ## Klassen
 
 ```hx
-public class Hund : Tier                       // Vererbung (einfach)
+public class Dog : Animal                       // Vererbung (einfach)
 {
     // ---- Felder ----
     private string name;                       // instanz (privat = Standard)
@@ -366,12 +366,12 @@ public class Hund : Tier                       // Vererbung (einfach)
     public readonly string id;                 // nur im Konstruktor schreibbar
 
     // ---- Konstruktoren ----
-    public Hund(string name) : base(name)      // Basiskonstruktor aufrufen
+    public Dog(string name) : base(name)      // Basiskonstruktor aufrufen
     {
         this.name = name;
     }
 
-    static Hund()                              // statischer Konstruktor:
+    static Dog()                              // statischer Konstruktor:
     {                                          // läuft einmal VOR dem ersten
         anzahl = 0;                            // Zugriff auf die Klasse
     }
@@ -424,17 +424,17 @@ Gruß("Anna");               // "Hallo Anna"
 ## Vererbung und Polymorphie
 
 ```hx
-public class Tier
+public class Animal
 {
     public virtual string Laut() { return "..."; }
 }
 
-public class Hund : Tier
+public class Dog : Animal
 {
     public override string Laut() { return "Wuff"; }   // Pflicht bei Überschatten
 }
 
-Tier t = new Hund();
+Animal animal = new Dog();
 t.Laut();                    // "Wuff" – dynamischer Dispatch ab der
                              // Laufzeitklasse (keine vtable, Suche per Name+Signatur)
 ```
@@ -452,27 +452,27 @@ Regeln, die der Compiler prüft:
 Typproben und Umwandlungen:
 
 ```hx
-if (tier is Hund) { ... }
-Hund h = (Hund)tier;         // InvalidCastException, wenn kein Hund
+if (animal is Dog) { ... }
+Dog dog = (Dog)animal;       // InvalidCastException, wenn kein Dog
 ```
 
 ## struct — unveränderliche Wertetypen
 
 ```hx
-public struct Punkt
+public struct Point
 {
     public int X { get; }              // NUR get – set ist ein Compile-Fehler
     public int Y { get; }
 
-    public Punkt(int x, int y)
+    public Point(int x, int y)
     {
         this.X = x;
         this.Y = y;
     }
 
-    public static Punkt operator +(Punkt a, Punkt b)
+    public static Point operator +(Point a, Point b)
     {
-        return new Punkt(a.X + b.X, a.Y + b.Y);
+        return new Point(a.X + b.X, a.Y + b.Y);
     }
 }
 ```
@@ -489,22 +489,22 @@ Eigenschaften von structs:
 ## enum
 
 ```hx
-public enum Farbe { Rot, Gruen, Blau }        // Werte 0, 1, 2
+public enum Color { Rot, Gruen, Blau }        // Werte 0, 1, 2
 public enum Status { Neu = 10, Offen = 20 }   // explizite Werte
 
-Farbe f = Farbe.Gruen;
-if (f == Farbe.Gruen) { ... }
+Color c = Color.Green;
+if (f == Color.Green) { ... }
 
 switch (f)
 {
-    case Farbe.Rot:  ... break;
-    case Farbe.Gruen: ... break;
+    case Color.Red:  ... break;
+    case Color.Green: ... break;
     default: ... break;
 }
 ```
 
 enums sind Wertetypen (erben von `System.Enum` → `System.ValueType`), ihr
-Laufzeitwert ist ein `int`. `Farbe.Gruen.ToString()` liefert den Namen.
+Laufzeitwert ist ein `int`. `Color.Green.ToString()` liefert den Namen.
 
 ## Interfaces
 
@@ -566,7 +566,7 @@ public static T Max<T>(T a, T b)
 Max(3, 7)              // Inferenz: T = int
 Max(2.5, 1.5)          // Inferenz: T = double
 Max<string>("a", "b")  // explizite Typargumente
-Paar<T, U>(1, "zwei")  // mehrere Typparameter
+Pair<T, U>(1, "zwei")  // mehrere Typparameter
 ```
 
 Der Rumpf wird **einmal** kompiliert – die VM ist dynamisch getypt,
@@ -580,17 +580,17 @@ Einschränkungen für Typparameter-Werte (v1):
 ## Delegates
 
 ```hx
-public delegate int Rechner(int a, int b);      // Signatur-Typ
+public delegate int Calculator(int a, int b);      // Signatur-Typ
 
-Rechner add = Werkzeuge.Addiere;                // Methodengruppe -> Delegat
+Calculator add = Tools.Add;                // Methodengruppe -> Delegat
 int r = add(2, 3);                              // Aufruf
 
-Rechner sub = instanz.Subtrahiere;              // Instanzmethode: Empfänger
+Calculator sub = instance.Subtract;              // Instanzmethode: Empfänger
                                                 // wird festgehalten
-Rechner leer = null;
+Calculator empty = null;
 if (leer == null) { ... }
 
-Rechner[] kette = new Rechner[] { Werkzeuge.Addiere, Werkzeuge.Multipliziere };
+Calculator[] kette = new Calculator[] { Tools.Add, Tools.Multiply };
 Console.WriteLine(kette[0](7, 1));
 ```
 
@@ -607,7 +607,7 @@ Jede delegate-Deklaration erbt implizit von `System.Delegate`:
 
 | Member | Bedeutung |
 |---|---|
-| `GetName()` | Name der Ziel-Methode (`add.GetName()` → `"Addiere"`) |
+| `GetName()` | Name der Ziel-Methode (`add.GetName()` → `"Add"`) |
 | `GetTarget()` | Empfänger einer Instanzmethode; `null` bei statischen |
 | `ToString()` | `"delegate: Methodenname"` |
 | `is System.Delegate` | `true` für jeden Delegat-Wert |
@@ -616,12 +616,12 @@ Jede delegate-Deklaration erbt implizit von `System.Delegate`:
 
 | Delegat | Signatur | Beispiel |
 |---|---|---|
-| `Action` | `void ()` | `Action m = App.Meldung; m();` |
-| `Action<T>` | `void (T)` | `Action<string> d = App.Drucke; d("Hi");` |
+| `Action` | `void ()` | `Action m = App.ShowMessage; m();` |
+| `Action<T>` | `void (T)` | `Action<string> d = App.Print; d("Hi");` |
 | `Action<T1, T2>` | `void (T1, T2)` | Paare verarbeiten |
 | `Func<TResult>` | `TResult ()` | Fabriken |
-| `Func<T, TResult>` | `TResult (T)` | `Func<int, int> f = App.Verdopple; f(21);` |
-| `Func<T1, T2, TResult>` | `TResult (T1, T2)` | `Func<int, int, int> sum = App.Addiere;` |
+| `Func<T, TResult>` | `TResult (T)` | `Func<int, int> f = App.DoubleValue; f(21);` |
+| `Func<T1, T2, TResult>` | `TResult (T1, T2)` | `Func<int, int, int> sum = App.Add;` |
 
 ## String-Interpolation
 
@@ -831,7 +831,7 @@ using System.Reflection;
 
 // Das laufende Package inspizieren:
 Package ich = Package.Current();
-TypeInfo t = ich.FindType("Demo.Punkt");
+TypeInfo t = ich.FindType("Demo.Point");
 Console.WriteLine(t.IsStruct);              // true
 Console.WriteLine(t.GetBaseTypeName());     // "System.ValueType"
 

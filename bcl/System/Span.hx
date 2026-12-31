@@ -61,12 +61,12 @@ namespace System
         {
             get
             {
-                this.PrüfeIndex(index);
+                this.CheckIndex(index);
                 return this.daten[this.start + index];
             }
             set
             {
-                this.PrüfeIndex(index);
+                this.CheckIndex(index);
                 this.daten[this.start + index] = value;
             }
         }
@@ -141,14 +141,14 @@ namespace System
         }
 
         // Nur-lesende Sicht auf denselben Bereich (keine Kopie).
-        public ReadOnlySpan<T> AlsNurLesen()
+        public ReadOnlySpan<T> AsReadOnly()
         {
             ReadOnlySpan<T> sicht = new ReadOnlySpan<T>();
-            sicht.SetzeBasis(this.daten, this.start, this.laenge);
+            sicht.SetBase(this.daten, this.start, this.laenge);
             return sicht;
         }
 
-        private void PrüfeIndex(int index)
+        private void CheckIndex(int index)
         {
             if (this.daten == null || index < 0 || index >= this.laenge)
             {

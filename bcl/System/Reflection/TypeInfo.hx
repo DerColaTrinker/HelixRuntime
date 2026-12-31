@@ -55,7 +55,7 @@ namespace System.Reflection
         // ---- Bequeme HCS-Wrapper --------------------------------------------
 
         // Prüft ein Bit in der Flags-Bitmaske (bitweises Und).
-        private static bool HatFlag(int flags, int bit)
+        private static bool HasFlagBit(int flags, int bit)
         {
             return (flags & bit) != 0;
         }
@@ -76,13 +76,13 @@ namespace System.Reflection
             }
         }
 
-        public bool IsPublic { get { return HatFlag(this.GetFlags(), 1); } }
-        public bool IsAbstract { get { return HatFlag(this.GetFlags(), 4); } }
-        public bool IsSealed { get { return HatFlag(this.GetFlags(), 8); } }
-        public bool IsEnum { get { return HatFlag(this.GetFlags(), 32); } }
-        public bool IsInterface { get { return HatFlag(this.GetFlags(), 64); } }
-        public bool IsStruct { get { return HatFlag(this.GetFlags(), 128); } }
-        public bool IsDelegate { get { return HatFlag(this.GetFlags(), 256); } }
+        public bool IsPublic { get { return HasFlagBit(this.GetFlags(), 1); } }
+        public bool IsAbstract { get { return HasFlagBit(this.GetFlags(), 4); } }
+        public bool IsSealed { get { return HasFlagBit(this.GetFlags(), 8); } }
+        public bool IsEnum { get { return HasFlagBit(this.GetFlags(), 32); } }
+        public bool IsInterface { get { return HasFlagBit(this.GetFlags(), 64); } }
+        public bool IsStruct { get { return HasFlagBit(this.GetFlags(), 128); } }
+        public bool IsDelegate { get { return HasFlagBit(this.GetFlags(), 256); } }
 
         // Klassen sind Referenztypen: weder Interface, enum, struct noch delegate.
         public bool IsClass

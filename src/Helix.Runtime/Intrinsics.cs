@@ -203,19 +203,19 @@ public static class BuiltinIntrinsics
         // Reflection-Registrierung der VM (Feld 0 der Wrapper-Instanzen).
 
         // Liest das Handle aus Feld 0 einer Reflection-Wrapper-Instanz.
-        static int handleVon(object? wert)
+        static int HandleFrom(object? wert)
         {
             if (wert is HelixInstance instanz && instanz.Fields.Length > 0
                 && instanz.Fields[0] is int h) return h;
             throw new HelixRuntimeException("Reflection-Objekt ohne gültiges Handle.");
         }
-        static TypeDefinition typVon(VirtualMachine machine, object? wert)
-            => machine.ReflectionGetType(handleVon(wert));
+        static TypeDefinition TypeFrom(VirtualMachine machine, object? wert)
+            => machine.ReflectionGetType(HandleFrom(wert));
 
         // Feld/Methode/Property per Index aus der Typdefinition (mit Bereichsprüfung).
         // Member-Wrapper (MethodInfo/FieldInfo/PropertyInfo): Typ-Handle und
         // Member-Index stecken in den Feldern der Empfänger-Instanz.
-        static (Helix.Common.TypeDefinition definition, int index) WrapperVon(
+        static (Helix.Common.TypeDefinition definition, int index) WrapperFrom(
             VirtualMachine machine, object? wert)
         {
             if (wert is HelixInstance instanz && instanz.Fields.Length > 1
@@ -225,40 +225,40 @@ public static class BuiltinIntrinsics
             }
             throw new HelixRuntimeException("Reflection-Member-Objekt ohne gültige Handles.");
         }
-        static Helix.Common.MethodDefinition MethodeWrapper(VirtualMachine machine, object? wert)
+        static Helix.Common.MethodDefinition MethodWrapperOf(VirtualMachine machine, object? wert)
         {
-            var (definition, index) = WrapperVon(machine, wert);
+            var (definition, index) = WrapperFrom(machine, wert);
             return definition.Methods[index];
         }
-        static Helix.Common.FieldDefinition FeldWrapper(VirtualMachine machine, object? wert)
+        static Helix.Common.FieldDefinition FieldWrapperOf(VirtualMachine machine, object? wert)
         {
-            var (definition, index) = WrapperVon(machine, wert);
+            var (definition, index) = WrapperFrom(machine, wert);
             return definition.Fields[index];
         }
         static Helix.Common.PropertyDefinition PropertyWrapper(VirtualMachine machine, object? wert)
         {
-            var (definition, index) = WrapperVon(machine, wert);
+            var (definition, index) = WrapperFrom(machine, wert);
             return definition.Properties[index];
         }
-        static Helix.Common.FieldDefinition FeldVon(VirtualMachine machine, object?[] args)
+        static Helix.Common.FieldDefinition FieldFrom(VirtualMachine machine, object?[] args)
         {
-            var definition = typVon(machine, args[0]);
+            var definition = TypeFrom(machine, args[0]);
             int index = (int)args[1]!;
             if (index < 0 || index >= definition.Fields.Count)
                 throw new HelixRuntimeException($"Feld-Index {index} liegt außerhalb (0..{definition.Fields.Count - 1}).");
             return definition.Fields[index];
         }
-        static Helix.Common.MethodDefinition MethodeVon(VirtualMachine machine, object?[] args)
+        static Helix.Common.MethodDefinition MethodFrom(VirtualMachine machine, object?[] args)
         {
-            var definition = typVon(machine, args[0]);
+            var definition = TypeFrom(machine, args[0]);
             int index = (int)args[1]!;
             if (index < 0 || index >= definition.Methods.Count)
                 throw new HelixRuntimeException($"Methoden-Index {index} liegt außerhalb (0..{definition.Methods.Count - 1}).");
             return definition.Methods[index];
         }
-        static Helix.Common.PropertyDefinition PropertyVon(VirtualMachine machine, object?[] args)
+        static Helix.Common.PropertyDefinition PropertyFrom(VirtualMachine machine, object?[] args)
         {
-            var definition = typVon(machine, args[0]);
+            var definition = TypeFrom(machine, args[0]);
             int index = (int)args[1]!;
             if (index < 0 || index >= definition.Properties.Count)
                 throw new HelixRuntimeException($"Property-Index {index} liegt außerhalb (0..{definition.Properties.Count - 1}).");
@@ -296,20 +296,20 @@ public static class BuiltinIntrinsics
         });
 
         registry.Register("System.Reflection.Package::GetName", 1, (machine, args) =>
-            machine.ReflectionGetPackage(handleVon(args[0])).Manifest.Name);
+            machine.ReflectionGetPackage(HandleFrom(args[0])).Manifest.Name);
 
         registry.Register("System.Reflection.Package::GetVersion", 1, (machine, args) =>
-            machine.ReflectionGetPackage(handleVon(args[0])).Manifest.Version);
+            machine.ReflectionGetPackage(HandleFrom(args[0])).Manifest.Version);
 
         registry.Register("System.Reflection.Package::GetPath", 1, (machine, args) =>
-            machine.ReflectionGetPackage(handleVon(args[0])).DisplayName);
+            machine.ReflectionGetPackage(HandleFrom(args[0])).DisplayName);
 
         registry.Register("System.Reflection.Package::GetTypeCount", 1, (machine, args) =>
-            machine.ReflectionGetPackage(handleVon(args[0])).TypeNames.Count);
+            machine.ReflectionGetPackage(HandleFrom(args[0])).TypeNames.Count);
 
         registry.Register("System.Reflection.Package::GetTypeName", 2, (machine, args) =>
         {
-            var reader = machine.ReflectionGetPackage(handleVon(args[0]));
+            var reader = machine.ReflectionGetPackage(HandleFrom(args[0]));
             int index = (int)args[1]!;
             if (index < 0 || index >= reader.TypeNames.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
@@ -320,7 +320,7 @@ public static class BuiltinIntrinsics
         // TypeInfo zu einem voll qualifizierten Namen suchen (null, wenn fehlend).
         registry.Register("System.Reflection.Package::FindType", 2, (machine, args) =>
         {
-            var reader = machine.ReflectionGetPackage(handleVon(args[0]));
+            var reader = machine.ReflectionGetPackage(HandleFrom(args[0]));
             string fullName = (string)args[1]!;
             var definition = reader.TryReadType(fullName);
             if (definition is null) return null;
@@ -330,21 +330,21 @@ public static class BuiltinIntrinsics
 
         // ---- TypeInfo: Metadaten eines Typs --------------------------------
         registry.Register("System.Reflection.TypeInfo::GetFullName", 1, (machine, args) =>
-            typVon(machine, args[0]).FullName);
+            TypeFrom(machine, args[0]).FullName);
 
         registry.Register("System.Reflection.TypeInfo::GetBaseTypeName", 1, (machine, args) =>
-            typVon(machine, args[0]).BaseTypeRef);
+            TypeFrom(machine, args[0]).BaseTypeRef);
 
         // Rohe Typ-Flags (siehe TypeInfo.GetFlags-Doku in der BCL).
         registry.Register("System.Reflection.TypeInfo::GetFlags", 1, (machine, args) =>
-            (int)typVon(machine, args[0]).Flags);
+            (int)TypeFrom(machine, args[0]).Flags);
 
         registry.Register("System.Reflection.TypeInfo::GetInterfaceCount", 1, (machine, args) =>
-            typVon(machine, args[0]).InterfaceRefs.Count);
+            TypeFrom(machine, args[0]).InterfaceRefs.Count);
 
         registry.Register("System.Reflection.TypeInfo::GetInterfaceName", 2, (machine, args) =>
         {
-            var definition = typVon(machine, args[0]);
+            var definition = TypeFrom(machine, args[0]);
             int index = (int)args[1]!;
             if (index < 0 || index >= definition.InterfaceRefs.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
@@ -354,38 +354,38 @@ public static class BuiltinIntrinsics
 
         // ---- Felder ---------------------------------------------------------
         registry.Register("System.Reflection.TypeInfo::GetFieldCount", 1, (machine, args) =>
-            typVon(machine, args[0]).Fields.Count);
+            TypeFrom(machine, args[0]).Fields.Count);
 
         registry.Register("System.Reflection.TypeInfo::GetFieldName", 2, (machine, args) =>
-            FeldVon(machine, args).Name);
+            FieldFrom(machine, args).Name);
 
         registry.Register("System.Reflection.TypeInfo::GetFieldTypeName", 2, (machine, args) =>
-            FeldVon(machine, args).TypeRef);
+            FieldFrom(machine, args).TypeRef);
 
         // Rohe Feld-Flags (MemberFlags, siehe BCL-Doku).
         registry.Register("System.Reflection.TypeInfo::GetFieldFlags", 2, (machine, args) =>
-            (int)FeldVon(machine, args).Flags);
+            (int)FieldFrom(machine, args).Flags);
 
         // ---- Methoden -------------------------------------------------------
         registry.Register("System.Reflection.TypeInfo::GetMethodCount", 1, (machine, args) =>
-            typVon(machine, args[0]).Methods.Count);
+            TypeFrom(machine, args[0]).Methods.Count);
 
         registry.Register("System.Reflection.TypeInfo::GetMethodName", 2, (machine, args) =>
-            MethodeVon(machine, args).Name);
+            MethodFrom(machine, args).Name);
 
         registry.Register("System.Reflection.TypeInfo::GetMethodReturnTypeName", 2, (machine, args) =>
-            MethodeVon(machine, args).ReturnTypeRef);
+            MethodFrom(machine, args).ReturnTypeRef);
 
         // Rohe Methoden-Flags (MemberFlags, siehe BCL-Doku).
         registry.Register("System.Reflection.TypeInfo::GetMethodFlags", 2, (machine, args) =>
-            (int)MethodeVon(machine, args).Flags);
+            (int)MethodFrom(machine, args).Flags);
 
         registry.Register("System.Reflection.TypeInfo::GetMethodParameterCount", 2, (machine, args) =>
-            MethodeVon(machine, args).ParamTypeRefs.Count);
+            MethodFrom(machine, args).ParamTypeRefs.Count);
 
         registry.Register("System.Reflection.TypeInfo::GetMethodParameterTypeName", 3, (machine, args) =>
         {
-            var methode = MethodeVon(machine, args);
+            var methode = MethodFrom(machine, args);
             int index = (int)args[2]!;
             if (index < 0 || index >= methode.ParamTypeRefs.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
@@ -395,18 +395,18 @@ public static class BuiltinIntrinsics
 
         // ---- Properties -----------------------------------------------------
         registry.Register("System.Reflection.TypeInfo::GetPropertyCount", 1, (machine, args) =>
-            typVon(machine, args[0]).Properties.Count);
+            TypeFrom(machine, args[0]).Properties.Count);
 
         registry.Register("System.Reflection.TypeInfo::GetPropertyName", 2, (machine, args) =>
-            PropertyVon(machine, args).Name);
+            PropertyFrom(machine, args).Name);
 
         registry.Register("System.Reflection.TypeInfo::GetPropertyTypeName", 2, (machine, args) =>
-            PropertyVon(machine, args).TypeRef);
+            PropertyFrom(machine, args).TypeRef);
 
         // Property-Flags: MemberFlags plus Bit 4 = hat Getter, Bit 8 = hat Setter.
         registry.Register("System.Reflection.TypeInfo::GetPropertyFlags", 2, (machine, args) =>
         {
-            var property = PropertyVon(machine, args);
+            var property = PropertyFrom(machine, args);
             int flags = (int)property.Flags;
             if (property.GetterName.Length > 0) flags |= 4;
             if (property.SetterName.Length > 0) flags |= 8;
@@ -416,50 +416,50 @@ public static class BuiltinIntrinsics
         // ---- Wrapper-Objekte (MethodInfo/FieldInfo/PropertyInfo) ------------
         registry.Register("System.Reflection.TypeInfo::GetMethod", 2, (machine, args) =>
         {
-            var definition = typVon(machine, args[0]);
+            var definition = TypeFrom(machine, args[0]);
             int index = (int)args[1]!;
             if (index < 0 || index >= definition.Methods.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
                     $"Methoden-Index {index} liegt außerhalb (0..{definition.Methods.Count - 1}).");
             return machine.CreateInstanceWithFields("System.Reflection.MethodInfo",
-                handleVon(args[0]), index);
+                HandleFrom(args[0]), index);
         });
 
         registry.Register("System.Reflection.TypeInfo::GetField", 2, (machine, args) =>
         {
-            var definition = typVon(machine, args[0]);
+            var definition = TypeFrom(machine, args[0]);
             int index = (int)args[1]!;
             if (index < 0 || index >= definition.Fields.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
                     $"Feld-Index {index} liegt außerhalb (0..{definition.Fields.Count - 1}).");
             return machine.CreateInstanceWithFields("System.Reflection.FieldInfo",
-                handleVon(args[0]), index);
+                HandleFrom(args[0]), index);
         });
 
         registry.Register("System.Reflection.TypeInfo::GetProperty", 2, (machine, args) =>
         {
-            var definition = typVon(machine, args[0]);
+            var definition = TypeFrom(machine, args[0]);
             int index = (int)args[1]!;
             if (index < 0 || index >= definition.Properties.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
                     $"Property-Index {index} liegt außerhalb (0..{definition.Properties.Count - 1}).");
             return machine.CreateInstanceWithFields("System.Reflection.PropertyInfo",
-                handleVon(args[0]), index);
+                HandleFrom(args[0]), index);
         });
 
         // ---- MethodInfo ------------------------------------------------------
         registry.Register("System.Reflection.MethodInfo::GetName", 1, (machine, args) =>
-            MethodeWrapper(machine, args[0]).Name);
+            MethodWrapperOf(machine, args[0]).Name);
 
         registry.Register("System.Reflection.MethodInfo::GetReturnTypeName", 1, (machine, args) =>
-            MethodeWrapper(machine, args[0]).ReturnTypeRef);
+            MethodWrapperOf(machine, args[0]).ReturnTypeRef);
 
         registry.Register("System.Reflection.MethodInfo::GetParameterCount", 1, (machine, args) =>
-            MethodeWrapper(machine, args[0]).ParamTypeRefs.Count);
+            MethodWrapperOf(machine, args[0]).ParamTypeRefs.Count);
 
         registry.Register("System.Reflection.MethodInfo::GetParameterTypeName", 2, (machine, args) =>
         {
-            var (definition, index) = WrapperVon(machine, args[0]);
+            var (definition, index) = WrapperFrom(machine, args[0]);
             var methode = definition.Methods[index];
             int parameterIndex = (int)args[1]!;
             if (parameterIndex < 0 || parameterIndex >= methode.ParamTypeRefs.Count)
@@ -469,17 +469,17 @@ public static class BuiltinIntrinsics
         });
 
         registry.Register("System.Reflection.MethodInfo::GetFlags", 1, (machine, args) =>
-            (int)MethodeWrapper(machine, args[0]).Flags);
+            (int)MethodWrapperOf(machine, args[0]).Flags);
 
         // ---- FieldInfo -------------------------------------------------------
         registry.Register("System.Reflection.FieldInfo::GetName", 1, (machine, args) =>
-            FeldWrapper(machine, args[0]).Name);
+            FieldWrapperOf(machine, args[0]).Name);
 
         registry.Register("System.Reflection.FieldInfo::GetTypeName", 1, (machine, args) =>
-            FeldWrapper(machine, args[0]).TypeRef);
+            FieldWrapperOf(machine, args[0]).TypeRef);
 
         registry.Register("System.Reflection.FieldInfo::GetFlags", 1, (machine, args) =>
-            (int)FeldWrapper(machine, args[0]).Flags);
+            (int)FieldWrapperOf(machine, args[0]).Flags);
 
         // ---- PropertyInfo ----------------------------------------------------
         registry.Register("System.Reflection.PropertyInfo::GetName", 1, (machine, args) =>
@@ -490,7 +490,7 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Reflection.PropertyInfo::GetFlags", 1, (machine, args) =>
         {
-            var (definition, index) = WrapperVon(machine, args[0]);
+            var (definition, index) = WrapperFrom(machine, args[0]);
             var property = definition.Properties[index];
             int flags = (int)property.Flags;
             if (property.GetterName.Length > 0) flags |= 4;

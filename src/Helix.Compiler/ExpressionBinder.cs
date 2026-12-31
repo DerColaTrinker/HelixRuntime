@@ -616,7 +616,7 @@ public sealed class ExpressionBinder
                 // Überladene Operatoren haben Vorrang (wie in C#).
                 if (left.IsClass || right.IsClass)
                 {
-                    var vergleichsOp = LoeseOperatorOptional(binary, left, right, ctx,
+                    var vergleichsOp = ResolveOperatorOptional(binary, left, right, ctx,
                         binary.Op == BinaryOperatorKind.Eq ? "op_Equality" : "op_Inequality");
                     if (vergleichsOp != null) return _binder.BoolType;
                 }
@@ -632,7 +632,7 @@ public sealed class ExpressionBinder
                 if (IsNumeric(left) && IsNumeric(right)) return _binder.BoolType;
                 // Typparameter: dynamischer Vergleich (int/long/double/String).
                 if (left.IsTypeParameter || right.IsTypeParameter) return _binder.BoolType;
-                return LoeseOperator(binary, left, right, ctx, OpName(binary.Op) == "+" ? "<" : OpName(binary.Op));
+                return ResolveOperator(binary, left, right, ctx, OpName(binary.Op) == "+" ? "<" : OpName(binary.Op));
 
             case BinaryOperatorKind.Add:
                 // Typparameter: dynamische Semantik – die VM entscheidet zur
@@ -651,7 +651,7 @@ public sealed class ExpressionBinder
                     return _binder.StringType;
                 }
                 if (IsNumeric(left) && IsNumeric(right)) return NumericResult(left, right, "+", binary.Span);
-                return LoeseOperator(binary, left, right, ctx, "+");
+                return ResolveOperator(binary, left, right, ctx, "+");
 
             case BinaryOperatorKind.Sub:
             case BinaryOperatorKind.Mul:
@@ -661,14 +661,14 @@ public sealed class ExpressionBinder
                 if (left.IsTypeParameter || right.IsTypeParameter)
                     return left.IsTypeParameter ? left : right;
                 if (IsNumeric(left) && IsNumeric(right)) return NumericResult(left, right, OpName(binary.Op), binary.Span);
-                return LoeseOperator(binary, left, right, ctx, OpName(binary.Op));
+                return ResolveOperator(binary, left, right, ctx, OpName(binary.Op));
 
             case BinaryOperatorKind.BitAnd:
             case BinaryOperatorKind.BitOr:
             case BinaryOperatorKind.BitXor:
                 // Bitweise Operatoren: nur Ganzzahlen (int, long, byte, char).
                 // Ergebnis: long, wenn ein Operand long ist, sonst int.
-                if (IstGanzzahlig(left) && IstGanzzahlig(right))
+                if (IsIntegralType(left) && IsIntegralType(right))
                 {
                     if (left.Primitive == HelixPrimitiveKind.Long || right.Primitive == HelixPrimitiveKind.Long)
                         return _binder.LongType;
@@ -683,7 +683,7 @@ public sealed class ExpressionBinder
             case BinaryOperatorKind.Shr:
                 // Verschiebung: linker Operand ganzzahlig, rechter gibt die
                 // Breite an. Ergebnis folgt dem linken Operanden (long bleibt long).
-                if (IstGanzzahlig(left) && IstGanzzahlig(right))
+                if (IsIntegralType(left) && IsIntegralType(right))
                     return left.Primitive == HelixPrimitiveKind.Long ? _binder.LongType : _binder.IntType;
                 _diag.Add(DiagnosticSeverity.Error, "HX2159",
                     $"Der Operator '{OpName(binary.Op)}' braucht ganzzahlige Operanden ('{left.FullName}', '{right.FullName}').",
@@ -694,7 +694,7 @@ public sealed class ExpressionBinder
     }
 
     /// <summary>Operator-Suche ohne Fehlermeldung (für ==/!= mit Referenz-Fallback).</summary>
-    private MethodSymbol? LoeseOperatorOptional(BinaryExpressionSyntax binary, TypeSymbol left, TypeSymbol right,
+    private MethodSymbol? ResolveOperatorOptional(BinaryExpressionSyntax binary, TypeSymbol left, TypeSymbol right,
         BindingContext ctx, string metadatenName)
     {
         foreach (var owner in new[] { left, right })
@@ -717,7 +717,7 @@ public sealed class ExpressionBinder
     /// dann am rechten Operandentyp. Gibt den Rückgabetyp zurück oder meldet
     /// einen Fehler, wenn es keinen Operator gibt.
     /// </summary>
-    private TypeSymbol LoeseOperator(BinaryExpressionSyntax binary, TypeSymbol left, TypeSymbol right,
+    private TypeSymbol ResolveOperator(BinaryExpressionSyntax binary, TypeSymbol left, TypeSymbol right,
         BindingContext ctx, string opText)
     {
         string metadatenName = opText switch
@@ -763,7 +763,7 @@ public sealed class ExpressionBinder
            or HelixPrimitiveKind.Byte or HelixPrimitiveKind.Double or HelixPrimitiveKind.Char;
 
     /// <summary>Ganzzahlig für bitweise Operatoren: int, long, byte, char (kein bool/double).</summary>
-    private static bool IstGanzzahlig(TypeSymbol type)
+    private static bool IsIntegralType(TypeSymbol type)
         => type.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Long
            or HelixPrimitiveKind.Byte or HelixPrimitiveKind.Char;
 
@@ -1053,7 +1053,7 @@ public sealed class ExpressionBinder
                 // Delegat-Lokale: "v(3, 7)" ruft den Delegaten auf.
                 if (local.Type.IsDelegateType)
                 {
-                    var invokeLokal = FindeInvokeSignatur(local.Type);
+                    var invokeLokal = FindInvokeSignature(local.Type);
                     if (invokeLokal != null)
                     {
                         identifier.BoundSymbol = local;
@@ -1070,7 +1070,7 @@ public sealed class ExpressionBinder
             var delegatFeld = ctx.CurrentType.FindField(identifier.Name);
             if (delegatFeld != null && delegatFeld.Type.IsDelegateType && CheckAccess(delegatFeld, ctx, invocation.Span))
             {
-                var invokeFeld = FindeInvokeSignatur(delegatFeld.Type);
+                var invokeFeld = FindInvokeSignature(delegatFeld.Type);
                 if (invokeFeld != null)
                 {
                     identifier.BoundSymbol = delegatFeld;
@@ -1130,7 +1130,7 @@ public sealed class ExpressionBinder
         var empfangsTyp = BindExpression(receiver, ctx);
         if (empfangsTyp.IsDelegateType)
         {
-            var invokeAusdruck = FindeInvokeSignatur(empfangsTyp);
+            var invokeAusdruck = FindInvokeSignature(empfangsTyp);
             if (invokeAusdruck != null)
             {
                 ResolveOverloadAndSet(invocation, invokeAusdruck, ctx);
@@ -1159,11 +1159,11 @@ public sealed class ExpressionBinder
         if (candidates.Any(m => m.IsGenericMethod))
         {
             var generisch = candidates.First(m => m.IsGenericMethod);
-            substitution = BestimmeTypargumente(invocation, generisch, argTypes, ctx);
+            substitution = DetermineTypeArguments(invocation, generisch, argTypes, ctx);
             if (substitution != null)
             {
                 candidates = candidates
-                    .Select(m => m.IsGenericMethod ? InstanziiereGenerischeMethode(m, substitution) : m)
+                    .Select(m => m.IsGenericMethod ? InstantiateGenericMethod(m, substitution) : m)
                     .ToList();
             }
         }
@@ -1179,7 +1179,7 @@ public sealed class ExpressionBinder
                 var arg = invocation.Arguments[i];
                 if (param.Type.IsDelegateType && arg.BoundSymbol is MethodSymbol gruppe)
                 {
-                    KonvertiereMethodengruppe(arg, gruppe, param.Type);
+                    ConvertMethodGroup(arg, gruppe, param.Type);
                 }
             }
         }
@@ -1210,7 +1210,7 @@ public sealed class ExpressionBinder
     /// ("Max&lt;int&gt;(1, 2)") oder per Inferenz aus den Argumenttypen
     /// (ein Parameter vom Typ T und ein int-Argument -> T = int).
     /// </summary>
-    private Dictionary<string, TypeSymbol>? BestimmeTypargumente(
+    private Dictionary<string, TypeSymbol>? DetermineTypeArguments(
         InvocationExpressionSyntax invocation, MethodSymbol methode, List<TypeSymbol> argTypes, BindingContext ctx)
     {
         var map = new Dictionary<string, TypeSymbol>();
@@ -1273,7 +1273,7 @@ public sealed class ExpressionBinder
     /// durch konkrete Typen ersetzt). Der Rumpf wird GETEILT – die VM ist
     /// dynamisch getypt, daher genügt ein einziger kompilierter Rumpf.
     /// </summary>
-    private MethodSymbol InstanziiereGenerischeMethode(MethodSymbol definition, Dictionary<string, TypeSymbol> map)
+    private MethodSymbol InstantiateGenericMethod(MethodSymbol definition, Dictionary<string, TypeSymbol> map)
     {
         var instanz = new MethodSymbol(definition.Name,
             TypeSymbol.SubstituteType(definition.ReturnType, map), definition.Flags, definition.Owner, definition.Body);
@@ -1330,7 +1330,7 @@ public sealed class ExpressionBinder
                 }
                 if (!fits) continue;
             }
-            else if (argTypes.Count <= fest && HatOptionale(candidate, argTypes.Count))
+            else if (argTypes.Count <= fest && HasOptionalParameters(candidate, argTypes.Count))
             {
                 // Optionale Parameter: feste Argumente müssen passen, der Rest
                 // wird mit Defaults gefüllt.
@@ -1372,7 +1372,7 @@ public sealed class ExpressionBinder
     }
 
     /// <summary>Kann der Aufruf mit argCount Argumenten über optionale Parameter bedient werden?</summary>
-    private static bool HatOptionale(MethodSymbol method, int argCount)
+    private static bool HasOptionalParameters(MethodSymbol method, int argCount)
     {
         if (argCount > method.Parameters.Count) return false;
         for (int i = argCount; i < method.Parameters.Count; i++)
@@ -1532,7 +1532,7 @@ public sealed class ExpressionBinder
             // über die Basisklasse gefunden.
             if (valueType.IsDelegateType)
             {
-                var invoke = FindeInvokeSignatur(valueType);
+                var invoke = FindInvokeSignature(valueType);
                 if (invoke != null)
                 {
                     node.BoundSymbol = invoke;
@@ -1997,7 +1997,7 @@ public sealed class ExpressionBinder
         // Die Signatur der Methode muss zum Delegatentyp passen.
         if (to.IsDelegateType && expr.BoundSymbol is MethodSymbol gruppe)
         {
-            KonvertiereMethodengruppe(expr, gruppe, to);
+            ConvertMethodGroup(expr, gruppe, to);
             return;
         }
 
@@ -2014,9 +2014,9 @@ public sealed class ExpressionBinder
     /// NewDelegate). Regeln wie in C#: Parameter kontravariant, Rückgabe
     /// kovariant.
     /// </summary>
-    private void KonvertiereMethodengruppe(ExpressionSyntax expr, MethodSymbol gruppe, TypeSymbol delegatTyp)
+    private void ConvertMethodGroup(ExpressionSyntax expr, MethodSymbol gruppe, TypeSymbol delegatTyp)
     {
-        var invoke = FindeInvokeSignatur(delegatTyp);
+        var invoke = FindInvokeSignature(delegatTyp);
         if (invoke == null)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2157",
@@ -2069,7 +2069,7 @@ public sealed class ExpressionBinder
     }
 
     /// <summary>Liefert die .invoke-Signatur eines Delegatentyps (oder null).</summary>
-    private static MethodSymbol? FindeInvokeSignatur(TypeSymbol typ)
+    private static MethodSymbol? FindInvokeSignature(TypeSymbol typ)
         => typ.GetMethodCandidates(".invoke").FirstOrDefault();
 
     private static bool IsNullLiteral(ExpressionSyntax expr)

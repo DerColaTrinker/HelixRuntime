@@ -27,39 +27,39 @@ namespace Vererbung
         }
 
         // Virtuelle Methode: Unterklassen überschreiben sie.
-        public virtual int Flaeche()
+        public virtual int Area()
         {
             return 0;
         }
 
         public override string ToString()
         {
-            return this.Name + " (Fläche " + this.Flaeche() + ")";
+            return this.Name + " (Fläche " + this.Area() + ")";
         }
     }
 
-    public class Rechteck : Form
+    public class Rectangle : Form
     {
         public int Breite { get; set; }
         public int Hoehe { get; set; }
 
-        public Rechteck(int breite, int hoehe) : base("Rechteck")
+        public Rectangle(int width, int height) : base("Rectangle")
         {
-            this.Breite = breite;
-            this.Hoehe = hoehe;
+            this.Breite = width;
+            this.Hoehe = height;
         }
 
-        public override int Flaeche()
+        public override int Area()
         {
             return this.Breite * this.Hoehe;
         }
     }
 
-    public class Quadrat : Rechteck
+    public class Square : Rectangle
     {
-        public Quadrat(int seite) : base(seite, seite)
+        public Square(int side) : base(side, side)
         {
-            this.Name = "Quadrat";
+            this.Name = "Square";
         }
     }
 
@@ -68,17 +68,17 @@ namespace Vererbung
         public static void Main()
         {
             ArrayList formen = new ArrayList();
-            formen.Add(new Rechteck(3, 4));
-            formen.Add(new Quadrat(5));
+            formen.Add(new Rectangle(3, 4));
+            formen.Add(new Square(5));
             formen.Add(new Form("Unbekannt"));
 
             for (int i = 0; i < formen.Count; i++)
             {
-                // Virtueller Dispatch: immer die überschriebene Flaeche() des
+                // Virtueller Dispatch: immer die überschriebene Area() des
                 // tatsächlichen Objekttyps wird aufgerufen.
                 Console.WriteLine(formen[i]);
             }
-            Console.WriteLine("Erzeugt: " + new Rechteck(1, 1).InstanzenNr + " Formen");
+            Console.WriteLine("Erzeugt: " + new Rectangle(1, 1).InstanzenNr + " Formen");
         }
     }
 }

@@ -22,14 +22,14 @@ namespace System.Reflection
 
         // ---- Bequeme HCS-Wrapper --------------------------------------------
         // Prüft ein Bit in der Flags-Bitmaske (bitweises Und).
-        private static bool HatFlag(int flags, int bit)
+        private static bool HasFlagBit(int flags, int bit)
         {
             return (flags & bit) != 0;
         }
 
-        public bool IsPublic { get { return HatFlag(this.GetFlags(), 1); } }
-        public bool IsStatic { get { return HatFlag(this.GetFlags(), 16); } }
-        public bool HasGetter { get { return HatFlag(this.GetFlags(), 4); } }
-        public bool HasSetter { get { return HatFlag(this.GetFlags(), 8); } }
+        public bool IsPublic { get { return HasFlagBit(this.GetFlags(), 1); } }
+        public bool IsStatic { get { return HasFlagBit(this.GetFlags(), 16); } }
+        public bool HasGetter { get { return HasFlagBit(this.GetFlags(), 4); } }
+        public bool HasSetter { get { return HasFlagBit(this.GetFlags(), 8); } }
     }
 }

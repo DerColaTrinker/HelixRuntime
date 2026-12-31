@@ -12,14 +12,14 @@ namespace System.IO
         {
             for (int i = 0; i < text.Length; i++)
             {
-                this.SchreibeZeichen(text[i]);
+                this.WriteEncodedChar(text[i]);
             }
         }
 
         // Einzelnes Zeichen schreiben.
         public void WriteChar(char zeichen)
         {
-            this.SchreibeZeichen(zeichen);
+            this.WriteEncodedChar(zeichen);
         }
 
         // Text + Zeilenende (\n).
@@ -36,7 +36,7 @@ namespace System.IO
         }
 
         // Kodiert ein Zeichen als 1–3 UTF-8-Bytes und schreibt sie.
-        private void SchreibeZeichen(char zeichen)
+        private void WriteEncodedChar(char zeichen)
         {
             int c = zeichen;                       // char -> int
             if (c < 0x80)

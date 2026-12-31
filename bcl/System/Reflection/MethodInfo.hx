@@ -31,18 +31,18 @@ namespace System.Reflection
 
         // ---- Bequeme HCS-Wrapper --------------------------------------------
         // Prüft ein Bit in der Flags-Bitmaske (bitweises Und).
-        private static bool HatFlag(int flags, int bit)
+        private static bool HasFlagBit(int flags, int bit)
         {
             return (flags & bit) != 0;
         }
 
-        public bool IsPublic { get { return HatFlag(this.GetFlags(), 1); } }
-        public bool IsStatic { get { return HatFlag(this.GetFlags(), 16); } }
-        public bool IsVirtual { get { return HatFlag(this.GetFlags(), 32); } }
-        public bool IsAbstract { get { return HatFlag(this.GetFlags(), 64); } }
-        public bool IsOverride { get { return HatFlag(this.GetFlags(), 128); } }
-        public bool IsExtern { get { return HatFlag(this.GetFlags(), 2048); } }
-        public bool IsParams { get { return HatFlag(this.GetFlags(), 4096); } }
+        public bool IsPublic { get { return HasFlagBit(this.GetFlags(), 1); } }
+        public bool IsStatic { get { return HasFlagBit(this.GetFlags(), 16); } }
+        public bool IsVirtual { get { return HasFlagBit(this.GetFlags(), 32); } }
+        public bool IsAbstract { get { return HasFlagBit(this.GetFlags(), 64); } }
+        public bool IsOverride { get { return HasFlagBit(this.GetFlags(), 128); } }
+        public bool IsExtern { get { return HasFlagBit(this.GetFlags(), 2048); } }
+        public bool IsParams { get { return HasFlagBit(this.GetFlags(), 4096); } }
 
         // Ist es ein Konstruktor?
         public bool IsConstructor { get { return this.GetName() == ".ctor"; } }

@@ -59,9 +59,9 @@ using System;
 
 namespace Demo
 {
-    public class Gruesser
+    public class Greeter
     {
-        private int zaehler;
+        private int counter;
 
         // Auto-Property
         public string Name { get; set; }
@@ -69,23 +69,23 @@ namespace Demo
         // Vollständige Property mit Logik
         public int Zaehler
         {
-            get { return this.zaehler; }
+            get { return this.counter; }
         }
 
-        public Gruesser(string name)
+        public Greeter(string name)
         {
             this.Name = name;
         }
 
         // Virtuelle Methode mit Override in Unterklassen
-        public virtual string Bilde(int n)
+        public virtual string Build(int n)
         {
             return "Hallo " + this.Name + " (" + n + ")";
         }
 
-        public void Erhoehe()
+        public void Increase()
         {
-            this.zaehler = this.zaehler + 1;
+            this.counter = this.counter + 1;
         }
     }
 
@@ -93,9 +93,9 @@ namespace Demo
     {
         public static void Main()
         {
-            Gruesser g = new Gruesser("Helix");
-            g.Erhoehe();
-            Console.WriteLine(g.Bilde(g.Zaehler));
+            Greeter g = new Greeter("Helix");
+            g.Increase();
+            Console.WriteLine(g.Build(g.Zaehler));
             Console.WriteLine(g);           // ruft ToString() virtuell auf
         }
     }
