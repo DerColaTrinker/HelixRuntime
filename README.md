@@ -9,8 +9,9 @@ Mark-and-Sweep-Garbage-Collection, Ausnahmen und einem interaktiven
 Debugger.
 
 > Alle Kommentare im Quellcode sind auf Deutsch, damit das Projekt gut zum
-> Lernen geeignet ist. Architektur und Entwurf sind in
-> [docs/PLAN.md](docs/PLAN.md) dokumentiert.
+> Lernen geeignet ist. Dokumentation: [Sprache](docs/HCS-Referenz.md) ·
+> [Architektur](docs/ARCHITEKTUR.md) · [CLI](docs/CLI.md) ·
+> [Bytecode](docs/BYTECODE.md) · [Plan/Roadmap](docs/PLAN.md).
 
 ## Bestandteile
 
@@ -18,7 +19,7 @@ Debugger.
 |---|---|
 | `src/Helix.Compiler` | Lexer, Parser, semantische Analyse (Binder) und Bytecode-Emitter für HCS |
 | `src/Helix.Runtime` | Die VM: Bytecode-Interpreter, Heap mit Mark-and-Sweep-GC, Typsystem, Intrinsics |
-| `src/Helix.Cli` | Das Kommandozeilen-Tool `helix`: `new`, `build`, `run`, `debug` |
+| `src/Helix.Cli` | Das Kommandozeilen-Tool `helix`: `new`, `build`, `run`, `debug`, `dump`, `test` |
 | `src/Helix.Common` | Geteiltes Format: Opcodes, `.hxa`/`.hxt`-Reader und Writer |
 | `bcl/` | Basisklassenbibliothek – komplett in HCS geschrieben (`System.Object`, `Console`, `Math`, `Exception`, `ArrayList`, …) |
 | `tests/` | HCS-Testprogramme + eigener Test-Runner (ohne NuGet-Pakete) |
@@ -101,57 +102,27 @@ namespace Demo
 }
 ```
 
-### Sprachumfang v1
+### Dokumentation
 
-- Klassen mit **Vererbung** (`virtual`, `override`, `abstract`, `sealed`)
-- **Modifier** für Klassen und Member: `public`, `private`, `internal`,
-  `protected`, `static`, `readonly`, `const`, `extern`
-- **Properties** (Auto-Properties und mit get/set-Blöcken, auch Indexer)
-- Felder, Methoden (auch Überladungen), Konstruktoren (`: base(...)`)
-- Grundtypen `int`, `bool`, `string`, `object`, `void` sowie Arrays (`int[]`)
-- Kontrollfluss: `if/else`, `while`, `for`, `break`, `continue`, `return`
-- Ausnahmen: `throw`, `try`/`catch`
-- Operatoren: arithmetisch, vergleichend, logisch mit Kurzschluss,
-  Zuweisung (auch `+=`, `++`, `--`), `is`, Casts, String-Verkettung mit `+`
+| Dokument | Inhalt |
+|---|---|
+| [docs/HCS-Referenz.md](docs/HCS-Referenz.md) | Die Sprache: Typen, Operatoren, Klassen, structs, enums, Interfaces, Generics, Delegates, Ausnahmen, BCL, Reflection |
+| [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md) | Compiler-Pipeline, Archivformat, VM (Bytecode, GC, Debugger), Intrinsics, Bootstrapping |
+| [docs/CLI.md](docs/CLI.md) | Das `helix`-Tool: alle Befehle, Optionen, Debugger-REPL, Bibliotheken, Fehlercodes |
+| [docs/BYTECODE.md](docs/BYTECODE.md) | Opcodes und Ausführungsmodell im Detail |
+| [docs/PLAN.md](docs/PLAN.md) | Entwurf, Entscheidungen und Roadmap |
 
-Bewusst noch **nicht** enthalten (Roadmap in docs/PLAN.md): Delegates,
-Pointer, Generics, Interfaces, structs, Enums.
+**Sprachumfang:** Klassen mit Vererbung, structs (immutable), enums,
+Interfaces, reifizierte Generics (`List<T>`, `Dictionary<K,V>`, generische
+Methoden), Delegates (+ `Action`/`Func`, Basisklasse `System.Delegate`),
+String-Interpolation, Ausnahmen mit `finally`, Datum/Zeit, Datei-IO,
+Reflection über Packages, `long`/`byte`/`double`/`char`.
 
-## Die CLI
-
-```
-helix new <name> [--lib]      Projektskelett erzeugen (src/Main.hx)
-helix build [pfad]            Kompilieren -> bin/<name>.hxa
-    --lib                     Als Bibliothek (.lib.hxa) bauen
-    --embed                   Referenzierte Bibliotheken ins Archiv einbetten
-    --ref <datei.lib.hxa>     Bibliothek explizit referenzieren (mehrfach möglich)
-    --bcl <datei>             Pfad zur Basisklassenbibliothek überschreiben
-    --name / --out            Archivname / Ausgabepfad überschreiben
-    --no-src                  Quelltexte nicht ins Archiv packen
-helix run <app.hxa> [-- arg1 arg2]    Ausführen (Exit-Code = Rückgabe von Main)
-helix debug <app.hxa>         Interaktiver Debugger
-helix dump <archiv> [--code]  Archivinhalt und Bytecode anzeigen
-helix version | help          Version / Hilfe
-```
-
-Konventionen statt Projektdatei: Quellcode liegt unter `src/` (oder direkt im
-Ordner), referenzierte Bibliotheken unter `libs/`, Ausgaben unter `bin/`.
-Nach dem Build werden referenzierte Bibliotheken nach `bin/libs/` kopiert –
-mit `--embed` wandern sie stattdessen ins Archiv (Ein-Datei-Verteilung).
-
-## Debugger (REPL)
-
-```
-b <datei.hx>:<zeile>    Breakpoint setzen (auch: b Typ::Methode)
-bl / d <nr>             Breakpoints auflisten / löschen
-r / c                   Starten / fortsetzen
-s / n / f               Schritt (hinein) / über / bis Rückkehr
-bt                      Aufrufkette (Backtrace)
-locals                  Lokale Variablen
-p <ausdruck>            Ausdruck auswerten (z. B. p liste.Count)
-l                       Quelltext um die aktuelle Stelle anzeigen
-q                       Beenden
-```
+Alle Befehle der CLI (`new`, `build`, `run`, `debug`, `dump`, `test`) samt
+Optionen, Projekt-Konventionen (`src/`, `libs/`, `bin/`, `tests/`),
+Bibliotheks-Handling (`--ref`, `--embed`, transitive Abhängigkeiten), dem
+Debugger-REPL und den Fehlercodes sind in [docs/CLI.md](docs/CLI.md)
+dokumentiert.
 
 ## Das .hxa-Archiv
 
@@ -166,8 +137,10 @@ haben keinen Entry-Point. Details: [docs/BYTECODE.md](docs/BYTECODE.md).
 dotnet run --project tests/Helix.Tests
 ```
 
-Der Runner kompiliert die BCL und alle Testprogramme aus `tests/programs/`
-in-process, führt sie in der VM aus und prüft die erwarteten Ausgaben.
+Der Runner kompiliert die BCL in-process, führt alle Tests in der VM aus
+und prüft die erwarteten Ausgaben – **46 Tests** in drei Gruppen:
+Compiler-Unit-Tests, End-to-End-Programme und Debugger-Szenarien (bewusst
+ohne NuGet-Abhängigkeiten, damit das Projekt auch offline baut).
 
 ## Lizenz
 

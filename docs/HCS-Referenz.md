@@ -1,20 +1,51 @@
-# HCS – Sprachreferenz (Version 1)
+# HCS – Sprachreferenz
 
-HCS (**H**elix-**C**#) ist eine kompilierte Sprache im Stil von C# 1.0.
-Dateien enden auf `.hx`. Diese Referenz beschreibt den Umfang von Version 1
-und verweist auf bewusste Einschränkungen.
+HCS (**H**elix-**C**#) ist eine kompilierte, statisch getypte Sprache im Stil
+von C# 1.0 – erweitert um reifizierte Generics, Interfaces, Delegates,
+structs und Reflection. Quelldateien enden auf `.hx`.
+
+Diese Referenz beschreibt den vollen Sprachumfang. Für Werkzeuge und
+Projektstruktur siehe [CLI.md](CLI.md), für die Innenseite des Systems
+[ARCHITEKTUR.md](ARCHITEKTUR.md).
 
 ---
 
-## Programmstruktur
+## Inhaltsverzeichnis
+
+1. [Erstes Programm](#erstes-programm)
+2. [Lexikalisches](#lexikalisches)
+3. [Programmstruktur](#programmstruktur)
+4. [Typen](#typen)
+5. [Variablen und Konstanten](#variablen-und-konstanten)
+6. [Operatoren](#operatoren)
+7. [Anweisungen](#anweisungen)
+8. [Arrays](#arrays)
+9. [Klassen](#klassen)
+10. [Vererbung und Polymorphie](#vererbung-und-polymorphie)
+11. [struct — unveränderliche Wertetypen](#struct--unveränderliche-wertetypen)
+12. [enum](#enum)
+13. [Interfaces](#interfaces)
+14. [Generics](#generics)
+15. [Delegates](#delegates)
+16. [String-Interpolation](#string-interpolation)
+17. [Ausnahmen](#ausnahmen)
+18. [Wert- und Referenzsemantik](#wert-und-referenzsemantik)
+19. [Basisklassenbibliothek (BCL)](#basisklassenbibliothek-bcl)
+20. [Reflection](#reflection)
+21. [Bewusst nicht in v1](#bewusst-nicht-in-v1)
+
+---
+
+## Erstes Programm
 
 ```hx
-using System;                    // Namespace-Import (optional)
-namespace Demo                   // Namensraum (auch dateiweit: "namespace Demo;")
+using System;
+
+namespace Hallo
 {
-    public class Program         // Klassen liegen in Dateien unter src/
+    public class Program
     {
-        public static void Main()   // Einstiegspunkt einer Anwendung
+        public static void Main()
         {
             Console.WriteLine("Hallo, Helix!");
         }
@@ -22,198 +53,510 @@ namespace Demo                   // Namensraum (auch dateiweit: "namespace Demo;
 }
 ```
 
-- `Main` muss `static` sein; Rückgabe `void` oder `int` (int wird zum Exit-Code).
-- Alternativ `Main(string[] args)` – die Programmargumente nach `--`.
-- Pro Datei mehrere Klassen und Namespaces sind erlaubt; verschachtelte
-  Klassen gibt es (noch) nicht.
+Kompilieren und ausführen:
 
-## Typen
+```bash
+helix build          # erzeugt bin/Hallo.hxa
+helix run bin/Hallo.hxa
+```
 
-| Typ | Beschreibung |
-|---|---|
-| `byte` | 8-Bit-Unsigned (0–255), wird in Arithmetik zu `int` befördert |
-| `int` | 32-Bit-Ganzzahl (Überlauf unchecked) |
-| `long` | 64-Bit-Ganzzahl, Literale mit `L`-Suffix (`9000000000L`) |
-| `float` | Alias für `double` (v1: 64-Bit) |
-| `double` | 64-Bit-Gleitpunkt (IEEE 754) |
-| `char` | Einzelnes Unicode-Zeichen (`'a'`, `'\\n'`) |
-| `bool` | `true` / `false` |
-| `string` | Unveränderliche Unicode-Zeichenkette |
-| `object` | Basistyp aller Werte (Klassen, Arrays, Primitives) |
-| `void` | Kein Wert (nur als Methodenrückgabetyp) |
-| `T[]` | 1-dimensionales Array, z. B. `int[]`, `string[]`, `Tier[]` |
+## Lexikalisches
 
-Implizite Umwandlungen: `byte → int → long → double`, `char → int`,
-Primitives/Klassen zu `object`. Zurück braucht es einen Cast: `(int)obj`,
-`(Katze)obj` (bricht mit `InvalidCastException`) oder die Probe `obj is Typ`.
-
-### struct — unveränderliche Wertetypen
+### Kommentare
 
 ```hx
-public struct Punkt
+// Zeilenkommentar bis zum Zeilenende.
+
+/*
+   Blockkommentar,
+   über mehrere Zeilen.
+*/
+```
+
+### Bezeichner
+
+Buchstaben, Ziffern und `_`, nicht mit einer Ziffer beginnend.
+Groß-/Kleinschreibung ist signifikant.
+
+### Schlüsselwörter
+
+```
+namespace  using       class  struct  delegate  enum  interface
+public  private  internal  protected  static  virtual  override
+abstract  sealed  readonly  const  extern  params  get  set
+this  base  new  if  else  while  do  for  foreach  in
+switch  case  default  return  break  continue
+throw  try  catch  finally  is
+void  int  long  float  byte  double  char  bool  string  object
+true  false  null
+```
+
+### Literale
+
+| Art | Beispiele |
+|---|---|
+| `int` | `42`, `-7` |
+| `long` | `9000000000L` (Suffix `L`) |
+| `double` | `3.14`, `2.0`, `1e10` |
+| `char` | `'a'`, `'\n'`, `'\t'`, `'\\'`, `'\''`, `'0'` |
+| `string` | `"Text"`, mit Escapes wie bei `char` |
+| Interpoliert | `$"Hallo {name}"` (siehe [unten](#string-interpolation)) |
+| `bool` | `true`, `false` |
+| `null` | `null` (nur Referenztypen) |
+
+## Programmstruktur
+
+```hx
+using System;                        // Namespace-Import (optional, mehrfach)
+using System.Collections;
+
+namespace Demo                       // Namensraum, auch verschachtelt
+{                                    // oder dateiweit: "namespace Demo;"
+    public class Program { ... }
+    public struct Punkt { ... }      // mehrere Typen pro Datei erlaubt
+    public enum Farbe { ... }
+    public delegate int Rechner(int a, int b);
+}
+
+namespace Demo.Unterpaket            // Punkte im Namen
 {
-    public int X { get; }        // nur get – kein set (immutable)
-    public Punkt(int x, int y) { this.X = x; this.Y = y; }
+    public class Helfer { ... }
 }
 ```
 
-Structs sind unveränderlich (`null` nicht möglich, implizit `sealed`,
-Felder implizit `readonly`) und erben von `System.ValueType`. Wert-Gleichheit
-kommt über überladene Operatoren (`==`/`!=`).
+**Einstiegspunkt:** `Main` muss `static` sein.
 
-### enum und generische Klassen
+- `static void Main()` – ohne Programmargumente
+- `static int Main()` – der Rückgabewert wird zum Exit-Code
+- `static void Main(string[] args)` – `args` enthält alles nach dem
+  Trenner `--` auf der Kommandozeile
 
-```hx
-public enum Farbe { Rot, Grün, Blau }
-List<int> zahlen = new List<int>();            // reifizierte Generics
-Dictionary<string, int> alter = new Dictionary<string, int>();
+## Typen
+
+### Primitive Typen
+
+| Typ | Beschreibung | Bereich/Format |
+|---|---|---|
+| `byte` | 8-Bit-Unsigned | 0–255 |
+| `int` | 32-Bit-Ganzzahl | −2³¹…2³¹−1, Überlauf unchecked |
+| `long` | 64-Bit-Ganzzahl | −2⁶³…2⁶³−1, Literale mit `L` |
+| `float` | Alias für `double` (v1) | 64-Bit IEEE 754 |
+| `double` | 64-Bit-Gleitpunkt | IEEE 754, Division durch 0 → ±∞ |
+| `char` | Einzelnes UTF-16-Zeichen | `'\u0000'…'\uFFFF'` |
+| `bool` | Wahrheitswert | `true` / `false` |
+| `string` | Unveränderliche Zeichenkette | UTF-16 |
+| `object` | Basistyp aller Werte | Klassen, Arrays, Primitives |
+| `void` | Kein Wert | nur als Rückgabetyp |
+
+### Implizite und explizite Umwandlungen
+
+```
+byte ──▶ int ──▶ long ──▶ double        (implizit, verlustfrei/erweiternd)
+char ──▶ int ──▶ long ──▶ double        (implizit)
+byte ──▶ int                            (implizit)
+alle   ──▶ object                       (implizit, "Boxing" der Primitives)
 ```
 
-## Klassen und Modifier
+Zurück braucht es einen **Cast** oder eine **Typprobe**:
 
 ```hx
-public class Hund : Tier          // Vererbung (einfach)
+object o = 42;
+int x = (int)o;              // bricht mit InvalidCastException, wenn falsch
+if (o is int) { ... }        // Typprobe -> bool
+```
+
+Bei `int → byte` prüft v1 den Bereich nicht (Dokumentation folgt).
+
+### Arrays
+
+```hx
+int[] zahlen = new int[10];                  // 10 × 0
+string[] namen = new string[] { "Anna", "Ben" };
+int n = zahlen.Length;                       // Länge (nur lesend)
+int erstes = zahlen[0];                      // Index ab 0
+zahlen[0] = 99;
+```
+
+Initialisierer brauchen immer die explizite Form `new Typ[] { … }` (die
+C#-Kurzform `{ 1, 2, 3 }` ohne `new` gibt es nicht).
+
+Index außerhalb des Bereichs → `IndexOutOfRangeException`.
+
+## Variablen und Konstanten
+
+```hx
+int x = 5;                    // lokale Variable mit Initialwert
+int y;                        // ohne Initialwert (Standardwert des Typs)
+x += 2;  x -= 1;  x *= 3;  x /= 2;  x %= 4;   // kombinierte Zuweisung
+x++;  x--;                    // Postfix-Inkrement/Dekrement
+```
+
+Feld-Modifier in Klassen: `readonly` (nur im Konstruktor schreibbar),
+`const` (Compilezeit-Konstante, nur `int`/`bool`/`string` mit Literal).
+
+## Operatoren
+
+Nach Rangfolge (stark bindend zuerst):
+
+| Stufe | Operatoren | Bemerkung |
+|---|---|---|
+| 1 (Postfix) | `a.b` `a[i]` `a(...)` `a++` `a--` | Member, Index, Aufruf |
+| 2 (Unär) | `-x` `!x` | Vorzeichen, Negation |
+| 3 | `*` `/` `%` | int-Division schneidet ab; `x/0` auf int → Ausnahme, auf double → ±∞ |
+| 4 | `+` `-` | `+` auf Strings: Verkettung (konvertiert jeden Operanden via `ToString`) |
+| 5 | `<` `>` `<=` `>=` | Zahlen; String-Vergleich lexikalisch |
+| 6 | `==` `!=` | Wertvergleich bei Primitives/Strings, Referenzvergleich sonst |
+| 7 | `&&` `\|\|` | **Kurzschlussauswertung** |
+| 8 | `cond ? a : b` | Ternärer Operator |
+| 9 | `= += -= *= /= %=` | Zuweisung (rechtsassoziativ) |
+
+**Operator-Überladung** für eigene Typen (statisch, public, Paar `==`/`!=`):
+
+```hx
+public static Punkt operator +(Punkt a, Punkt b) { return new Punkt(a.X + b.X, a.Y + b.Y); }
+public static bool operator ==(Punkt a, Punkt b) { return a.X == b.X && a.Y == b.Y; }
+public static bool operator !=(Punkt a, Punkt b) { return !(a == b); }
+```
+
+## Anweisungen
+
+### Bedingung und Schleifen
+
+```hx
+if (x > 0) { ... } else if (x == 0) { ... } else { ... }
+
+while (x > 0) { ... }                    // Kopfgesteuert
+
+do { ... } while (x > 0);                // Fußgesteuert (Rumpf läuft min. 1×)
+
+for (int i = 0; i < 10; i++) { ... }     // Zählschleife
+
+foreach (int z in zahlen) { ... }        // Arrays und IEnumerable<T>
+foreach (KeyValuePair<string, int> eintrag in alter) { ... }
+```
+
+`break` verlässt Schleife/`switch`, `continue` springt zum nächsten Durchlauf.
+
+### switch
+
+```hx
+switch (befehl)                          // int, char, string und enum
+{
+    case "start":
+        Start();
+        break;                           // kein Durchfallen
+    case "stop":
+    case "halt":                         // zusammengefasste Fälle
+        Stopp();
+        break;
+    default:
+        Unbekannt();
+        break;
+}
+```
+
+### try / catch / finally
+
+```hx
+try
+{
+    Riskant();
+}
+catch (FormatException f)
+{
+    Console.WriteLine("Zahl? " + f.Message);
+}
+catch                                     // alles andere
+{
+    Console.WriteLine("Anderer Fehler");
+}
+finally
+{
+    // läuft IMMER: nach return, nach break, nach throw
+    Aufräumen();
+}
+```
+
+## Arrays
+
+Siehe [Typen](#arrays). Ergänzend die Utility-Klasse `System.Array`
+(statisch, für Arrays von Primitives und Strings):
+
+```hx
+int[] z = { 3, 1, 2 };
+Array.Sort(z);                       // aufsteigend sortieren
+int pos = Array.IndexOf(z, 2);       // Index suchen (-1 wenn fehlend)
+Array.Reverse(z);                    // Reihenfolge umdrehen
+```
+
+## Klassen
+
+```hx
+public class Hund : Tier                       // Vererbung (einfach)
 {
     // ---- Felder ----
-    private string name;
-    public static int anzahl = 0; // statisches Feld mit Literal-Initialisierer
-    public const int max = 100;   // Compilezeit-Konstante (int/bool/string)
-    public readonly string id;    // nur im Konstruktor schreibbar
+    private string name;                       // instanz (privat = Standard)
+    public static int anzahl = 0;              // statisch, Literal-Initialisierer
+    public const int max = 100;                // Compilezeit-Konstante
+    public readonly string id;                 // nur im Konstruktor schreibbar
 
     // ---- Konstruktoren ----
-    public Hund(string name) : base(name)   // expliziter Basiskonstruktor
+    public Hund(string name) : base(name)      // Basiskonstruktor aufrufen
     {
         this.name = name;
     }
 
-    static Hund() { ... }         // statischer Konstruktor (".cctor"), wird
-                                  // vor dem ersten Zugriff auf die Klasse ausgeführt
+    static Hund()                              // statischer Konstruktor:
+    {                                          // läuft einmal VOR dem ersten
+        anzahl = 0;                            // Zugriff auf die Klasse
+    }
 
     // ---- Methoden ----
-    public virtual string Laut() { return "Wuff"; }          // überschreibbar
-    public override string Laut() { return "Wau"; }          // Überschreibung
-    public static int Helfer(int x) { return x * 2; }        // statisch
-    public abstract void Tun();                              // nur in abstract-Klassen
-    public extern void Native();                             // Runtime-Intrinsic (BCL)
+    public virtual string Laut() { return "Wuff"; }   // überschreibbar
+    public override string Laut() { return "Wau"; }   // Überschreibung
+    public static int Helfer(int x) { return x * 2; } // statisch
+    public abstract void Tun();                       // nur in abstract-Klassen
+    public extern void Native();                      // Runtime-Intrinsic (BCL)
+
+    // Generische Methode (siehe Generics)
+    public static T Max<T>(T a, T b) { return a > b ? a : b; }
 
     // ---- Properties ----
-    public string Name { get; set; }                  // Auto-Property
+    public string Titel { get; set; }                  // Auto-Property
+    public string Name { get; }                        // get-only (readonly)
     public int Alter
     {
         get { return this.alter; }
-        set { this.alter = value; }                   // "value" ist impliziter Parameter
+        set { this.alter = value; }                    // "value" = impliziter Parameter
     }
-    public object this[int index]                     // Indexer
+
+    // ---- Indexer ----
+    public object this[int index]
     {
-        get { return ...; }
-        set { ... = value; }
+        get { return this.daten[index]; }
+        set { this.daten[index] = value; }
     }
 }
 ```
 
 **Klassen-Modifier:** `public`, `internal` (Standard), `abstract`,
-`sealed`, `static`.
+`sealed`, `static` (enthält nur statische Member, z. B. `System.Console`).
 
 **Member-Modifier:** `public`, `private` (Standard), `internal`,
 `protected`, `static`, `virtual`, `override`, `abstract`, `sealed`,
 `readonly`, `const`, `extern`.
 
-Regeln, die der Compiler prüft: Überschatten ohne `override` ist verboten;
-`abstract` nur in `abstract`-Klassen; `sealed` nur mit `override`; `static`
-kann nicht `virtual` sein; statische Klassen haben nur statische Member.
-
-## Anweisungen
+**Optionale Parameter und params:**
 
 ```hx
-int x = 5;                        // lokale Deklaration (auch ohne Initialwert)
-x = x + 1;  x += 2;  x++;  x--;   // Zuweisung, kombiniert, Postfix
-if (x > 0) { ... } else { ... }
-while (x > 0) { ... }
-for (int i = 0; i < 10; i++) { ... }   // break / continue funktionieren
-return wert;
-throw new MeineAusnahme("Grund");
-try { ... } catch (Typ name) { ... } catch { ... }   // finally: später
+public static int Summe(params int[] werte) { ... }          // beliebig viele
+Summe();  Summe(1);  Summe(1, 2, 3);
+
+public static void Gruß(string name, string gruss = "Hallo") // Default-Wert
+Gruß("Anna");               // "Hallo Anna"
 ```
 
-## Ausdrücke (Rangfolge, stark bindend zuerst)
-
-1. Postfix: `a.b`, `a[i]`, `a(...)`, `a++`, `a--`
-2. Unär: `-x`, `!x`
-3. `* / %`
-4. `+ -` (mit Strings: Verkettung, `+` ruft `ToString()` auf)
-5. `< > <= >=`
-6. `== !=` (Wertvergleich bei int/bool/string, sonst Referenz)
-7. `&&` und `||` (mit Kurzschlussauswertung)
-8. `cond ? a : b`
-9. Zuweisung `= += -= *= /= %=` (rechtsassoziativ)
-
-Objekterzeugung: `new Hund("Bello")`, `new int[10]`, `new int[] { 1, 2, 3 }`.
-
-## Delegates — Methoden als Werte
+## Vererbung und Polymorphie
 
 ```hx
-public delegate int Rechner(int a, int b);     // Signatur-Typ (auch generisch)
+public class Tier
+{
+    public virtual string Laut() { return "..."; }
+}
 
-Rechner add = Werkzeuge.Addiere;               // Methodengruppe -> Delegat
-int r = add(2, 3);                             // Aufruf
-Rechner sub = instanz.Subtrahiere;             // Instanzmethode: Empfänger wird festgehalten
+public class Hund : Tier
+{
+    public override string Laut() { return "Wuff"; }   // Pflicht bei Überschatten
+}
+
+Tier t = new Hund();
+t.Laut();                    // "Wuff" – dynamischer Dispatch ab der
+                             // Laufzeitklasse (keine vtable, Suche per Name+Signatur)
+```
+
+Regeln, die der Compiler prüft:
+
+- Überschatten ohne `override` ist ein Fehler (HX2037).
+- `abstract`-Member nur in `abstract`-Klassen; dort kein Rumpf.
+- `sealed override` beendet die Überschreibbarkeit.
+- `static` kann nicht `virtual`/`override`/`abstract` sein.
+- Konstruktoren: implizit `: base()` bzw. explizit `: base(args)`.
+- `base.Methode()` ruft die Basisklassen-Implementierung (nicht-virtuell).
+- `this` ist nur in Instanz-Kontext verfügbar.
+
+Typproben und Umwandlungen:
+
+```hx
+if (tier is Hund) { ... }
+Hund h = (Hund)tier;         // InvalidCastException, wenn kein Hund
+```
+
+## struct — unveränderliche Wertetypen
+
+```hx
+public struct Punkt
+{
+    public int X { get; }              // NUR get – set ist ein Compile-Fehler
+    public int Y { get; }
+
+    public Punkt(int x, int y)
+    {
+        this.X = x;
+        this.Y = y;
+    }
+
+    public static Punkt operator +(Punkt a, Punkt b)
+    {
+        return new Punkt(a.X + b.X, a.Y + b.Y);
+    }
+}
+```
+
+Eigenschaften von structs:
+
+- **Immutable by default** – Properties sind nur `get`, Felder implizit `readonly`
+- `null` ist nicht möglich (Wertetyp, Compiler prüft)
+- Implizit `sealed` (keine Vererbung), Basisklasse ist `System.ValueType`
+- Wert-Gleichheit über überladene Operatoren (`==`/`!=`)
+- Unveränderliche Objekte können sicher geteilt werden – deshalb keine
+  Copy-on-Assignment (wie .NET-Strings)
+
+## enum
+
+```hx
+public enum Farbe { Rot, Gruen, Blau }        // Werte 0, 1, 2
+public enum Status { Neu = 10, Offen = 20 }   // explizite Werte
+
+Farbe f = Farbe.Gruen;
+if (f == Farbe.Gruen) { ... }
+
+switch (f)
+{
+    case Farbe.Rot:  ... break;
+    case Farbe.Gruen: ... break;
+    default: ... break;
+}
+```
+
+enums sind Wertetypen (erben von `System.Enum` → `System.ValueType`), ihr
+Laufzeitwert ist ein `int`. `Farbe.Gruen.ToString()` liefert den Namen.
+
+## Interfaces
+
+```hx
+public interface Form
+{
+    double Flaeche();                     // nur Signaturen
+    string Name { get; }                  // Properties erlaubt
+}
+
+public interface Beweglich : Form { }     // Interface-Vererbung
+
+public class Kreis : Form
+{
+    public double Flaeche() { return 3.14 * r * r; }
+    public string Name { get { return "Kreis"; } }
+}
+
+Form f = new Kreis();                     // Interface-Typ als Variablen-Typ
+foreach (Form element in formen) { ... }  // Interfaces in foreach
+```
+
+Der Compiler prüft, dass die Klasse ALLE Interface-Member implementiert.
+
+**foreach-Protokoll:** eigene Sammlungen implementieren
+`IEnumerable<T>`/`IEnumerator<T>` aus `System.Collections.Generic`
+(`GetEnumerator()`, `MoveNext()`, `Current`).
+
+## Generics
+
+### Generische Klassen (reifiziert)
+
+```hx
+List<int> zahlen = new List<int>();                       // T = int
+Dictionary<string, int> alter = new Dictionary<string, int>();
+List<List<int>> matrix = new List<List<int>>();           // verschachtelt
+
+public class Box<T>
+{
+    private T inhalt;
+    public void Einlegen(T wert) { this.inhalt = wert; }
+    public T Herausnehmen() { return this.inhalt; }
+}
+```
+
+Generics sind **reifiziert**: `List<int>` und `List<string>` sind zur
+Laufzeit echte, unterschiedliche Typen (keine Typlöschung wie in Java).
+Der Compiler substituiert die Typparameter; die Runtime instanziiert
+generische Definitionen aus fremden Packages zur Laufzeit.
+
+### Generische Methoden
+
+```hx
+public static T Max<T>(T a, T b)
+{
+    return a > b ? a : b;
+}
+
+Max(3, 7)              // Inferenz: T = int
+Max(2.5, 1.5)          // Inferenz: T = double
+Max<string>("a", "b")  // explizite Typargumente
+Paar<T, U>(1, "zwei")  // mehrere Typparameter
+```
+
+Der Rumpf wird **einmal** kompiliert – die VM ist dynamisch getypt,
+daher entscheidet der Laufzeitwert über Arithmetik und Vergleich.
+Einschränkungen für Typparameter-Werte (v1):
+
+- Erlaubt: Operatoren (`+`, `<`, `==`, … — dynamisch), Weiterreichen,
+  Rückgabe, `ToString()`/`Equals()`/`GetType()` (System.Object-Member)
+- Nicht erlaubt: `new T()`, `(T)x`, `is T`, eigene Member (keine Constraints)
+
+## Delegates
+
+```hx
+public delegate int Rechner(int a, int b);      // Signatur-Typ
+
+Rechner add = Werkzeuge.Addiere;                // Methodengruppe -> Delegat
+int r = add(2, 3);                              // Aufruf
+
+Rechner sub = instanz.Subtrahiere;              // Instanzmethode: Empfänger
+                                                // wird festgehalten
 Rechner leer = null;
 if (leer == null) { ... }
+
+Rechner[] kette = new Rechner[] { Werkzeuge.Addiere, Werkzeuge.Multipliziere };
+Console.WriteLine(kette[0](7, 1));
 ```
 
-Delegates sind Referenztypen; sie können als Parameter übergeben werden
-(Callbacks) und in Arrays/Listen abgelegt werden. `NewDelegate` erzeugt,
-`CallDelegate` ruft auf (Dispatch zur Laufzeit über die echte Methode).
+- Methodengruppen-Konvertierung prüft die Signatur (Parameter
+  kontravariant, Rückgabe kovariant – wie in C#).
+- Delegates sind Referenztypen; als Callback-Parameter, Felder,
+  Array-Elemente nutzbar.
+- **Events gibt es nicht** (bewusst) – delegate-Felder in der BCL decken
+  das Muster ab.
 
 ### Basisklasse System.Delegate
 
-Jede delegate-Deklaration erbt implizit von `System.Delegate` (wie in .NET).
-Auf Delegat-Werten stehen damit folgende Member zur Verfügung:
+Jede delegate-Deklaration erbt implizit von `System.Delegate`:
 
 | Member | Bedeutung |
 |---|---|
 | `GetName()` | Name der Ziel-Methode (`add.GetName()` → `"Addiere"`) |
 | `GetTarget()` | Empfänger einer Instanzmethode; `null` bei statischen |
 | `ToString()` | `"delegate: Methodenname"` |
-| `is System.Delegate` | Typprobe: true für jeden Delegat-Wert |
+| `is System.Delegate` | `true` für jeden Delegat-Wert |
 
-### In der BCL vordefiniert (System)
+### In der BCL vordefiniert
 
 | Delegat | Signatur | Beispiel |
 |---|---|---|
 | `Action` | `void ()` | `Action m = App.Meldung; m();` |
-| `Action<T>` | `void (T)` | `Action<string> d = Console.WriteLine; d("Hi");` |
+| `Action<T>` | `void (T)` | `Action<string> d = App.Drucke; d("Hi");` |
 | `Action<T1, T2>` | `void (T1, T2)` | Paare verarbeiten |
 | `Func<TResult>` | `TResult ()` | Fabriken |
 | `Func<T, TResult>` | `TResult (T)` | `Func<int, int> f = App.Verdopple; f(21);` |
 | `Func<T1, T2, TResult>` | `TResult (T1, T2)` | `Func<int, int, int> sum = App.Addiere;` |
-
-Damit lassen sich Callback-Muster ausdrücken (wie in .NET):
-
-```hx
-public static void FuerJedes(List<string> liste, Action<string> aktion)
-{
-    for (int i = 0; i < liste.Count; i++) { aktion(liste[i]); }
-}
-FuerJedes(namen, App.Drucke);
-```
-
-## Generische Methoden
-
-```hx
-public static T Max<T>(T a, T b)
-{
-    return a > b ? a : b;                      // dynamisch: int/long/double/string
-}
-
-Max(3, 7)          // Inferenz: T = int
-Max<double>(1, 2)  // explizite Typargumente
-```
-
-Der Rumpf wird **einmal** kompiliert; die VM ist dynamisch getypt, daher
-entscheidet der Laufzeitwert über Arithmetik/Vergleich. Auf Typparameter-
-Werten sind nur `System.Object`-Member möglich (v1: `ToString`, `Equals`,
-`GetType`). `new T()`, `(T)x` und `is T` sind nicht erlaubt.
 
 ## String-Interpolation
 
@@ -221,42 +564,139 @@ Werten sind nur `System.Object`-Member möglich (v1: `ToString`, `Equals`,
 string name = "Welt";
 int alter = 42;
 Console.WriteLine($"Hallo {name}, du bist {alter} Jahre alt");
-Console.WriteLine($"Summe: {1 + 2 + 3}");       // beliebige Ausdrücke
+Console.WriteLine($"Summe: {1 + 2 + 3}");        // beliebige Ausdrücke
+Console.WriteLine($"Methode: {name.ToUpper()}");
 Console.WriteLine($"Klammern: {{name}}");        // {{ }} -> literale Klammern
 ```
 
-`$"..."` wird zur Kompilierzeit in Verkettung übersetzt
-(`"Hallo " + name + ...`); die Konvertierung nicht-stringlicher Werte
-übernimmt die Laufzeit (wie bei `+`).
+`$"..."` wird zur Kompilierzeit in Verkettung übersetzt; nicht-stringliche
+Werte konvertiert die Laufzeit (identisch zu `+`).
 
-## Eingebaute Member
-
-**string** (Empfänger): `Length`, `Substring(i)`, `Substring(i, l)`,
+Nützliche string-Member: `Length`, `Substring(i)`, `Substring(i, l)`,
 `ToUpper()`, `ToLower()`, `Contains(s)`, `IndexOf(s)`, `Replace(a, b)`,
-`Trim()`, `StartsWith(s)`, `EndsWith(s)`, `Split(trenner)` → `string[]`;
-statisch: `String.IsNullOrEmpty(s)`.
-**int** (statisch): `int.Parse(text)` (bricht mit `FormatException`).
-**Arrays**: `Length` (lesend).
+`Trim()`, `StartsWith(s)`, `EndsWith(s)`, `Split(trenner)` → `string[]`,
+Indexer `s[i]`; statisch `String.IsNullOrEmpty(s)`.
 
-## Basisklassenbibliothek (Auszug)
+## Ausnahmen
 
-- `System.Object`: `ToString()`, `Equals(other)`, `GetType()` → `System.Type`
-- `System.Console`: `WriteLine`, `Write`, `ReadLine`
-- `System.Math`: `Abs`, `Min`, `Max`
-- `System.GC`: `Collect()`
-- `System.Convert`: `ToString(int)`, `ToInt32(string)`
-- `System.Environment`: `Exit(code)`
-- `System.Exception` + `NullReferenceException`, `DivideByZeroException`,
-  `IndexOutOfRangeException`, `InvalidCastException`, `InvalidOperationException`,
-  `FormatException`, `ArgumentOutOfRangeException`
-- `System.Collections.ArrayList`: dynamische Liste mit `Add`, `Count`,
-  Indexer, `Contains`, `RemoveAt`, `Clear`
+Hierarchie (alle in der BCL):
 
-## Reflection — Packages inspizieren
+```
+System.Exception
+├── NullReferenceException
+├── DivideByZeroException
+├── IndexOutOfRangeException
+├── InvalidCastException
+├── InvalidOperationException
+├── FormatException
+├── OverflowException
+├── ArgumentException
+├── ArgumentOutOfRangeException
+└── System.IO.IOException
+```
+
+- Werfen: `throw new MeineAusnahme("Grund");` – eigene Klassen erben `Exception`.
+- Die VM hält zu jeder Methode eine Ausnahmetabelle (try-Bereich, Handler,
+  Stapeltiefe, catch-Typ) und sucht beim Werfen den kleinsten umschließenden
+  passenden Handler.
+- Unbehandelte Ausnahmen enden mit Exit-Code 1 und einem Stack Trace.
+- `finally` läuft auf jedem Pfad (auch `return` und `throw`).
+
+## Wert- und Referenzsemantik
+
+```
+System.Object
+└── System.ValueType
+    ├── int, long, byte, double, char, bool   (Brückenklassen)
+    ├── System.Enum  →  eigene enums
+    └── eigene structs
+```
+
+| | Wertetypen | Referenztypen |
+|---|---|---|
+| Typen | `int`, `long`, `byte`, `double`, `char`, `bool`, enums, structs | Klassen, Interfaces, Arrays, `string`, Delegates |
+| `null` | nein (Compiler prüft) | ja |
+| Basis | `System.ValueType` | `System.Object` |
+| `is ValueType` | `true` | `false` |
+
+## Basisklassenbibliothek (BCL)
+
+Die BCL ist selbst in HCS geschrieben und liegt in `bcl/`. Wichtige Klassen:
+
+### Kern
+
+| Klasse | Inhalt |
+|---|---|
+| `System.Object` | `ToString()`, `Equals(other)`, `GetType()` → `System.Type` |
+| `System.ValueType`, `System.Enum` | Basen der Wertetypen/enums |
+| `System.Type` | Laufzeit-Typinfo (`GetType().Name`) |
+| `System.Delegate` | Basisklasse aller Delegates (`GetName`, `GetTarget`) |
+| `System.Console` | `WriteLine`, `Write`, `ReadLine`, `WriteError*` |
+| `System.Convert` | `ToString(int)`, `ToInt32(string)` |
+| `System.Environment` | `Exit(code)` |
+| `System.GC` | `Collect()` (Garbage Collection anstoßen) |
+| `System.Math` | `Abs` (int/double), `Min`, `Max`, `Sqrt`, `Pow`, `Floor`, `Ceiling`, `Round` |
+| `System.Random` | `Next()`, `NextMax(max)`, `NextRange(min, max)`, `NextDouble()` |
+| `System.String` | statische Helfer: `IsNullOrEmpty`, `Join(separator, werte)` |
+| `System.Text.StringBuilder` | `Append` (string/int/double/bool/char/object), `AppendLine`, `Clear`, `Length`, `ToString` |
+
+### Zahlen-Parsing
+
+`int.Parse`, `long.Parse`, `double.Parse`, `bool.Parse`,
+`double.ToString()` – Formatfehler werfen `FormatException`.
+
+### Datum und Zeit
+
+| Klasse | Beschreibung |
+|---|---|
+| `System.DateTime` | Datum + Uhrzeit (`DateTime.Now()`, `ToString()` → `yyyy-MM-dd HH:mm:ss`, `ToDateString()`, `ToTimeString()`) |
+| `System.DateOnly` | Nur Datum (`ToString()` → `yyyy-MM-dd`) |
+| `System.TimeOnly` | Nur Uhrzeit (`ToString()` → `HH:mm:ss`) |
+
+Alle drei sind structs mit einem `long`-Feld (Ticks).
+
+### Collections
+
+| Klasse | Beschreibung |
+|---|---|
+| `System.Collections.ArrayList` | dynamische Liste (nicht generisch): `Add`, `Count`, Indexer, `Contains`, `RemoveAt`, `Clear` |
+| `System.Collections.List<T>` | generische Liste: `Add`, `Count`, Indexer, `Contains`, `RemoveAt`, `Clear`, `GetEnumerator` |
+| `System.Collections.Dictionary<K, V>` | Schlüssel-Wert-Map: `Add`, Indexer (liest/schreibt), `ContainsKey`, `Remove`, `Clear`, `Count` |
+| `System.Collections.Generic.IEnumerable<T>` / `IEnumerator<T>` | foreach-Protokoll |
+
+### Ein-/Ausgabe
+
+```hx
+using System.IO;
+
+string text = File.ReadAllText("eingabe.txt");
+string[] zeilen = File.ReadAllLines("eingabe.txt");
+File.WriteAllText("ausgabe.txt", "Inhalt");
+if (File.Exists("datei.txt")) { File.Delete("datei.txt"); }
+
+Directory.CreateDirectory("ordner");
+string[] dateien = Directory.GetFiles("ordner");
+string[] ordner = Directory.GetDirectories(".");
+if (Directory.Exists("ordner")) { Directory.Delete("ordner"); }
+```
+
+### Utilities
+
+```hx
+int[] z = { 3, 1, 2 };
+Array.Sort(z);  Array.Reverse(z);
+int pos = Array.IndexOf(z, 2);
+```
+
+### Ausnahmen
+
+Siehe [Ausnahmen](#ausnahmen) – alle Typen stehen in `System` bzw. `System.IO`.
+
+## Reflection
 
 Kompilierte Dateien heißen in Helix **Packages** (in .NET: Assemblys).
-Jedes Package (.hxa) enthält die vollständigen Metadaten aller Typen und
-Member – Reflection liest sie über die BCL (`System.Reflection`):
+Jedes Package (.hxa) trägt die vollständigen Metadaten aller Typen und
+Member in sich; Reflection liest sie über `System.Reflection`:
 
 ```hx
 using System.Reflection;
@@ -276,7 +716,7 @@ foreach (MethodInfo m in app.GetMethods())
 PropertyInfo p = app.GetProperty(0);
 Console.WriteLine(p.HasGetter);
 
-// Ein FREMDES Package laden – nur zum Inspizieren:
+// Ein FREMDES Package laden – NUR zum Inspizieren:
 Package fremd = Package.LoadPackage("libs/core.lib.hxa");
 TypeInfo liste = fremd.FindType("System.Collections.List<T>");
 Console.WriteLine(liste.GetInterfaceName(0));
@@ -292,8 +732,8 @@ kontext bleibt unverändert (keine Typkonflikte, kein Seiteneffekt).
 | Klasse | Inhalt |
 |---|---|
 | `Package` | `LoadPackage`, `Current`, `GetName`, `GetVersion`, `GetPath`, `GetTypeCount`, `GetTypeName`, `FindType` |
-| `TypeInfo` | Name/Flags/Basis, Felder, Methoden, Properties, Interfaces (`GetMethods()` etc. als Arrays) |
-| `MethodInfo` | `GetName`, `GetReturnTypeName`, `GetParameterCount`, `GetParameterTypeName`, Flags (`IsPublic`, `IsStatic`, `IsVirtual`, …) |
+| `TypeInfo` | `GetFullName`, `GetBaseTypeName`, `GetFlags`, Interfaces, Felder, Methoden (inkl. Parametertypen), Properties, `GetMethods()` etc. als Arrays |
+| `MethodInfo` | `GetName`, `GetReturnTypeName`, `GetParameterCount`, `GetParameterTypeName`, Flags (`IsPublic`, `IsStatic`, `IsVirtual`, `IsAbstract`, `IsOverride`, `IsExtern`, `IsParams`, `IsConstructor`) |
 | `FieldInfo` | `GetName`, `GetTypeName`, Flags (`IsPublic`, `IsStatic`, `IsReadOnly`, `IsConst`) |
 | `PropertyInfo` | `GetName`, `GetTypeName`, Flags (`IsPublic`, `IsStatic`, `HasGetter`, `HasSetter`) |
 
@@ -303,7 +743,13 @@ Arithmetik: `(flags / bit) % 2 == 1`.
 
 ## Bewusst nicht in v1
 
-Pointer/unsafe, Events (kommen später über die BCL), generische
-Typparameter mit Constraints, `new T()` / `(T)x` / `is T` in generischen
-Methoden, `using`-Blöcke/`IDisposable`, Threading. Die Roadmap steht in
-[PLAN.md](PLAN.md).
+- Pointer/`unsafe`
+- Events (kommen später über die BCL: delegate-Felder + add/remove-Muster)
+- Constraints für Typparameter (`where T : IComparable`)
+- `new T()`, `(T)x`, `is T` in generischen Methoden
+- Bitweise Operatoren (`&`, `|`, `<<`, `>>`)
+- `using`-Blöcke / `IDisposable`
+- Threading
+- Verschachtelte Klassen, attribute, Teiltypen (`partial`)
+
+Die Weiterentwicklung ist in [PLAN.md](PLAN.md) skizziert.

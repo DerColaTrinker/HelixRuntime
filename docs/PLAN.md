@@ -1,5 +1,9 @@
 # Helix – Projektplan
 
+> Diese Datei bündelt Entwurf und Roadmap. Ausführliche Doku:
+> [Sprache](HCS-Referenz.md) · [Architektur](ARCHITEKTUR.md) ·
+> [CLI](CLI.md) · [Bytecode](BYTECODE.md).
+
 Dieses Dokument hält den gesamten Entwurf des Projekts fest: die Entscheidungen,
 die Architektur und die Umsetzungsreihenfolge (Phase 1–8). Es dient als
 Lern- und Referenzdokument.
