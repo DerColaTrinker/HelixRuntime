@@ -538,10 +538,16 @@ public sealed class HelixBinder
     private void DeclareClass(ClassDeclarationSyntax classDecl, string ns, List<string> usings)
     {
         string fullName = ns.Length == 0 ? classDecl.Name : ns + "." + classDecl.Name;
-        if (_internalByName.ContainsKey(fullName))
+
+        // Generische Typen tragen den Typparameter-Suffix im Namen – so
+        // koexistieren "Action" und "Action<T>" (wie in .NET).
+        string prüfName = classDecl.TypeParameters.Count > 0
+            ? fullName + "<" + string.Join(", ", classDecl.TypeParameters) + ">"
+            : fullName;
+        if (_internalByName.ContainsKey(prüfName))
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2002",
-                $"Der Typ '{fullName}' ist bereits deklariert.", classDecl.Span);
+                $"Der Typ '{prüfName}' ist bereits deklariert.", classDecl.Span);
             return;
         }
 
@@ -557,18 +563,41 @@ public sealed class HelixBinder
         {
             flags |= TypeFlags.Delegate | TypeFlags.Sealed;
             type.Flags = flags;
+
+            // Generische Delegaten: "delegate void Action<T>(T obj);"
+            // -> FullName "System.Action<T>", Typparameter registrieren.
+            if (classDecl.TypeParameters.Count > 0)
+            {
+                string argsText = string.Join(", ", classDecl.TypeParameters);
+                type.FullName = fullName + "<" + argsText + ">";
+                foreach (string paramName in classDecl.TypeParameters)
+                {
+                    type.GenericParameters.Add(TypeSymbol.TypeParameter(paramName));
+                }
+                _genericDefinitions[fullName] = type;
+            }
+
+            // Die Signatur ".invoke" auflösen – Typparameter sind im Scope
+            // (_currentGenericOwner), damit "T" als Typ auflöst.
+            _currentGenericOwner = type.IsGenericDefinition ? type : null;
             foreach (var member in classDecl.Members)
             {
                 if (member is MethodDeclarationSyntax signatur)
                 {
                     var rückgabe = ResolveTypeSyntax(signatur.ReturnType, ns, usings, signatur.Span);
-                    if (rückgabe is null) return;
+                    if (rückgabe is null) { _currentGenericOwner = null; return; }
                     var methode = new MethodSymbol(".invoke", rückgabe,
                         MemberFlags.Public | MemberFlags.Extern, type, body: null);
-                    if (!BindParameters(methode, signatur.Parameters, ns, usings, signatur.Span)) return;
+                    if (!BindParameters(methode, signatur.Parameters, ns, usings, signatur.Span))
+                    {
+                        _currentGenericOwner = null;
+                        return;
+                    }
                     type.Methods.Add(methode);
                 }
             }
+            _currentGenericOwner = null;
+
             _internalByName[type.FullName] = type;
             _internalTypes.Add(type);
             _classFile[classDecl] = (ns, usings);

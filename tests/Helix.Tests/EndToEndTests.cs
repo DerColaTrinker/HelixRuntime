@@ -40,6 +40,7 @@ public static class EndToEndTests
         tests.Add(("String-Interpolation ($\"...\")", TestStringInterpolation));
         tests.Add(("Generische Methoden (Inferenz + explizit)", TestGenerischeMethoden));
         tests.Add(("Delegates (Methoden als Werte)", TestDelegates));
+        tests.Add(("BCL-Delegates (Action, Func)", TestBclDelegates));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1630,6 +1631,100 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "5\n30\n42\n6\ntrue\n8\n7\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestBclDelegates()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class App
+                {
+                    public static void Meldung()
+                    {
+                        Console.WriteLine("Hallo");
+                    }
+
+                    public static void Drucke(string text)
+                    {
+                        Console.WriteLine("Ausgabe: " + text);
+                    }
+
+                    public static int Verdopple(int x)
+                    {
+                        return x * 2;
+                    }
+
+                    // Callbacks mit BCL-Delegates
+                    public static void FuehreAus(Action aktion)
+                    {
+                        aktion();
+                    }
+
+                    public static void FuerJedes(List<string> liste, Action<string> aktion)
+                    {
+                        for (int i = 0; i < liste.Count; i++)
+                        {
+                            aktion(liste[i]);
+                        }
+                    }
+
+                    public static List<int> Abbilden(List<int> quelle, Func<int, int> funktion)
+                    {
+                        List<int> ziel = new List<int>();
+                        for (int i = 0; i < quelle.Count; i++)
+                        {
+                            ziel.Add(funktion(quelle[i]));
+                        }
+                        return ziel;
+                    }
+
+                    public static void Main()
+                    {
+                        // Action (nicht generisch)
+                        Action meldung = App.Meldung;
+                        meldung();
+
+                        // Action<T> (generisch)
+                        Action<string> drucke = App.Drucke;
+                        drucke("generisch");
+
+                        // Func<T, TResult>
+                        Func<int, int> verdoppeln = App.Verdopple;
+                        Console.WriteLine(verdoppeln(21));
+
+                        // Callback
+                        FuehreAus(meldung);
+
+                        // Action<string> ueber Liste
+                        List<string> namen = new List<string>();
+                        namen.Add("Anna");
+                        namen.Add("Ben");
+                        FuerJedes(namen, App.Drucke);
+
+                        // Func<int, int> als Map ueber Liste
+                        List<int> zahlen = new List<int>();
+                        zahlen.Add(1);
+                        zahlen.Add(2);
+                        List<int> verdoppelt = Abbilden(zahlen, App.Verdopple);
+                        Console.WriteLine(verdoppelt[0]);
+                        Console.WriteLine(verdoppelt[1]);
+
+                        // is-Probe mit generischem Delegattyp
+                        Console.WriteLine(drucke is Action<string>);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "Hallo\nAusgabe: generisch\n42\nHallo\nAusgabe: Anna\nAusgabe: Ben\n2\n4\ntrue\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

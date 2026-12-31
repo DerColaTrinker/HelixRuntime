@@ -239,6 +239,19 @@ public sealed class HelixParser
         decl.Name = name;
         decl.IsDelegate = true;
 
+        // Generische Delegaten: "delegate void Action<T>(T obj);".
+        if (Current.Kind == HelixTokenKind.Lt)
+        {
+            Advance();
+            while (true)
+            {
+                decl.TypeParameters.Add(ExpectIdentifier("Typparametername").Text);
+                if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                break;
+            }
+            Expect(HelixTokenKind.Gt);
+        }
+
         var invoke = new MethodDeclarationSyntax(returnType, ".invoke", null, Span(start));
         ParseParameters(invoke.Parameters);
         Expect(HelixTokenKind.Semicolon);

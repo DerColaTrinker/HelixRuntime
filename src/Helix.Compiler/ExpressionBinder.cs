@@ -1244,6 +1244,7 @@ public sealed class ExpressionBinder
             });
         }
         instanz.IsParams = definition.IsParams;
+        instanz.GenericDefinition = definition; // für Methoden-Referenzen
         return instanz;
     }
 

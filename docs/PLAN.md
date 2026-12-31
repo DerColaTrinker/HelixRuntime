@@ -320,6 +320,20 @@ long → int  (explizit, Cast)
 - Primitive Empfänger dispatchen über ihre Brückenklasse
   (`42.ToString()` → `System.Int32::ToString`)
 
+**BCL-Delegates** (wie in .NET): `Action`, `Action<T>`, `Action<T1, T2>`,
+`Func<TResult>`, `Func<T, TResult>`, `Func<T1, T2, TResult>` — generische
+Delegates funktionieren end-to-end (Deklaration, Instanziierung
+`Action<string>`, Signaturprüfung, `is`-Probe). Dazu: generische Delegates
+im Parser/Binder (Typparameter in delegate-Deklarationen) und die
+Duplikatprüfung akzeptiert `Action` + `Action<T>` nebeneinander.
+
+**Serialisierungskorrektur:** Typparameter werden wieder unter ihrem Namen
+("T") serialisiert statt als "object" — ResolveRuntimeGeneric kann sie
+substituieren, externe generische Instanzen behalten ihre Typen
+(`List<int>.Add(int)` statt `Add(object)`). Instanzierte generische
+Methoden verweisen über `MethodSymbol.GenericDefinition` auf ihre
+Definition, damit Methoden-Refs zur Archiv-Definition passen.
+
 **Bugfix:** Klassen-Arrays mit einfachen Namen in Namespaces
 (`Ding[] x = ...` in `namespace Arr`) wurden nicht aufgelöst — jetzt
 resolviert ResolveWrittenName den Elementtyp im Namespace-Kontext.

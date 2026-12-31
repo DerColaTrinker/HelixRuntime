@@ -140,15 +140,14 @@ public sealed class HelixEmitter
 
     private int AddMethodRef(MethodSymbol method)
     {
+        // Instanzierte generische Methoden referenzieren ihre Definition
+        // (Typparameter-Namen), damit die Referenz zur Archiv-Definition passt.
+        var quelle = method.GenericDefinition ?? method;
         _methodRefs.Add(new MethodRefEntry
         {
-            TypeRefIndex = AddTypeRef(ResolveOwner(method.Owner)),
-            Name = method.Name,
-            // Typparameter (generische Methoden) als "object" referenzieren –
-            // identisch zur Definition, damit die Laufzeit sie zuordnet.
-            ParamTypeRefIndices = method.Parameters
-                .Select(p => AddTypeRef(p.Type.IsTypeParameter ? _binder.ObjectType : p.Type))
-                .ToArray(),
+            TypeRefIndex = AddTypeRef(ResolveOwner(quelle.Owner)),
+            Name = quelle.Name,
+            ParamTypeRefIndices = quelle.Parameters.Select(p => AddTypeRef(p.Type)).ToArray(),
         });
         return _methodRefs.Count - 1;
     }
@@ -172,13 +171,11 @@ public sealed class HelixEmitter
         var definition = new MethodDefinition
         {
             Name = method.Name,
-            // Typparameter (generische Methoden) werden als "object"
-            // serialisiert – die VM ist dynamisch getypt.
-            ReturnTypeRef = method.ReturnType.IsTypeParameter ? "object" : method.ReturnType.FullName,
+            // Typparameter werden unter ihrem Namen ("T") serialisiert –
+            // ResolveRuntimeGeneric substituiert sie bei Instanziierung.
+            ReturnTypeRef = method.ReturnType.FullName,
             Flags = method.Flags,
-            ParamTypeRefs = method.Parameters
-                .Select(p => p.Type.IsTypeParameter ? "object" : p.Type.FullName)
-                .ToList(),
+            ParamTypeRefs = method.ParamTypeRefs,
             TypeParameters = new List<string>(method.TypeParameters),
         };
 

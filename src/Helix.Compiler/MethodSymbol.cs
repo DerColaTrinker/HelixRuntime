@@ -54,6 +54,14 @@ public sealed class MethodSymbol : Symbol
     /// <summary>true bei generischen Methoden (mit Typparametern).</summary>
     public bool IsGenericMethod => TypeParameters.Count > 0;
 
+    /// <summary>
+    /// Bei instanzierten generischen Methoden (T durch konkrete Typen ersetzt):
+    /// die ursprüngliche Definition. Der Emitter nutzt sie, um Methoden-
+    /// Referenzen mit den Typparameter-Namen ("T") zu schreiben – so passen
+    /// sie zur Definition im Archiv.
+    /// </summary>
+    public MethodSymbol? GenericDefinition { get; set; }
+
     public MethodSymbol(string name, TypeSymbol returnType, Helix.Common.MemberFlags flags, TypeSymbol owner, BlockSyntax? body)
     {
         Name = name;

@@ -152,7 +152,7 @@ Objekterzeugung: `new Hund("Bello")`, `new int[10]`, `new int[] { 1, 2, 3 }`.
 ## Delegates — Methoden als Werte
 
 ```hx
-public delegate int Rechner(int a, int b);     // Signatur-Typ
+public delegate int Rechner(int a, int b);     // Signatur-Typ (auch generisch)
 
 Rechner add = Werkzeuge.Addiere;               // Methodengruppe -> Delegat
 int r = add(2, 3);                             // Aufruf
@@ -164,6 +164,27 @@ if (leer == null) { ... }
 Delegates sind Referenztypen; sie können als Parameter übergeben werden
 (Callbacks) und in Arrays/Listen abgelegt werden. `NewDelegate` erzeugt,
 `CallDelegate` ruft auf (Dispatch zur Laufzeit über die echte Methode).
+
+### In der BCL vordefiniert (System)
+
+| Delegat | Signatur | Beispiel |
+|---|---|---|
+| `Action` | `void ()` | `Action m = App.Meldung; m();` |
+| `Action<T>` | `void (T)` | `Action<string> d = Console.WriteLine; d("Hi");` |
+| `Action<T1, T2>` | `void (T1, T2)` | Paare verarbeiten |
+| `Func<TResult>` | `TResult ()` | Fabriken |
+| `Func<T, TResult>` | `TResult (T)` | `Func<int, int> f = App.Verdopple; f(21);` |
+| `Func<T1, T2, TResult>` | `TResult (T1, T2)` | `Func<int, int, int> sum = App.Addiere;` |
+
+Damit lassen sich Callback-Muster ausdrücken (wie in .NET):
+
+```hx
+public static void FuerJedes(List<string> liste, Action<string> aktion)
+{
+    for (int i = 0; i < liste.Count; i++) { aktion(liste[i]); }
+}
+FuerJedes(namen, App.Drucke);
+```
 
 ## Generische Methoden
 
