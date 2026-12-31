@@ -79,6 +79,8 @@ public sealed class HelixBinder
 
     public HelixBinder(List<CompilationUnitSyntax> units, List<ArchiveReader> references, DiagnosticBag diagnostics)
     {
+        // Generische Instanzen sind pro Kompilierung gültig.
+        TypeSymbol.InstanzCacheZurücksetzen();
         _units = units;
         _references = references;
         _diag = diagnostics;

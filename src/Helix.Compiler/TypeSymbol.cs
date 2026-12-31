@@ -89,10 +89,24 @@ public sealed class TypeSymbol : Symbol
     /// Erzeugt eine instanziierte Kopie der generischen Definition mit
     /// substituierten Member-Typen. Die Bodies der Member werden geteilt.
     /// </summary>
+    // Memoisierung generischer Instanzen (pro Kompilierung; wird im
+    // Binder-Konstruktor zurückgesetzt). Nötig für rekursive Sichten:
+    // Span<T>.AlsNurLesen() -> ReadOnlySpan<T>, dessen Slice() wiederum
+    // ReadOnlySpan<T> liefert — ohne Cache würde die Instanziierung
+    // endlos rekursieren.
+    private static readonly Dictionary<string, TypeSymbol> instanzCache = new();
+
+    /// <summary>Leert den Instanzen-Cache (am Anfang jeder Kompilierung).</summary>
+    public static void InstanzCacheZurücksetzen() => instanzCache.Clear();
+
     public static TypeSymbol GenericInstance(TypeSymbol definition, List<TypeSymbol> arguments)
     {
         string argsText = string.Join(", ", arguments.Select(a => a.FullName));
         string fullName = definition.FullName[..definition.FullName.IndexOf('<')] + "<" + argsText + ">";
+
+        // Cache-Hit: dieselbe Instanz zurückgeben (bricht Rekursionszyklen).
+        if (instanzCache.TryGetValue(fullName, out var vorhandene)) return vorhandene;
+
         var instance = new TypeSymbol(fullName, HelixPrimitiveKind.None, null,
             definition.IsExternal, definition.ExternalDefinition, definition.Declaration)
         {
@@ -100,6 +114,9 @@ public sealed class TypeSymbol : Symbol
             Flags = definition.Flags & ~Helix.Common.TypeFlags.Enum,
             BaseType = definition.BaseType,
         };
+        // VOR dem Kopieren der Member registrieren — rekursive
+        // Mitgliedstypen treffen dann auf den Cache statt neu zu bauen.
+        instanzCache[fullName] = instance;
         instance.GenericDefinition = definition;
         instance.GenericArguments.AddRange(arguments);
 
@@ -184,7 +201,11 @@ public sealed class TypeSymbol : Symbol
         if (type.IsTypeParameter && map.TryGetValue(type.FullName, out var argument)) return argument;
         if (type.IsArray)
         {
-            return TypeSymbol.ArrayType(SubstituteType(type.ElementType!, map).FullName, SubstituteType(type.ElementType!, map));
+            var element = SubstituteType(type.ElementType!, map);
+            // WICHTIG: Der Name des ARRAY-Typs ist element + "[]" (nicht der
+            // Elementname allein) — sonst vergleicht die Überladungsprüfung
+            // "int[]" mit "int" und findet keine Konstruktoren mehr.
+            return TypeSymbol.ArrayType(element.FullName + "[]", element);
         }
         if (type.IsGenericInstance)
         {

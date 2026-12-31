@@ -25,6 +25,17 @@ namespace System
             return ergebnis;
         }
 
+        // Alle Zeichen als char[]-Kopie (für Span-Sichten auf Text).
+        public char[] ToCharArray()
+        {
+            char[] zeichen = new char[this.Length];
+            for (int i = 0; i < this.Length; i++)
+            {
+                zeichen[i] = this[i];
+            }
+            return zeichen;
+        }
+
         // ---- Rohe VM-Operationen (Intrinsics bleiben) ----
 
         public extern int Length { get; }

@@ -182,6 +182,52 @@ C#-Kurzform `{ 1, 2, 3 }` ohne `new` gibt es nicht).
 
 Index außerhalb des Bereichs → `IndexOutOfRangeException`.
 
+## Span — sichere Puffer-Sichten
+
+`Span<T>` ist "Pointer-Arithmetik ohne Pointer": eine bereichsgeprüfte
+Sicht `(Array, Start, Länge)` auf ein bestehendes Array — **keine Kopie**.
+Adressen existieren nicht; der GC hält das Basis-Array am Leben, solange
+die Sicht existiert. Sichten dürfen in Feldern und Collections abgelegt
+werden.
+
+```hx
+int[] zahlen = new int[] { 10, 20, 30, 40, 50 };
+Span<int> s = new Span<int>(zahlen);
+Span<int> p = s.Slice(2);            // p "zeigt" auf zahlen[2]
+Console.WriteLine(p[0]);             // 30        (entspricht *p)
+p = p.Slice(2);                      // "p += 2"
+Console.WriteLine(p[0]);             // 50
+p[0] = 99;                           // schreibt ins Basis-Array
+Console.WriteLine(zahlen[4]);        // 99
+
+Span<int> fenster = s.Slice(1, 3);   // Länge begrenzen
+// fenster[5] -> IndexOutOfRangeException (garantiert)
+
+s.Slice(0, 3).Fill(7);               // Bereich befüllen
+s.Slice(3, 2).CopyTo(ziel);          // Bereich kopieren
+ReadOnlySpan<int> lesend = s.AlsNurLesen();   // nur-lesende Sicht (keine Kopie)
+
+// Praxis: binäres Parsing ohne Kopien
+Span<byte> puffer = new Span<byte>(raw);
+int laenge = (puffer[0] << 8) | puffer[1];
+Span<byte> daten = puffer.Slice(2, laenge);    // in die Nutzdaten "springen"
+```
+
+**Übersetzungstabelle** (roher Pointer → Span):
+
+| Pointer-Konzept | Span-Äquivalent | Sicherheit |
+|---|---|---|
+| `&arr[i]` | `new Span<T>(arr, i, arr.Length - i)` | Start geprüft |
+| `*p` | `s[0]` | Bounds-Check |
+| `p += n` / `p++` | `s = s.Slice(n)` | prüft `n ≤ Length` |
+| `*p = x` | `s[0] = x` | Bounds-Check |
+| `memcpy` | `quelle.CopyTo(ziel)` | beidseitig geprüft |
+| `memset` | `s.Fill(wert)` | nur innerhalb der Sicht |
+
+Eigenschaften: Sichten teilen die Daten (zero-copy), `Slice` validiert
+`start + length ≤ Length`, `ReadOnlySpan<T>` hat nur einen get-Indexer
+(für Text: `new ReadOnlySpan<char>(text.ToCharArray())`).
+
 ## Variablen und Konstanten
 
 ```hx
@@ -824,7 +870,7 @@ die Wrapper prüfen Bits mit dem bitweisen Und: `(flags & bit) != 0`.
 
 ## Bewusst nicht in v1
 
-- Pointer/`unsafe`
+- Rohe Pointer/`unsafe` (für sichere Puffer-Arithmetik gibt es `Span<T>`)
 - Events (kommen später über die BCL: delegate-Felder + add/remove-Muster)
 - Constraints für Typparameter (`where T : IComparable`)
 - `new T()`, `(T)x`, `is T` in generischen Methoden

@@ -46,6 +46,7 @@ public static class EndToEndTests
         tests.Add(("Exception.StackTrace (Fangstelle)", TestExceptionStackTrace));
         tests.Add(("Bitweise Operatoren (& | ^ ~ << >>)", TestBitwiseOperators));
         tests.Add(("Stream-System (Memory/Text/Binary)", TestStreamSystem));
+        tests.Add(("Span<T> (sichere Puffer-Sichten)", TestSpanViews));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -2060,6 +2061,98 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "3\n3\n65\ntrue\n67\ntrue\nErste Zeile\n18\nRest\ntrue\n42\n-123456\n9000000000\n-9000000000\ntrue\nGrüße\n9000000000\n8999999999\n2.5\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestSpanViews()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                // Span<T> als Klassenfeld (gemanagter Cursor; in .NET wäre
+                // dafür Memory<T> nötig — der GC verfolgt hier überall).
+                public class PufferHalter
+                {
+                    private Span<byte> sicht;
+                    private int position;
+
+                    public PufferHalter(byte[] daten)
+                    {
+                        this.sicht = new Span<byte>(daten);
+                        this.position = 0;
+                    }
+
+                    public byte Hole()
+                    {
+                        byte b = this.sicht[this.position];
+                        this.position = this.position + 1;
+                        return b;
+                    }
+
+                    public int Rest { get { return this.sicht.Length - this.position; } }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Dereferenzieren + Schreiben durch die Sicht
+                        int[] zahlen = new int[] { 10, 20, 30, 40, 50 };
+                        Span<int> s = new Span<int>(zahlen);
+                        Span<int> p = s.Slice(2);
+                        Console.WriteLine(p[0]);           // 30
+                        p = p.Slice(2);                    // "p += 2"
+                        Console.WriteLine(p[0]);           // 50
+                        p[0] = 99;                         // schreibt ins Basis-Array
+                        Console.WriteLine(zahlen[4]);      // 99
+
+                        // Bereichsfehler sind garantiert
+                        try { p[1] = 1; Console.WriteLine("kein Fehler"); }
+                        catch (IndexOutOfRangeException) { Console.WriteLine("Index-Fehler"); }
+                        try { s.Slice(3, 5); Console.WriteLine("kein Fehler"); }
+                        catch (IndexOutOfRangeException) { Console.WriteLine("Slice-Fehler"); }
+
+                        // Fill / IndexOf / CopyTo / ToArray
+                        s.Slice(0, 3).Fill(7);
+                        Console.WriteLine(zahlen[0]);      // 7
+                        Console.WriteLine(s.IndexOf(40));  // 3
+                        Span<int> ziel = new Span<int>(new int[2]);
+                        s.Slice(3, 2).CopyTo(ziel);
+                        Console.WriteLine(ziel[0]);        // 40
+                        Console.WriteLine(s.ToArray().Length);  // 5
+
+                        // ReadOnlySpan: nur lesend, für Text
+                        ReadOnlySpan<int> lesend = s.AlsNurLesen();
+                        Console.WriteLine(lesend[3]);      // 40
+                        ReadOnlySpan<char> text = new ReadOnlySpan<char>("Hä".ToCharArray());
+                        Console.WriteLine(text.Length);    // 2
+                        Console.WriteLine(text.Slice(1)[0]);  // ä
+
+                        // Binär-Parsing: [2 Bytes Länge][Nutzdaten]
+                        byte[] raw = new byte[] { 0, 2, 65, 66, 99 };
+                        Span<byte> puffer = new Span<byte>(raw);
+                        int laenge = (puffer[0] << 8) | puffer[1];
+                        Span<byte> daten = puffer.Slice(2, laenge);
+                        Console.WriteLine(daten[0]);       // 65
+                        Console.WriteLine(daten[1]);       // 66
+                        Console.WriteLine(daten.Length);   // 2
+
+                        // Cursor über ein Klassenfeld
+                        PufferHalter halter = new PufferHalter(raw);
+                        Console.WriteLine(halter.Hole());  // 0
+                        Console.WriteLine(halter.Rest);    // 4
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "30\n50\n99\nIndex-Fehler\nSlice-Fehler\n7\n3\n40\n5\n40\n2\nä\n65\n66\n2\n0\n4\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
