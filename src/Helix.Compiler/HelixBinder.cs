@@ -534,6 +534,12 @@ public sealed class HelixBinder
         var type = TypeSymbol.InternalClass(fullName, ns, classDecl);
         type.Flags = flags;
 
+        // Struct: immutable Wertetyp — implizit sealed, BaseType = ValueType.
+        if (classDecl.IsStruct)
+        {
+            flags |= TypeFlags.Struct | TypeFlags.Sealed;
+        }
+
         // Typparameter: "class List<T>" -> FullName "Demo.List<T>", Typparameter T.
         if (classDecl.TypeParameters.Count > 0)
         {
@@ -603,7 +609,15 @@ public sealed class HelixBinder
 
             if (decl.BaseName is null)
             {
-                type.BaseType = DefaultBase(type);
+                // Structs erben von System.ValueType (statt direkt von Object).
+                if (decl.IsStruct)
+                {
+                    type.BaseType = TryResolveTypeName("System.ValueType");
+                }
+                else
+                {
+                    type.BaseType = DefaultBase(type);
+                }
                 continue;
             }
 
@@ -772,6 +786,21 @@ public sealed class HelixBinder
 
     private void ValidateClassModifiers(TypeSymbol type, ClassDeclarationSyntax decl)
     {
+        // Structs: implizit sealed, keine Basisklasse (nur ValueType), keine abstract.
+        if (decl.IsStruct)
+        {
+            if (decl.BaseName != null && decl.BaseName != "System.ValueType" && decl.BaseName != "ValueType")
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2150",
+                    $"Structs können nur von System.ValueType erben (nicht von '{decl.BaseName}').", decl.Span);
+            }
+            if (type.IsAbstractClass)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2151",
+                    "Structs können nicht abstract sein.", decl.Span);
+            }
+        }
+
         bool hasStatic = type.IsStaticClass;
         if (hasStatic)
         {
@@ -824,6 +853,11 @@ public sealed class HelixBinder
                 continue;
             }
 
+            // Struct-Felder sind immer readonly (immutable by default).
+            if (type.Declaration?.IsStruct == true && !flags.HasFlag(MemberFlags.Const))
+            {
+                flags |= MemberFlags.ReadOnly;
+            }
             var field = new FieldSymbol(declarator.Name, fieldType, flags, type);
 
             // Initialisierer: Literale oder "new T[n]" (bewusste v1-Einschränkung).
@@ -1238,7 +1272,9 @@ public sealed class HelixBinder
                 var baseCandidate = FindInBaseChain(type.BaseType, method.Name, method.ParamTypeRefs);
                 if (baseCandidate != null)
                 {
-                    bool baseIsVirtual = baseCandidate.IsVirtual || baseCandidate.IsAbstract;
+                    // override impliziert virtual (C#-Regel): Eine überschriebene
+                    // Methode kann selbst weiter überschrieben werden.
+                    bool baseIsVirtual = baseCandidate.IsVirtual || baseCandidate.IsAbstract || baseCandidate.IsOverride;
                     if (method.IsOverride)
                     {
                         if (!baseIsVirtual)

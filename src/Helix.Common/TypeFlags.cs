@@ -26,6 +26,9 @@ public enum TypeFlags : ushort
 
     /// <summary>interface – nur Methoden-/Property-Signaturen.</summary>
     Interface = 64,
+
+    /// <summary>struct – Wertetyp mit unveränderlichen Membern (immutable-by-default).</summary>
+    Struct = 128,
 }
 
 /// <summary>

@@ -160,6 +160,14 @@ public static class BuiltinIntrinsics
         // ---- System.Double (rohe VM-Fähigkeiten) --------
         registry.Register("System.Double::ToString", 1, (_, args) =>
             vm.ToDisplayString(args[0]));
+        registry.Register("System.Boolean::Parse", 1, (machine, args) =>
+        {
+            string text = (string)args[0]!;
+            if (text == "true") return true;
+            if (text == "false") return false;
+            throw machine.CreateIntrinsicThrow("System.FormatException",
+                $"Die Zeichenkette '{text}' ist kein gültiger Boolean-Wert.");
+        });
         registry.Register("System.Double::Parse", 1, (machine, args) =>
         {
             string text = (string)args[0]!;

@@ -33,6 +33,30 @@ public sealed class TypeSymbol : Symbol
     /// <summary>true bei enums (benannte int-Konstanten).</summary>
     public bool IsEnum => Flags.HasFlag(Helix.Common.TypeFlags.Enum);
 
+    /// <summary>
+    /// Wertetypen werden bei Zuweisung KOPIERT und können nicht null sein
+    /// (int, double, char, bool, enum). Referenztypen teilen die Referenz
+    /// (string, Klassen, Arrays, Interfaces).
+    /// </summary>
+    public bool IsValueType
+    {
+        get
+        {
+            // Primitives (int, double, char, bool) sind immer Wertetypen.
+            if (Primitive != HelixPrimitiveKind.None && Primitive != HelixPrimitiveKind.Void
+                && Primitive != HelixPrimitiveKind.String && Primitive != HelixPrimitiveKind.Object)
+                return true;
+            if (IsEnum) return true;
+            if (Flags.HasFlag(Helix.Common.TypeFlags.Struct)) return true;
+            // Brückenklassen (Int32, Double, …) erben von System.ValueType.
+            for (TypeSymbol? t = BaseType; t != null; t = t.BaseType)
+            {
+                if (t.FullName == "System.ValueType") return true;
+            }
+            return false;
+        }
+    }
+
     /// <summary>true bei Interfaces (nur Signaturen).</summary>
     public bool IsInterface => Flags.HasFlag(Helix.Common.TypeFlags.Interface);
 

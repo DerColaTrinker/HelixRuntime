@@ -14,7 +14,7 @@ public enum HelixTokenKind
     StringLiteral,
 
     // Schlüsselwörter
-    NamespaceKw, UsingKw, ClassKw, EnumKw, InterfaceKw,
+    NamespaceKw, UsingKw, ClassKw, StructKw, EnumKw, InterfaceKw,
     PublicKw, PrivateKw, InternalKw, ProtectedKw,
     StaticKw, VirtualKw, OverrideKw, AbstractKw, SealedKw,
     ReadOnlyKw, ConstKw, ExternKw, ParamsKw,

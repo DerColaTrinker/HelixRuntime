@@ -521,6 +521,7 @@ public sealed class ExpressionBinder
         if (ctx.CurrentType.FullName == "System.Int32") return _binder.IntType;
         if (ctx.CurrentType.FullName == "System.Double") return _binder.DoubleType;
         if (ctx.CurrentType.FullName == "System.Char") return _binder.CharType;
+        if (ctx.CurrentType.FullName == "System.Boolean") return _binder.BoolType;
 
         return ctx.CurrentType;
     }
@@ -1694,8 +1695,9 @@ public sealed class ExpressionBinder
         if (from.FullName == to.FullName) return;
         if (ConversionCost(from, to) >= 0) return;
 
-        // null darf jeder Referenz-Typ sein (Klassen, Arrays, string).
-        if (IsNullLiteral(expr) && (to.IsClass || to.IsArray || to.Primitive == HelixPrimitiveKind.String)) return;
+        // null darf nur Referenz-Typen zugewiesen werden — Wertetypen
+        // (int, double, char, bool, enum) können nicht null sein.
+        if (IsNullLiteral(expr) && !to.IsValueType) return;
 
         _diag.Add(DiagnosticSeverity.Error, "HX2125", message, expr.Span);
     }

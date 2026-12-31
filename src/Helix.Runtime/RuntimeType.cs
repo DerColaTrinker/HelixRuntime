@@ -52,6 +52,12 @@ public sealed class RuntimeType
     public bool IsAbstractClass => Flags.HasFlag(TypeFlags.Abstract);
     public bool IsEnum => Flags.HasFlag(TypeFlags.Enum);
 
+    /// <summary>Structs: immutable Wertetypen (Zuweisung kopiert via Copy-Semantik).</summary>
+    public bool IsStruct => Flags.HasFlag(TypeFlags.Struct);
+
+    /// <summary>Wertetypen werden bei Zuweisung kopiert und können nicht null sein.</summary>
+    public bool IsValueType => IsEnum || IsStruct || (FullName is "int" or "double" or "char" or "bool");
+
     /// <summary>Anzahl Instanz-Feld-Slots (größter Slot + 1).</summary>
     public int InstanceFieldCount { get; internal set; }
 

@@ -847,6 +847,10 @@ public sealed class VirtualMachine
     /// <summary>Typprüfung für CastClass/IsInst anhand des rohen Typnamens.</summary>
     private bool MatchesType(object? value, string typeName)
     {
+        // ValueType und Enum: alle Primitives passen.
+        if (typeName == "System.ValueType" && value is int or double or char or bool) return true;
+        if (typeName == "System.Enum" && value is int) return true;
+
         switch (value)
         {
             case null: return false;

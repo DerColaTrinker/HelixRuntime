@@ -216,6 +216,45 @@ funktioniert (über char-Indexer und Konkatenation):
 | IO (10) | File.ReadAllText/WriteAllText/ReadAllLines/Exists/Delete, Directory.* (5) |
 | Zufall (4) | Next, NextMax, NextRange, NextDouble |
 
+## 10c-3. `struct` — immutable Wertetypen (✅)
+
+`struct` definiert unveränderliche Wertetypen (immutable by default):
+- Zuweisung teilt die Referenz (sicher, da unveränderlich)
+- `null` nicht möglich (IsValueType ✓)
+- Implizit `sealed` (keine Vererbung)
+- Nur `get`-Properties (set → Compile-Fehler)
+- Felder implizit `readonly`
+- Basisklasse: `System.ValueType`
+- Wert-Gleichheit über Operator-Überladung (`==`/`!=`)
+
+Die BCL enthält `System.ValueType` (Basis aller Wertetypen) und
+`System.Enum` (Basis aller enums, erbt von ValueType). Die Hierarchie:
+```
+Object
+└── ValueType
+    ├── Int32, Double, Boolean, Char (Brückenklassen)
+    ├── Enum → (user enums wie Farbe)
+    └── (user structs wie Punkt)
+```
+
+Bewusst: **keine Copy-on-Assignment** — immutable Objekte können sicher
+geteilt werden (wie .NET-Strings). Copy-Semantik wäre nur bei mutable
+structs nötig (v2 mit Stack-Allokation).
+
+## 10c-2. Wertetypen vs. Referenztypen + Array-Utility (✅)
+
+**Typsystem-Unterscheidung:**
+- `TypeSymbol.IsValueType` / `RuntimeType.IsValueType` — Wertetypen
+  (int, double, char, bool, enum) werden bei Zuweisung KOPIERT und
+  können nicht null sein. Referenztypen (string, Klassen, Arrays,
+  Interfaces) teilen die Referenz.
+- Binder: `null`-Zuweisung an Wertetypen → Compile-Fehler
+
+**Neue BCL-Klassen:**
+- `System.Boolean` — Brückenklasse mit HCS `ToString()` und extern `Parse()`
+- `System.Array` — statische Utility-Klasse: `Sort` (int/string/double),
+  `IndexOf` (int/string/double), `Reverse` (int/string/double)
+
 ## 10c. BCL-Erweiterungen (Phase C – alle umgesetzt ✅)
 
 - ✅ `StringBuilder` (Append/AppendLine/Clear/ToString für string/int/double/bool/char/object)

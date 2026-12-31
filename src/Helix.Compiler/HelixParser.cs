@@ -216,11 +216,73 @@ public sealed class HelixParser
         return Peek(offset).Kind == HelixTokenKind.EnumKw;
     }
 
+    /// <summary>Steht hier eine struct-Deklaration?</summary>
+    private bool IstStructDeklaration()
+    {
+        int offset = 0;
+        while (IsModifier(Peek(offset).Kind)) offset++;
+        return Peek(offset).Kind == HelixTokenKind.StructKw;
+    }
+
+    /// <summary>
+    /// Parst eine struct-Deklaration. Structs sind immutable Klassen:
+    /// nur get-Properties, kein null, Zuweisung kopiert (implizit sealed).
+    /// </summary>
+    private ClassDeclarationSyntax ParseStruct()
+    {
+        var start = Current;
+        var decl = new ClassDeclarationSyntax();
+        decl.Span = Span(start);
+        var modifiers = new List<HelixToken>();
+        ParseModifiers(modifiers);
+
+        Expect(HelixTokenKind.StructKw);
+        decl.Name = ExpectIdentifier("Structname").Text;
+        decl.IsStruct = true;
+
+        // Typparameter: "struct Pair<K, V>".
+        if (Current.Kind == HelixTokenKind.Lt)
+        {
+            Advance();
+            while (true)
+            {
+                decl.TypeParameters.Add(ExpectIdentifier("Typparametername").Text);
+                if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                break;
+            }
+            Expect(HelixTokenKind.Gt);
+        }
+
+        if (Current.Kind == HelixTokenKind.Colon)
+        {
+            Advance();
+            decl.BaseName = ParseTypeSyntax().WrittenName;
+            while (Current.Kind == HelixTokenKind.Comma)
+            {
+                Advance();
+                decl.InterfaceNames.Add(ParseTypeSyntax().WrittenName);
+            }
+        }
+
+        Expect(HelixTokenKind.LBrace);
+        while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
+        {
+            ParseClassMember(decl);
+        }
+        Expect(HelixTokenKind.RBrace);
+        return decl;
+    }
+
     private void ParseTopLevelMember(NamespaceDeclarationSyntax ns)
     {
         if (IstEnumDeklaration())
         {
             ns.Enums.Add(ParseEnum());
+            return;
+        }
+        if (IstStructDeklaration())
+        {
+            ns.Classes.Add(ParseStruct());
             return;
         }
         if (IstInterfaceDeklaration())

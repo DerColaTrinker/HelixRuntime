@@ -14,6 +14,9 @@ public sealed class ClassDeclarationSyntax : SyntaxNode
     /// <summary>Typparameter-Namen ("class List<T>" -> ["T"]).</summary>
     public List<string> TypeParameters { get; } = new();
 
+    /// <summary>true bei struct-Deklarationen (immutable, kein null, Wert-Semantik).</summary>
+    public bool IsStruct { get; set; }
+
     /// <summary>Geschriebener Basisklassenname oder null.</summary>
     public string? BaseName { get; set; }
 

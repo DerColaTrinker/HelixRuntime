@@ -17,6 +17,7 @@ public sealed class HelixLexer
         ["namespace"] = HelixTokenKind.NamespaceKw,
         ["using"] = HelixTokenKind.UsingKw,
         ["class"] = HelixTokenKind.ClassKw,
+        ["struct"] = HelixTokenKind.StructKw,
         ["enum"] = HelixTokenKind.EnumKw,
         ["interface"] = HelixTokenKind.InterfaceKw,
         ["foreach"] = HelixTokenKind.ForeachKw,

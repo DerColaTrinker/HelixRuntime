@@ -34,6 +34,8 @@ public static class EndToEndTests
         tests.Add(("Generics (List<T>, Dictionary<K,V>)", TestGenerics));
         tests.Add(("Generische Interfaces (IEnumerable<T>)", TestGenericInterfaces));
         tests.Add(("StringBuilder, Join, CompareTo, Random, File IO", TestStringBuilderAndIO));
+        tests.Add(("Wertetypen vs. Referenztypen + Array-Operationen", TestValueAndReferenceTypes));
+        tests.Add(("Struct (immutable, Wert-Semantik)", TestStruct));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1269,6 +1271,137 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "Hallo, Welt!\nZahl: 42\na-b-c\n-1\n0\ntrue\ntrue\ntrue\n2\neins\nfalse\ntrue\nfalse\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestValueAndReferenceTypes()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public enum Farbe { Rot, Gruen, Blau }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Wertetyp: Zuweisung kopiert
+                        int a = 42;
+                        int b = a;
+                        b = 100;
+                        Console.WriteLine(a);
+
+                        // Referenztyp: Zuweisung teilt
+                        int[] arr1 = new int[] { 1, 2, 3 };
+                        int[] arr2 = arr1;
+                        arr2[0] = 99;
+                        Console.WriteLine(arr1[0]);
+
+                        // string ist Referenztyp (kann null sein)
+                        string s = null;
+                        Console.WriteLine(s == null);
+
+                        // Boolean.ToString + Parse
+                        bool aktiv = true;
+                        Console.WriteLine(aktiv.ToString());
+                        Console.WriteLine(bool.Parse("false"));
+
+                        // Array-Operationen
+                        int[] zahlen = new int[] { 5, 3, 8, 1, 9 };
+                        Array.Sort(zahlen);
+                        Console.WriteLine(zahlen[0]);
+                        Console.WriteLine(zahlen[4]);
+                        Console.WriteLine(Array.IndexOf(zahlen, 8));
+                        Array.Reverse(zahlen);
+                        Console.WriteLine(zahlen[0]);
+
+                        string[] namen = new string[] { "Cleo", "Anna", "Ben" };
+                        Array.Sort(namen);
+                        Console.WriteLine(namen[0]);
+                        Array.Reverse(namen);
+                        Console.WriteLine(namen[0]);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "42\n99\ntrue\ntrue\nfalse\n1\n9\n3\n9\nAnna\nCleo\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestStruct()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public struct Punkt
+                {
+                    public int X { get; }
+                    public int Y { get; }
+
+                    public Punkt(int x, int y)
+                    {
+                        this.X = x;
+                        this.Y = y;
+                    }
+
+                    public static Punkt operator +(Punkt a, Punkt b)
+                    {
+                        return new Punkt(a.X + b.X, a.Y + b.Y);
+                    }
+
+                    public static bool operator ==(Punkt a, Punkt b)
+                    {
+                        return a.X == b.X && a.Y == b.Y;
+                    }
+
+                    public static bool operator !=(Punkt a, Punkt b)
+                    {
+                        return !(a == b);
+                    }
+
+                    public override string ToString()
+                    {
+                        return "(" + this.X + ", " + this.Y + ")";
+                    }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Wert-Semantik: unveränderlich
+                        Punkt a = new Punkt(1, 2);
+                        Punkt b = new Punkt(1, 2);
+
+                        // Operator-Überladung
+                        Punkt c = a + b;
+                        Console.WriteLine(c.ToString());
+
+                        // Wert-Gleichheit (über Operator)
+                        Console.WriteLine(a == b);
+                        Console.WriteLine(a == c);
+
+                        // is ValueType
+                        Console.WriteLine(a is ValueType);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "(2, 4)\ntrue\nfalse\ntrue\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
