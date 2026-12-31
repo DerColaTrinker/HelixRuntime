@@ -1780,6 +1780,10 @@ public sealed class ExpressionBinder
         var argTypes = node.Arguments.Select(a => BindExpression(a, ctx)).ToList();
         var ctors = type.Methods.Where(m => m.IsConstructor).ToList();
         var ctor = ResolveMethodOverload(ctors, argTypes, node.Span, node.TypeName);
+        if (ctor == null && System.Environment.GetEnvironmentVariable("HELIX_DEBUG_CTOR") != null)
+        {
+            System.Console.Error.WriteLine($"[DEBUG] Typ={type.FullName} IsGenericInstance={type.IsGenericInstance} IsExternal={type.IsExternal} Methoden={type.Methods.Count} Ctor-Kandidaten={ctors.Count}");
+        }
         if (ctor != null)
         {
             node.BoundSymbol = ctor;

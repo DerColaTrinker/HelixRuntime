@@ -47,6 +47,9 @@ public static class EndToEndTests
         tests.Add(("Bitweise Operatoren (& | ^ ~ << >>)", TestBitwiseOperators));
         tests.Add(("Stream-System (Memory/Text/Binary)", TestStreamSystem));
         tests.Add(("Span<T> (sichere Puffer-Sichten)", TestSpanViews));
+        tests.Add(("///-Dokumentation + Attribute (Reflection)", TestDocComments));
+        tests.Add(("Unit-Tests ([Test] + Assert + Runner)", TestUnitTestSystem));
+        tests.Add(("Normal-Build strippt [Test]-Code", TestTestStripping));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -2155,6 +2158,188 @@ public static class EndToEndTests
         string expected = "30\n50\n99\nIndex-Fehler\nSlice-Fehler\n7\n3\n40\n5\n40\n2\nä\n65\n66\n2\n0\n4\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestDocComments()
+    {
+        string source = """
+            using System;
+            using System.Reflection;
+
+            /// Repraesentiert einen 2D-Punkt mit Wert-Semantik.
+            /// Instanzen sind unveraenderlich.
+            [Doc("Beispielklasse")]
+            public struct Point
+            {
+                /// X-Koordinate.
+                public int X { get; }
+
+                /// Y-Koordinate.
+                public int Y { get; }
+
+                [Deprecated("Nutze den Konstruktor")]
+                public static Point Origin() { return new Point(0, 0); }
+
+                public Point(int x, int y)
+                {
+                    this.X = x;
+                    this.Y = y;
+                }
+            }
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    /// Einstiegspunkt der Anwendung.
+                    public static void Main()
+                    {
+                        Package ich = Package.Current();
+                        TypeInfo punkt = ich.FindType("Point");
+
+                        // Dokumentation ueber mehrere ///-Zeilen.
+                        Console.WriteLine(punkt.GetDocumentation().Contains("2D-Punkt"));
+                        Console.WriteLine(punkt.GetDocumentation().Contains("unveraenderlich"));
+
+                        // Klassen-Attribut
+                        Console.WriteLine(punkt.GetAttributeCount());
+                        AttributeInfo a = punkt.GetAttribute(0);
+                        Console.WriteLine(a.GetName());
+                        Console.WriteLine(a.GetValue());
+
+                        // Methoden-Attribut mit Argument
+                        MethodInfo origin = null;
+                        MethodInfo[] alle = punkt.GetMethods();
+                        for (int i = 0; i < alle.Length; i++)
+                        {
+                            if (alle[i].GetName() == "Origin") { origin = alle[i]; }
+                        }
+                        Console.WriteLine(origin.GetAttributeCount());
+                        Console.WriteLine(origin.GetAttribute(0).GetName());
+                        Console.WriteLine(origin.GetAttribute(0).GetValue());
+
+                        // Property-Doku
+                        Console.WriteLine(punkt.GetProperty(0).GetDocumentation());
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "true\ntrue\n1\nDoc\nBeispielklasse\n1\nDeprecated\nNutze den Konstruktor\nX-Koordinate.\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestUnitTestSystem()
+    {
+        // Test-Modus: [Test]-Methoden werden entdeckt, der Compiler erzeugt
+        // den Lauf; ein absichtlich fehlschlagender Test zaehlt als Fehlschlag.
+        string source = """
+            using Helix.Test;
+
+            namespace Demo
+            {
+                public class Rechner
+                {
+                    public static int Add(int a, int b) { return a + b; }
+                    public static int Divide(int a, int b) { return a / b; }
+                }
+
+                public class RechnerTests
+                {
+                    [Test]
+                    public static void AddiertKorrekt()
+                    {
+                        Assert.Equal(4, Rechner.Add(2, 2));
+                        Assert.Equal(0, Rechner.Add(0, 0));
+                    }
+
+                    [Test]
+                    public static void NegativeZahlen()
+                    {
+                        Assert.Equal(-3, Rechner.Add(-1, -2));
+                    }
+
+                    [Test]
+                    public static void DivisionDurchNullWirft()
+                    {
+                        Assert.Throws(RechnerTests.DividiereDurchNull);
+                    }
+
+                    private static void DividiereDurchNull()
+                    {
+                        Rechner.Divide(1, 0);
+                    }
+
+                    [Test]
+                    public static void AbsichtlichFalsch()
+                    {
+                        Assert.Equal(5, Rechner.Add(2, 2));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source, testMode: true);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        bool ausgabeOk = outText.Contains("✓ Demo.RechnerTests::AddiertKorrekt")
+                         && outText.Contains("✗ Demo.RechnerTests::AbsichtlichFalsch")
+                         && outText.Contains("3 bestanden, 1 fehlgeschlagen (4 gesamt)");
+        return Check("Exit-Code 1 (1 Fehlschlag)", exit == 1, "war: " + exit)
+            && Check("Ausgabe", ausgabeOk, "war: '" + outText + "'");
+    }
+
+    private static bool TestTestStripping()
+    {
+        // Normal-Build: [Test]-Member duerfen nicht im Archiv landen.
+        string source = """
+            using System;
+            using Helix.Test;
+
+            namespace Demo
+            {
+                public class Rechner
+                {
+                    public static int Add(int a, int b) { return a + b; }
+                }
+
+                [Test]
+                public class TestHelfer
+                {
+                    public static int HelperWert() { return 42; }
+                }
+
+                public class Tests
+                {
+                    [Test]
+                    public static void AddiertKorrekt()
+                    {
+                        Assert.Equal(4, Rechner.Add(2, 2));
+                    }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Console.WriteLine(Rechner.Add(1, 1));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+
+        // Die Tests sind gestrippt — das Archiv enthaelt sie nicht.
+        string alsText = System.Text.Encoding.UTF8.GetString(archive!);
+        bool gestrippt = !alsText.Contains("AddiertKorrekt") && !alsText.Contains("TestHelfer");
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == "2\n", "war: '" + outText + "'")
+            && Check("[Test]-Code gestrippt", gestrippt, "Testcode im Archiv gefunden");
     }
 
     private static bool TestAccessError()

@@ -92,8 +92,38 @@ public sealed class TypeSymbol : Symbol
     // endlos rekursieren.
     private static readonly Dictionary<string, TypeSymbol> instanceCache = new();
 
+    // Instanz-Shells, deren Definition zur Erstellungszeit noch keine
+    // Member hatte (siehe GenericInstance).
+    private static readonly List<(TypeSymbol Definition, TypeSymbol Instance, Dictionary<string, TypeSymbol> Map)> pendingInstances = new();
+
     /// <summary>Leert den Instanzen-Cache (am Anfang jeder Kompilierung).</summary>
-    public static void ResetInstanceCache() => instanceCache.Clear();
+    public static void ResetInstanceCache()
+    {
+        instanceCache.Clear();
+        pendingInstances.Clear();
+    }
+
+    /// <summary>
+    /// Füllt alle Instanz-Shells, deren Definition inzwischen ihre Member
+    /// hat (Aufruf nach der vollständigen Typ-Deklaration, vor dem Binden
+    /// der Rümpfe).
+    /// </summary>
+    public static void FillPendingInstances()
+    {
+        // For-Schleife: FillInstance kann NESTED generische Instanzen
+        // erzeugen, die die Liste während des Durchlaufs verlängern.
+        for (int i = 0; i < pendingInstances.Count; i++)
+        {
+            var (definition, instance, map) = pendingInstances[i];
+            if (instance.Methods.Count == 0 && instance.Fields.Count == 0 && instance.Properties.Count == 0
+                && (definition.Methods.Count > 0 || definition.Fields.Count > 0))
+            {
+                FillInstance(definition, instance, map);
+            }
+        }
+        pendingInstances.Clear();
+    }
+
 
     /// <summary>
     /// Erzeugt eine instanziierte Kopie der generischen Definition mit
@@ -128,6 +158,22 @@ public sealed class TypeSymbol : Symbol
             map[definition.GenericParameters[i].FullName] = arguments[i];
         }
 
+        // Instance-Shell merken: Hat die Definition ihre Member noch NICHT
+        // deklariert (Instanz wurde während der Deklarationsphase erzeugt,
+        // z. B. als Feldtyp in einer früher deklarierten Klasse), wird die
+        // Instanz erst nach der vollständigen Deklaration aufgefüllt
+        // (FillPendingInstances). Sonst: sofort kopieren.
+        pendingInstances.Add((definition, instance, map));
+        if (definition.Methods.Count > 0 || definition.Fields.Count > 0)
+        {
+            FillInstance(definition, instance, map);
+        }
+        return instance;
+    }
+
+    /// <summary>Kopiert Felder/Methoden/Properties der Definition in die Instanz (substituiert).</summary>
+    private static void FillInstance(TypeSymbol definition, TypeSymbol instance, Dictionary<string, TypeSymbol> map)
+    {
         // Felder kopieren (Slots bleiben gleich – gleiche Reihenfolge).
         foreach (var field in definition.Fields)
         {
@@ -191,7 +237,6 @@ public sealed class TypeSymbol : Symbol
             instance.Interfaces.Add(SubstituteType(iface, map));
         }
 
-        return instance;
     }
 
     private static bool propagateBacking(TypeSymbol instance, FieldSymbol original, FieldSymbol copy) => false;

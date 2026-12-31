@@ -181,13 +181,35 @@ Nützlich, um das Format zu verstehen oder kompilierte Signaturen zu prüfen.
 ## helix test
 
 ```bash
-helix test              # kompiliert src/ + tests/ zusammen und führt aus
+helix test                       # Projekt: src/ + tests/ zusammen
 helix test pfad/projekt
+helix test pfad/zur/datei.hx     # Datei + alle .hx im selben Ordner
 ```
 
-Konvention: Tests liegen als `.hx`-Dateien unter `tests/`. Die Klasse mit
-`Main` steuert die Prüfung selbst (z. B. über `Environment.Exit(1)` bei
-Fehlschlag). **Exit-Code 0 = alle Tests bestanden.**
+Führt **Unit-Tests** aus: statische Methoden mit dem `[Test]`-Attribut
+(Bibliothek `Helix.Test` ist Teil der BCL):
+
+```hx
+using Helix.Test;
+
+[Test]
+public static void AddiertKorrekt()
+{
+    Assert.Equal(4, Rechner.Add(2, 2));
+}
+```
+
+- Der Compiler erzeugt den Testlauf: jeder `[Test]` wird einzeln aufgerufen
+  (ein Fehler stoppt die übrigen nicht)
+- Ausgabe: `✓ Name` / `✗ Name — Grund` + Zusammenfassung
+- **Exit-Code = Anzahl fehlgeschlagener Tests** (0 = alles bestanden)
+- `[Test]`-Member werden im Normal-Build (`helix build`) **nicht** ins
+  Archiv kompiliert
+
+| Option | Wirkung |
+|---|---|
+| `--bcl <datei>` | BCL-Pfad überschreiben (enthält auch die Testklassen) |
+| `--ref <datei>` | zusätzliche Referenzen |
 
 ---
 

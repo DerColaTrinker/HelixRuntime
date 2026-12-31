@@ -54,6 +54,12 @@ public sealed class MethodSymbol : Symbol
     /// <summary>true bei generischen Methoden (mit Typparametern).</summary>
     public bool IsGenericMethod => TypeParameters.Count > 0;
 
+    /// <summary>///-Dokumentation der Methode (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute der Methode ([Test], [Ignore("…")], …).</summary>
+    public List<Helix.Common.AttributeEntry> Attributes { get; } = new();
+
     /// <summary>
     /// Bei instanzierten generischen Methoden (T durch konkrete Typen ersetzt):
     /// die ursprüngliche Definition. Der Emitter nutzt sie, um Methoden-

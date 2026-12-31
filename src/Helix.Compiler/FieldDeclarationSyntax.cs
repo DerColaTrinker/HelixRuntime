@@ -13,7 +13,14 @@ public sealed class FieldDeclarationSyntax : MemberDeclarationSyntax
     /// <summary>Die deklarierten Variablen (Name + Initialisierer).</summary>
     public List<VariableDeclaratorSyntax> Declarators { get; } = new();
 
-    public FieldDeclarationSyntax(TypeSyntax type, SourceSpan span)
+    /// <summary>///-Dokumentation direkt über der Deklaration (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute in eckigen Klammern ([Test], [Ignore("…")], …).</summary>
+    public List<AttributeSyntax> Attributes { get; } = new();
+
+    public FieldDeclarationSyntax(
+        TypeSyntax type, SourceSpan span)
     {
         Type = type;
         Span = span;

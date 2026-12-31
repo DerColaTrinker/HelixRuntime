@@ -20,6 +20,12 @@ public sealed class InterfaceDeclarationSyntax : SyntaxNode
     /// <summary>public interface (Standard: internal).</summary>
     public bool IsPublic { get; set; }
 
+    /// <summary>///-Dokumentation direkt über der Deklaration (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute in eckigen Klammern ([Test], [Ignore("…")], …).</summary>
+    public List<AttributeSyntax> Attributes { get; } = new();
+
     public InterfaceDeclarationSyntax(SourceSpan span)
     {
         Span = span;

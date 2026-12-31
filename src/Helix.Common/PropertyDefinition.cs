@@ -11,6 +11,12 @@ public sealed class PropertyDefinition
     /// <summary>Name der Property.</summary>
     public string Name { get; set; } = "";
 
+    /// <summary>///-Dokumentation der Property (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute der Property.</summary>
+    public List<AttributeEntry> Attributes { get; set; } = new();
+
     /// <summary>Typverweis des Property-Typs.</summary>
     public string TypeRef { get; set; } = "";
 

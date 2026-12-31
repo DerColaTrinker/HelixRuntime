@@ -51,6 +51,26 @@ public sealed class HelixEmitter
     }
 
     /// <summary>Emittiert eine komplette Klasse als Typdefinition.</summary>
+    /// <summary>Wandelt ein geparstes Attribut in die serialisierbare Form (Literale only).</summary>
+    private static Helix.Common.AttributeEntry AttributeFromSyntax(AttributeSyntax attribut)
+    {
+        var eintrag = new Helix.Common.AttributeEntry { Name = attribut.Name };
+        if (attribut.Value is LiteralExpressionSyntax literal)
+        {
+            switch (literal.Kind)
+            {
+                case LiteralKind.Int: eintrag.Kind = 1; eintrag.IntValue = literal.IntValue; break;
+                case LiteralKind.Long: eintrag.Kind = 1; eintrag.IntValue = (long)literal.DoubleValue; break;
+                case LiteralKind.Double: eintrag.Kind = 2; eintrag.DoubleValue = literal.DoubleValue; break;
+                case LiteralKind.Char: eintrag.Kind = 3; eintrag.CharValue = literal.CharValue; break;
+                case LiteralKind.String: eintrag.Kind = 4; eintrag.StringValue = literal.StringValue; break;
+                case LiteralKind.True: eintrag.Kind = 5; break;
+                case LiteralKind.False: eintrag.Kind = 6; break;
+            }
+        }
+        return eintrag;
+    }
+
     public TypeDefinition EmitType(TypeSymbol type)
     {
         _typeRefMap.Clear();
@@ -68,17 +88,28 @@ public sealed class HelixEmitter
             Flags = type.Flags,
             BaseTypeRef = type.BaseType?.FullName ?? "",
             InterfaceRefs = type.Interfaces.Select(i => i.FullName).ToList(),
+            Doc = type.Declaration?.Doc ?? "",
         };
+        if (type.Declaration != null)
+        {
+            foreach (var a in type.Declaration.Attributes)
+            {
+                definition.Attributes.Add(AttributeFromSyntax(a));
+            }
+        }
 
         foreach (var field in type.Fields)
         {
-            definition.Fields.Add(new FieldDefinition
+            var fieldDef = new FieldDefinition
             {
                 Name = field.Name,
                 TypeRef = field.Type.FullName,
                 Flags = field.Flags,
                 Constant = field.ConstValue,
-            });
+                Doc = field.Doc,
+            };
+            fieldDef.Attributes.AddRange(field.Attributes);
+            definition.Fields.Add(fieldDef);
         }
 
         foreach (var method in type.Methods)
@@ -88,14 +119,17 @@ public sealed class HelixEmitter
 
         foreach (var prop in type.Properties)
         {
-            definition.Properties.Add(new PropertyDefinition
+            var propDef = new PropertyDefinition
             {
                 Name = prop.Name,
                 TypeRef = prop.Type.FullName,
                 Flags = prop.Flags,
                 GetterName = prop.Getter?.Name ?? "",
                 SetterName = prop.Setter?.Name ?? "",
-            });
+                Doc = prop.Doc,
+            };
+            propDef.Attributes.AddRange(prop.Attributes);
+            definition.Properties.Add(propDef);
         }
 
         // WICHTIG: Kopien der Tabellen zuweisen! Die Emitter-Listen werden für
@@ -177,6 +211,8 @@ public sealed class HelixEmitter
             Flags = method.Flags,
             ParamTypeRefs = method.ParamTypeRefs,
             TypeParameters = new List<string>(method.TypeParameters),
+            Doc = method.Doc,
+            Attributes = new List<Helix.Common.AttributeEntry>(method.Attributes),
         };
 
         // Default-Werte optionaler Parameter serialisieren (für Aufrufer

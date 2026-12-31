@@ -16,6 +16,11 @@ public sealed class MethodDeclarationSyntax : MemberDeclarationSyntax
     public List<ParameterSyntax> Parameters { get; } = new();
 
     /// <summary>Methodenrumpf; null bei abstract/extern.</summary>
+    /// <summary>///-Dokumentation direkt über der Deklaration (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute in eckigen Klammern ([Test], [Ignore("…")], …).</summary>
+    public List<AttributeSyntax> Attributes { get; } = new();
     public BlockSyntax? Body { get; set; }
 
     /// <summary>Typparameter ("T Max<T>(...)" -> ["T"]). Leer bei nicht-generischen Methoden.</summary>

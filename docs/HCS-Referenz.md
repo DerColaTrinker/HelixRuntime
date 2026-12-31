@@ -861,7 +861,9 @@ kontext bleibt unverändert (keine Typkonflikte, kein Seiteneffekt).
 |---|---|
 | `Package` | `LoadPackage`, `Current`, `GetName`, `GetVersion`, `GetPath`, `GetTypeCount`, `GetTypeName`, `FindType` |
 | `TypeInfo` | `GetFullName`, `GetBaseTypeName`, `GetFlags`, Interfaces, Felder, Methoden (inkl. Parametertypen), Properties, `GetMethods()` etc. als Arrays |
+| Alle vier | `GetDocumentation()` (///-Text), `GetAttributeCount()`, `GetAttribute(i)` → `AttributeInfo` |
 | `MethodInfo` | `GetName`, `GetReturnTypeName`, `GetParameterCount`, `GetParameterTypeName`, Flags (`IsPublic`, `IsStatic`, `IsVirtual`, `IsAbstract`, `IsOverride`, `IsExtern`, `IsParams`, `IsConstructor`) |
+| `AttributeInfo` | `GetName`, `GetValue` (Wert als Text; "" ohne Argument) |
 | `FieldInfo` | `GetName`, `GetTypeName`, Flags (`IsPublic`, `IsStatic`, `IsReadOnly`, `IsConst`) |
 | `PropertyInfo` | `GetName`, `GetTypeName`, Flags (`IsPublic`, `IsStatic`, `HasGetter`, `HasSetter`) |
 

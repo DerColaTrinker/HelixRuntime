@@ -15,6 +15,13 @@ public sealed class CompilerOptions
     /// <summary>true = Bibliothek bauen (.lib.hxa), false = Anwendung (.hxa).</summary>
     public bool AsLibrary { get; set; }
 
+    /// <summary>
+    /// Test-Modus ("helix test"): [Test]-Methoden bleiben erhalten und der
+    /// Compiler erzeugt einen Lauf, der alle Tests ausführt. Im Normal-Build
+    /// werden [Test]-Member dagegen aus dem Archiv entfernt.
+    /// </summary>
+    public bool TestMode { get; set; }
+
     /// <summary>Name des Archivs (Dateiname ohne Endung).</summary>
     public string ArchiveName { get; set; } = "App";
 

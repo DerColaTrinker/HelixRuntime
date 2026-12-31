@@ -64,7 +64,7 @@ public static class CompilerDriver
         }
 
         // 3) Binden (semantische Analyse).
-        var binder = new HelixBinder(units, references, diagnostics);
+        var binder = new HelixBinder(units, references, diagnostics, options.TestMode);
         binder.Bind();
         if (diagnostics.HasErrors)
         {
@@ -99,10 +99,10 @@ public static class CompilerDriver
         {
             archive.AddType(emitter.EmitType(type));
         }
-        foreach (var instance in binder.GenericInstances)
-        {
-            archive.AddType(emitter.EmitType(instance));
-        }
+        // Generische Instanzen werden NICHT emittiert: Die Laufzeit baut sie
+        // bei Bedarf aus der Definition im Archiv (ResolveRuntimeGeneric) —
+        // emittierte Instanzen würden die Typauflösung in referenzierenden
+        // Archiven nur verwirren (Doppelnamen mit/ohne Typparameter).
 
         // 6) Quelltexte mit ins Archiv (für Debugger und Anzeige).
         if (options.IncludeSource)

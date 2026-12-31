@@ -7,6 +7,26 @@ namespace Helix.Common;
 /// </summary>
 public static class TypeFileReader
 {
+    /// <summary>Liest eine Attributliste (Spiegelbild zu TypeFileWriter.WriteAttributes).</summary>
+    private static List<AttributeEntry> ReadAttributes(BinaryReader reader)
+    {
+        int count = reader.ReadInt32();
+        var liste = new List<AttributeEntry>(count);
+        for (int i = 0; i < count; i++)
+        {
+            liste.Add(new AttributeEntry
+            {
+                Name = reader.ReadString(),
+                Kind = reader.ReadByte(),
+                IntValue = reader.ReadInt64(),
+                DoubleValue = reader.ReadDouble(),
+                CharValue = reader.ReadChar(),
+                StringValue = reader.ReadString(),
+            });
+        }
+        return liste;
+    }
+
     /// <summary>Liest eine Typdefinition aus dem Stream.</summary>
     public static TypeDefinition Read(Stream stream)
     {
@@ -27,6 +47,8 @@ public static class TypeFileReader
         };
         int interfaceCount = reader.ReadInt32();
         for (int i = 0; i < interfaceCount; i++) type.InterfaceRefs.Add(reader.ReadString());
+        type.Doc = reader.ReadString();
+        type.Attributes.AddRange(ReadAttributes(reader));
 
         int fieldCount = reader.ReadInt32();
         for (int i = 0; i < fieldCount; i++)
@@ -36,7 +58,9 @@ public static class TypeFileReader
                 Name = reader.ReadString(),
                 TypeRef = reader.ReadString(),
                 Flags = (MemberFlags)reader.ReadUInt16(),
+                Doc = reader.ReadString(),
             };
+            field.Attributes.AddRange(ReadAttributes(reader));
             byte constKind = reader.ReadByte();
             field.Constant = constKind switch
             {
@@ -61,6 +85,8 @@ public static class TypeFileReader
             for (int p = 0; p < paramCount; p++) m.ParamTypeRefs.Add(reader.ReadString());
             int typeParamCount = reader.ReadInt32();
             for (int tp = 0; tp < typeParamCount; tp++) m.TypeParameters.Add(reader.ReadString());
+            m.Doc = reader.ReadString();
+            m.Attributes.AddRange(ReadAttributes(reader));
             m.LocalCount = reader.ReadUInt16();
             m.MaxStack = reader.ReadUInt16();
 
@@ -126,14 +152,17 @@ public static class TypeFileReader
         int propCount = reader.ReadInt32();
         for (int i = 0; i < propCount; i++)
         {
-            type.Properties.Add(new PropertyDefinition
+            var prop = new PropertyDefinition
             {
                 Name = reader.ReadString(),
                 TypeRef = reader.ReadString(),
                 Flags = (MemberFlags)reader.ReadUInt16(),
                 GetterName = reader.ReadString(),
                 SetterName = reader.ReadString(),
-            });
+                Doc = reader.ReadString(),
+            };
+            prop.Attributes.AddRange(ReadAttributes(reader));
+            type.Properties.Add(prop);
         }
 
         type.TypeRefs = StringTable.Read(reader);

@@ -61,7 +61,7 @@ public static class TestHost
 
     /// <summary>Kompiliert einen HCS-Quelltext (BCL wird immer referenziert).</summary>
     public static (bool Success, DiagnosticBag Diagnostics, byte[]? Archive) Compile(
-        string source, bool asLibrary = false, string sourcePath = "src/Main.hx")
+        string source, bool asLibrary = false, string sourcePath = "src/Main.hx", bool testMode = false)
     {
         // Quelltext nach <Temp>/src/Main.hx schreiben (BaseDirectory = Temp-Verzeichnis).
         WriteSource(source);
@@ -75,6 +75,7 @@ public static class TestHost
             OutputPath = EnsureTempDir("app-" + Guid.NewGuid().ToString("N") + (asLibrary ? HelixFormat.LibExtension : HelixFormat.AppExtension)),
             IncludeSource = true,
             BaseDirectory = _tempDir,
+            TestMode = testMode,
         };
         var result = CompilerDriver.Compile(options);
         return (result.Success, result.Diagnostics, result.Success ? File.ReadAllBytes(options.OutputPath) : null);

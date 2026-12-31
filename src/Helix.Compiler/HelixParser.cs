@@ -16,6 +16,9 @@ public sealed class HelixParser
     private readonly List<HelixToken> _tokens;
     private int _index;
 
+    /// <summary>Gesammelte ///-Zeilen, die an die NÄCHSTE Deklaration hängen.</summary>
+    private readonly List<string> _pendingDoc = new();
+
     public HelixParser(SourceText source, DiagnosticBag diagnostics)
     {
         _source = source;
@@ -30,6 +33,12 @@ public sealed class HelixParser
 
         while (Current.Kind != HelixTokenKind.EndOfFile)
         {
+            if (Current.Kind == HelixTokenKind.DocComment)
+            {
+                _pendingDoc.Add(Current.StringValue);
+                Advance();
+                continue;
+            }
             if (Current.Kind == HelixTokenKind.UsingKw)
             {
                 unit.Usings.Add(ParseUsing());
@@ -52,6 +61,70 @@ public sealed class HelixParser
         }
 
         return unit;
+    }
+
+    /// <summary>
+    /// Liefert die gesammelten ///-Zeilen als zusammengefassten Text
+    /// (Zeilen mit \n verbunden) und leert die Sammlung.
+    /// </summary>
+    private string TakeDoc()
+    {
+        if (_pendingDoc.Count == 0) return "";
+        string text = string.Join("\n", _pendingDoc);
+        _pendingDoc.Clear();
+        return text;
+    }
+
+    /// <summary>
+    /// Parst Attribut-Sektionen: "[Test]", "[Ignore(\"Grund\")]", auch
+    /// mehrere kommasepariert in einer Klammer und mehrere Sektionen hintereinander.
+    /// </summary>
+    private void ParseAttributeSections(List<AttributeSyntax> ziel)
+    {
+        while (Current.Kind == HelixTokenKind.LBracket)
+        {
+            Advance();
+            while (true)
+            {
+                var nameToken = ExpectIdentifier("Attributname");
+                var attribut = new AttributeSyntax(nameToken.Text, nameToken.Span);
+                if (Current.Kind == HelixTokenKind.LParen)
+                {
+                    Advance();
+                    if (Current.Kind != HelixTokenKind.RParen)
+                    {
+                        attribut.Value = ParseExpression();
+                    }
+                    Expect(HelixTokenKind.RParen);
+                }
+                ziel.Add(attribut);
+                if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                break;
+            }
+            Expect(HelixTokenKind.RBracket);
+        }
+    }
+
+    /// <summary>Überspringt Attribut-Sektionen ab einem Token-Offset (Lookahead).</summary>
+    private int SkipAttributeSections(int offset)
+    {
+        while (Peek(offset).Kind == HelixTokenKind.LBracket)
+        {
+            int tiefe = 0;
+            while (true)
+            {
+                var k = Peek(offset).Kind;
+                if (k == HelixTokenKind.LBracket) tiefe++;
+                else if (k == HelixTokenKind.RBracket)
+                {
+                    tiefe--;
+                    if (tiefe == 0) { offset++; break; }
+                }
+                else if (k == HelixTokenKind.EndOfFile) return offset;
+                offset++;
+            }
+        }
+        return offset;
     }
 
     /// <summary>
@@ -166,6 +239,12 @@ public sealed class HelixParser
         Expect(HelixTokenKind.LBrace);
         while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
         {
+            if (Current.Kind == HelixTokenKind.DocComment)
+            {
+                _pendingDoc.Add(Current.StringValue);
+                Advance();
+                continue;
+            }
             ParseTopLevelMember(ns);
         }
         Expect(HelixTokenKind.RBrace);
@@ -177,44 +256,74 @@ public sealed class HelixParser
     {
         while (Current.Kind != HelixTokenKind.EndOfFile)
         {
+            if (Current.Kind == HelixTokenKind.DocComment)
+            {
+                _pendingDoc.Add(Current.StringValue);
+                Advance();
+                continue;
+            }
             ParseTopLevelMember(ns);
         }
     }
 
     private void ParseTopLevelMember(CompilationUnitSyntax unit)
     {
+        if (Current.Kind == HelixTokenKind.DocComment)
+        {
+            _pendingDoc.Add(Current.StringValue);
+            Advance();
+            return;
+        }
         if (Current.Kind == HelixTokenKind.NamespaceKw)
         {
             unit.Namespaces.Add(ParseNamespace());
             return;
         }
+        var attributeList = new List<AttributeSyntax>();
+        ParseAttributeSections(attributeList);
+        var topDoc = TakeDoc();
         if (IsEnumDeclaration())
         {
-            unit.Enums.Add(ParseEnum());
+            var e = ParseEnum();
+            e.Doc = topDoc;
+            e.Attributes.AddRange(attributeList);
+            unit.Enums.Add(e);
             return;
         }
         if (IsInterfaceDeclaration())
         {
-            unit.Interfaces.Add(ParseInterface());
+            var i = ParseInterface();
+            i.Doc = topDoc;
+            i.Attributes.AddRange(attributeList);
+            unit.Interfaces.Add(i);
             return;
         }
         if (IsStructDeclaration())
         {
-            unit.Classes.Add(ParseStruct());
+            var st = ParseStruct();
+            st.Doc = topDoc;
+            st.Attributes.AddRange(attributeList);
+            unit.Classes.Add(st);
             return;
         }
         if (IsDelegateDeclaration())
         {
-            unit.Classes.Add(ParseDelegate());
+            var d = ParseDelegate();
+            d.Doc = topDoc;
+            d.Attributes.AddRange(attributeList);
+            unit.Classes.Add(d);
             return;
         }
-        unit.Classes.Add(ParseClass());
+        var klasse = ParseClass();
+        klasse.Doc = topDoc;
+        klasse.Attributes.AddRange(attributeList);
+        unit.Classes.Add(klasse);
     }
 
     /// <summary>Steht hier eine delegate-Deklaration?</summary>
     private bool IsDelegateDeclaration()
     {
-        int offset = 0;
+        int offset = SkipAttributeSections(0);
         while (IsModifier(Peek(offset).Kind)) offset++;
         return Peek(offset).Kind == HelixTokenKind.DelegateKw;
     }
@@ -227,6 +336,9 @@ public sealed class HelixParser
     /// </summary>
     private ClassDeclarationSyntax ParseDelegate()
     {
+        var attributeList = new List<AttributeSyntax>();
+        ParseAttributeSections(attributeList);
+        var delegateDoc = TakeDoc();
         var start = Current;
         var decl = new ClassDeclarationSyntax();
         decl.Span = Span(start);
@@ -263,13 +375,16 @@ public sealed class HelixParser
     /// <summary>Steht hier eine interface-Deklaration?</summary>
     private bool IsInterfaceDeclaration()
     {
-        int offset = 0;
+        int offset = SkipAttributeSections(0);
         while (IsModifier(Peek(offset).Kind)) offset++;
         return Peek(offset).Kind == HelixTokenKind.InterfaceKw;
     }
 
     private InterfaceDeclarationSyntax ParseInterface()
     {
+        var attributeList = new List<AttributeSyntax>();
+        ParseAttributeSections(attributeList);
+        var interfaceDoc = TakeDoc();
         var start = Current;
         var decl = new InterfaceDeclarationSyntax(Span(start));
         var modifier = new List<HelixToken>();
@@ -305,6 +420,12 @@ public sealed class HelixParser
         Expect(HelixTokenKind.LBrace);
         while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
         {
+            if (Current.Kind == HelixTokenKind.DocComment)
+            {
+                _pendingDoc.Add(Current.StringValue);
+                Advance();
+                continue;
+            }
             var memberStart = Current;
             var modifiers = new List<HelixToken>();
             ParseModifiers(modifiers);
@@ -318,6 +439,7 @@ public sealed class HelixParser
                 {
                     Error("Interface-Methoden haben keinen Rumpf (nur ';').", method.Body.Span);
                 }
+                method.Doc = TakeDoc();
                 method.Modifiers.AddRange(modifiers);
                 decl.Methods.Add(method);
             }
@@ -349,7 +471,7 @@ public sealed class HelixParser
     /// </summary>
     private bool IsEnumDeclaration()
     {
-        int offset = 0;
+        int offset = SkipAttributeSections(0);
         while (IsModifier(Peek(offset).Kind)) offset++;
         return Peek(offset).Kind == HelixTokenKind.EnumKw;
     }
@@ -357,7 +479,7 @@ public sealed class HelixParser
     /// <summary>Steht hier eine struct-Deklaration?</summary>
     private bool IsStructDeclaration()
     {
-        int offset = 0;
+        int offset = SkipAttributeSections(0);
         while (IsModifier(Peek(offset).Kind)) offset++;
         return Peek(offset).Kind == HelixTokenKind.StructKw;
     }
@@ -368,6 +490,9 @@ public sealed class HelixParser
     /// </summary>
     private ClassDeclarationSyntax ParseStruct()
     {
+        var attributeList = new List<AttributeSyntax>();
+        ParseAttributeSections(attributeList);
+        var structDoc = TakeDoc();
         var start = Current;
         var decl = new ClassDeclarationSyntax();
         decl.Span = Span(start);
@@ -405,6 +530,12 @@ public sealed class HelixParser
         Expect(HelixTokenKind.LBrace);
         while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
         {
+            if (Current.Kind == HelixTokenKind.DocComment)
+            {
+                _pendingDoc.Add(Current.StringValue);
+                Advance();
+                continue;
+            }
             ParseClassMember(decl);
         }
         Expect(HelixTokenKind.RBrace);
@@ -413,24 +544,46 @@ public sealed class HelixParser
 
     private void ParseTopLevelMember(NamespaceDeclarationSyntax ns)
     {
+        if (Current.Kind == HelixTokenKind.DocComment)
+        {
+            _pendingDoc.Add(Current.StringValue);
+            Advance();
+            return;
+        }
+        var attributeList = new List<AttributeSyntax>();
+        ParseAttributeSections(attributeList);
+        var topDoc = TakeDoc();
+
         if (IsEnumDeclaration())
         {
-            ns.Enums.Add(ParseEnum());
+            var e = ParseEnum();
+            e.Doc = topDoc;
+            e.Attributes.AddRange(attributeList);
+            ns.Enums.Add(e);
             return;
         }
         if (IsStructDeclaration())
         {
-            ns.Classes.Add(ParseStruct());
+            var st = ParseStruct();
+            st.Doc = topDoc;
+            st.Attributes.AddRange(attributeList);
+            ns.Classes.Add(st);
             return;
         }
         if (IsDelegateDeclaration())
         {
-            ns.Classes.Add(ParseDelegate());
+            var d = ParseDelegate();
+            d.Doc = topDoc;
+            d.Attributes.AddRange(attributeList);
+            ns.Classes.Add(d);
             return;
         }
         if (IsInterfaceDeclaration())
         {
-            ns.Interfaces.Add(ParseInterface());
+            var i = ParseInterface();
+            i.Doc = topDoc;
+            i.Attributes.AddRange(attributeList);
+            ns.Interfaces.Add(i);
             return;
         }
         if (Current.Kind == HelixTokenKind.NamespaceKw)
@@ -446,7 +599,10 @@ public sealed class HelixParser
             ns.Nested.Add(nested);
             return;
         }
-        ns.Classes.Add(ParseClass());
+        var klasse = ParseClass();
+        klasse.Doc = topDoc;
+        klasse.Attributes.AddRange(attributeList);
+        ns.Classes.Add(klasse);
     }
 
     private ClassDeclarationSyntax ParseClass()
@@ -487,6 +643,12 @@ public sealed class HelixParser
         Expect(HelixTokenKind.LBrace);
         while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
         {
+            if (Current.Kind == HelixTokenKind.DocComment)
+            {
+                _pendingDoc.Add(Current.StringValue);
+                Advance();
+                continue;
+            }
             ParseClassMember(classDecl);
         }
         Expect(HelixTokenKind.RBrace);
@@ -496,6 +658,8 @@ public sealed class HelixParser
     private void ParseClassMember(ClassDeclarationSyntax classDecl)
     {
         var start = Current;
+        var attributeList = new List<AttributeSyntax>();
+        ParseAttributeSections(attributeList);
         var modifiers = new List<HelixToken>();
         ParseModifiers(modifiers);
 
@@ -517,6 +681,8 @@ public sealed class HelixParser
         {
             var ctorName = Advance();
             var ctor = ParseConstructor(ctorName, start);
+            ctor.Doc = TakeDoc();
+            ctor.Attributes.AddRange(attributeList);
             ctor.Modifiers.AddRange(modifiers);
             classDecl.Members.Add(ctor);
             return;
@@ -532,6 +698,8 @@ public sealed class HelixParser
             Advance(); // this
             Expect(HelixTokenKind.LBracket);
             var indexer = new PropertyDeclarationSyntax(type, "this", Span(start));
+            indexer.Doc = TakeDoc();
+            indexer.Attributes.AddRange(attributeList);
             indexer.Modifiers.AddRange(modifiers);
             ParseIndexerParameters(indexer.IndexParameters);
             Expect(HelixTokenKind.RBracket);
@@ -549,6 +717,8 @@ public sealed class HelixParser
             string opName = OperatorMethodName(opToken.Kind)
                 ?? throw new InvalidOperationException("unbekannter Operator");
             var method = ParseMethodRest(type, new HelixToken(HelixTokenKind.Identifier, opName, 0, "", nameToken.Span), start);
+            method.Doc = TakeDoc();
+            method.Attributes.AddRange(attributeList);
             method.Modifiers.AddRange(modifiers);
             classDecl.Members.Add(method);
             return;
@@ -566,6 +736,8 @@ public sealed class HelixParser
             else
             {
                 var method = ParseMethodRest(type, nameToken, start);
+                method.Doc = TakeDoc();
+                method.Attributes.AddRange(attributeList);
                 method.Modifiers.AddRange(modifiers);
                 classDecl.Members.Add(method);
             }
@@ -574,6 +746,8 @@ public sealed class HelixParser
         {
             // Property
             var prop = ParsePropertyRest(type, nameToken, start);
+            prop.Doc = TakeDoc();
+            prop.Attributes.AddRange(attributeList);
             prop.Modifiers.AddRange(modifiers);
             classDecl.Members.Add(prop);
         }
@@ -582,6 +756,8 @@ public sealed class HelixParser
             // Felddeklaration: Der bereits gelesene Name ist der erste
             // Deklarator (weitere folgen nach Kommas).
             var field = new FieldDeclarationSyntax(type, Span(start));
+            field.Doc = TakeDoc();
+            field.Attributes.AddRange(attributeList);
             field.Modifiers.AddRange(modifiers);
             ExpressionSyntax? firstInitializer = null;
             if (Current.Kind == HelixTokenKind.Assign)
@@ -764,6 +940,8 @@ public sealed class HelixParser
         Expect(HelixTokenKind.LBrace);
         while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
         {
+            // ///-Kommentare in Rümpfen werden nicht an Deklarationen gehängt.
+            if (Current.Kind == HelixTokenKind.DocComment) { Advance(); continue; }
             var stmt = ParseStatement();
             if (stmt != null) block.Statements.Add(stmt);
         }
@@ -926,6 +1104,9 @@ public sealed class HelixParser
 
     private EnumDeclarationSyntax ParseEnum()
     {
+        var attributeList = new List<AttributeSyntax>();
+        ParseAttributeSections(attributeList);
+        var enumDoc = TakeDoc();
         var start = Current;
         var decl = new EnumDeclarationSyntax(Span(start));
         var modifier = new List<HelixToken>();
@@ -937,6 +1118,8 @@ public sealed class HelixParser
 
         while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
         {
+            // ///-Zeilen vor Enum-Werten verwerfen (v1: keine Wert-Doku).
+            if (Current.Kind == HelixTokenKind.DocComment) { Advance(); continue; }
             var memberStart = Current;
             string name = ExpectIdentifier("Enum-Membername").Text;
             ExpressionSyntax? value = null;

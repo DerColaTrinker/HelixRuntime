@@ -77,10 +77,18 @@ public sealed class HelixBinder
     public TypeSymbol ObjectType => _objectType;
     public TypeSymbol VoidType => _voidType;
 
+    private readonly bool _testMode;
+
     public HelixBinder(List<CompilationUnitSyntax> units, List<ArchiveReader> references, DiagnosticBag diagnostics)
+        : this(units, references, diagnostics, testMode: false)
+    {
+    }
+
+    public HelixBinder(List<CompilationUnitSyntax> units, List<ArchiveReader> references, DiagnosticBag diagnostics, bool testMode)
     {
         // Generische Instanzen sind pro Kompilierung gültig.
         TypeSymbol.ResetInstanceCache();
+        _testMode = testMode;
         _units = units;
         _references = references;
         _diag = diagnostics;
@@ -115,9 +123,200 @@ public sealed class HelixBinder
         ResolveBaseTypes();
         ImportExternalMembers();
         DeclareMembers();
+        // Generische Instanzen, die während der Deklaration als Shell
+        // entstanden sind (z. B. Feldtyp in früher deklarierter Klasse),
+        // bekommen jetzt ihre Member.
+        TypeSymbol.FillPendingInstances();
         ValidateOverrides();
         BindBodies();
         FindEntryPoint();
+
+        if (_testMode)
+        {
+            GenerateTestRunner();
+        }
+        else
+        {
+            StripTestMembers();
+        }
+    }
+
+    /// <summary>true, wenn das Attribut mit dem Namen vorhanden ist.</summary>
+    private static bool HasAttribute(List<Helix.Common.AttributeEntry> attributes, string name)
+        => attributes.Any(a => a.Name == name);
+
+    /// <summary>Variante für Deklarations-Syntax (Typparameter noch nicht konvertiert).</summary>
+    private static bool HasSyntaxAttribute(List<AttributeSyntax> attributes, string name)
+        => attributes.Any(a => a.Name == name);
+
+    /// <summary>
+    /// Normal-Build: [Test]-Methoden und [Test]-Klassen werden aus dem Archiv
+    /// entfernt — Testcode gehört nicht in eine ausgelieferte Anwendung.
+    /// </summary>
+    private void StripTestMembers()
+    {
+        foreach (var type in _internalTypes.ToList())
+        {
+            if (type.Declaration != null && HasSyntaxAttribute(type.Declaration.Attributes, "Test"))
+            {
+                _internalTypes.Remove(type);
+                _internalByName.Remove(type.FullName);
+                continue;
+            }
+            type.Methods.RemoveAll(m => HasAttribute(m.Attributes, "Test"));
+        }
+    }
+
+    /// <summary>
+    /// Test-Modus: sammelt alle [Test]-Methoden (statisch) und erzeugt eine
+    /// synthetische Klasse mit Main, die jeden Test über die TestRunner-
+    /// Bibliothek ausführt. Der Rückgabewert (Anzahl Fehlschläge) wird zum
+    /// Exit-Code.
+    /// </summary>
+    private void GenerateTestRunner()
+    {
+        var tests = new List<(TypeSymbol Owner, MethodSymbol Method)>();
+        foreach (var type in _internalTypes)
+        {
+            if (type.Declaration != null && HasSyntaxAttribute(type.Declaration.Attributes, "Test")) continue;
+            foreach (var method in type.Methods)
+            {
+                if (!HasAttribute(method.Attributes, "Test")) continue;
+                if (!method.IsStatic)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2161",
+                        $"Die [Test]-Methode '{type.FullName}::{method.Name}' muss statisch sein.", method.Body?.Span ?? SourceSpan.None);
+                    continue;
+                }
+                if (method.Parameters.Count != 0)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2162",
+                        $"Die [Test]-Methode '{type.FullName}::{method.Name}' darf keine Parameter haben.", method.Body?.Span ?? SourceSpan.None);
+                    continue;
+                }
+                tests.Add((type, method));
+            }
+        }
+
+        var klasse = new ClassDeclarationSyntax();
+        klasse.Name = "__TestRunner";
+        klasse.Span = SourceSpan.None;
+
+        var mainBody = new BlockSyntax { Span = SourceSpan.None };
+
+        // "Helix.Test.TestRunner runner = new Helix.Test.TestRunner();"
+        var runnerTyp = new TypeSyntax("Helix.Test.TestRunner", false, SourceSpan.None);
+        var runnerDecl = new LocalDeclarationStatementSyntax(runnerTyp, SourceSpan.None);
+        runnerDecl.Declarators.Add(new VariableDeclaratorSyntax("runner",
+            new NewObjectExpressionSyntax("Helix.Test.TestRunner", SourceSpan.None), SourceSpan.None));
+        mainBody.Statements.Add(runnerDecl);
+
+        // runner.Add("Owner.FullName::Name", Owner-Pfad.Methode);
+        foreach (var (owner, method) in tests)
+        {
+            string name = owner.FullName + "::" + method.Name;
+            var add = new InvocationExpressionSyntax(
+                new MemberAccessExpressionSyntax(new IdentifierExpressionSyntax("runner", SourceSpan.None), "Add", SourceSpan.None),
+                SourceSpan.None);
+            add.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
+            add.Arguments.Add(MethodGroupAusdruck(owner, method.Name));
+            mainBody.Statements.Add(new ExpressionStatementSyntax(add, SourceSpan.None));
+        }
+
+        // "return runner.RunAll();"
+        var runAll = new InvocationExpressionSyntax(
+            new MemberAccessExpressionSyntax(new IdentifierExpressionSyntax("runner", SourceSpan.None), "RunAll", SourceSpan.None),
+            SourceSpan.None);
+        mainBody.Statements.Add(new ReturnStatementSyntax(runAll, SourceSpan.None));
+
+        var mainDecl = new MethodDeclarationSyntax(new TypeSyntax("int", false, SourceSpan.None), "Main", mainBody, SourceSpan.None);
+        mainDecl.Modifiers.Add(new HelixToken(HelixTokenKind.StaticKw, "static", 0, "", SourceSpan.None));
+        mainDecl.Doc = "Vom Compiler erzeugter Testlauf (helix test).";
+
+        // Synthetische Klasse deklarieren, binden und VORNE einreihen,
+        // damit die Laufzeit ihren Main zuerst findet.
+        var typ = TypeSymbol.InternalClass("__TestRunner", "", klasse);
+        typ.Flags |= TypeFlags.Public;
+        _internalByName[typ.FullName] = typ;
+        _internalTypes.Insert(0, typ);
+        _classFile[klasse] = ("", new List<string>());
+
+        var methode = new MethodSymbol("Main", _intType, MemberFlags.Static | MemberFlags.Public, typ, mainBody);
+        typ.Methods.Add(methode);
+        _classFile[klasse] = ("", new List<string>());
+
+        // Standard-Konstruktor (die synthetische Klasse durchläuft
+        // DeclareMembersOfType nicht, der NewObj-Aufruf braucht aber einen).
+        var standardCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax());
+        typ.Methods.Add(standardCtor);
+        BindMethodBody(typ, standardCtor);
+
+        var ctx = new BindingContext
+        {
+            CurrentType = typ,
+            CurrentMethod = methode,
+        };
+        var expressionBinder = new ExpressionBinder(this, _diag);
+        expressionBinder.BindStatement(mainBody, ctx);
+        methode.TotalLocalSlots = ctx.NextSlot;
+
+        EntryPoint = methode;
+    }
+
+    /// <summary>
+    /// Baut den Ausdruck für eine Methodengruppe als dotted path:
+    /// "Demo.Tests.TestAdd" -> MemberAccess(MemberAccess(Demo, Tests), TestAdd).
+    /// </summary>
+    private ExpressionSyntax MethodGroupAusdruck(TypeSymbol owner, string methodName)
+    {
+        var teile = new List<string>();
+        teile.AddRange(owner.FullName.Split('.'));
+        teile.Add(methodName);
+
+        ExpressionSyntax ausdruck = new IdentifierExpressionSyntax(teile[0], SourceSpan.None);
+        for (int i = 1; i < teile.Count; i++)
+        {
+            ausdruck = new MemberAccessExpressionSyntax(ausdruck, teile[i], SourceSpan.None);
+        }
+        return ausdruck;
+    }
+
+    /// <summary>
+    /// Wandelt ein geparstes Attribut in die serialisierbare Form um.
+    /// Nur Literale sind erlaubt (int, long, double, char, string, bool).
+    /// </summary>
+    private Helix.Common.AttributeEntry AttributeFromSyntax(AttributeSyntax attribut)
+    {
+        var eintrag = new Helix.Common.AttributeEntry { Name = attribut.Name };
+        if (attribut.Value is null) return eintrag;
+
+        if (attribut.Value is not LiteralExpressionSyntax literal)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2160",
+                $"Attribut '{attribut.Name}': Nur Literale sind als Argument erlaubt.", attribut.Span);
+            return eintrag;
+        }
+        switch (literal.Kind)
+        {
+            case LiteralKind.Int: eintrag.Kind = 1; eintrag.IntValue = literal.IntValue; break;
+            case LiteralKind.Long: eintrag.Kind = 1; eintrag.IntValue = (long)literal.DoubleValue; break;
+            case LiteralKind.Double: eintrag.Kind = 2; eintrag.DoubleValue = literal.DoubleValue; break;
+            case LiteralKind.Char: eintrag.Kind = 3; eintrag.CharValue = literal.CharValue; break;
+            case LiteralKind.String: eintrag.Kind = 4; eintrag.StringValue = literal.StringValue; break;
+            case LiteralKind.True: eintrag.Kind = 5; break;
+            case LiteralKind.False: eintrag.Kind = 6; break;
+            default:
+                _diag.Add(DiagnosticSeverity.Error, "HX2160",
+                    $"Attribut '{attribut.Name}': Dieses Literal ist als Argument nicht erlaubt.", attribut.Span);
+                break;
+        }
+        return eintrag;
+    }
+
+    /// <summary>Überträgt die Attribute einer Deklaration auf ein Symbol.</summary>
+    private void TransferAttributes(List<AttributeSyntax> quelle, List<Helix.Common.AttributeEntry> ziel)
+    {
+        foreach (var a in quelle) ziel.Add(AttributeFromSyntax(a));
     }
 
     /// <summary>Löst einen geschriebenen Typnamen auf (Primitives, intern, extern, Arrays).</summary>
@@ -287,7 +486,17 @@ public sealed class HelixBinder
             }
             foreach (var methodDef in def.Methods)
             {
-                var returnType = LeseTyp(methodDef.ReturnTypeRef);
+                // Methoden-eigene Typparameter zusätzlich auflösen können
+                // (z. B. "T" bei Equal<T>(T, T) – die Typparameter der
+                // KLASSE reichen dafür nicht aus).
+                var methodTypparameter = new Dictionary<string, TypeSymbol>(typparameter);
+                foreach (string typparam in methodDef.TypeParameters)
+                {
+                    methodTypparameter[typparam] = TypeSymbol.TypeParameter(typparam);
+                }
+                TypeSymbol? LeseMethodenTyp(string typeRef) => ReadExternalType(typeRef, methodTypparameter);
+
+                var returnType = LeseMethodenTyp(methodDef.ReturnTypeRef);
                 if (returnType is null) continue;
                 var method = new MethodSymbol(methodDef.Name, returnType, methodDef.Flags, type, body: null);
                 foreach (string typparam in methodDef.TypeParameters)
@@ -296,7 +505,7 @@ public sealed class HelixBinder
                 }
                 for (int pi = 0; pi < methodDef.ParamTypeRefs.Count; pi++)
                 {
-                    var paramType = LeseTyp(methodDef.ParamTypeRefs[pi]);
+                    var paramType = LeseMethodenTyp(methodDef.ParamTypeRefs[pi]);
                     if (paramType is null) { method = null!; break; }
                     var parameter = new ParameterSymbol("p" + pi, paramType);
 
@@ -898,6 +1107,8 @@ public sealed class HelixBinder
     private void DeclareFields(TypeSymbol type, FieldDeclarationSyntax decl, string ns, List<string> usings)
     {
         var flags = MemberFlagsFromSyntax(decl.Modifiers, isField: true);
+        var attributeEinträge = new List<Helix.Common.AttributeEntry>();
+        TransferAttributes(decl.Attributes, attributeEinträge);
 
         // const impliziert static und erfordert einen Literal-Initialisierer.
         if (flags.HasFlag(MemberFlags.Const))
@@ -939,6 +1150,8 @@ public sealed class HelixBinder
                 flags |= MemberFlags.ReadOnly;
             }
             var field = new FieldSymbol(declarator.Name, fieldType, flags, type);
+            field.Doc = decl.Doc;
+            field.Attributes.AddRange(attributeEinträge);
 
             // Initialisierer: Literale oder "new T[n]" (bewusste v1-Einschränkung).
             if (declarator.Initializer != null)
@@ -1005,6 +1218,10 @@ public sealed class HelixBinder
         if (returnType is null) { _currentMethodTypeParams = null; return; }
 
         var method = new MethodSymbol(decl.Name, returnType, flags, type, decl.Body);
+
+        // Dokumentation und Attribute übernehmen.
+        method.Doc = decl.Doc;
+        TransferAttributes(decl.Attributes, method.Attributes);
 
         // Generische Methode: Typparameter übernehmen ("T Max<T>(...)" -> ["T"]).
         foreach (string typparam in decl.TypeParameters)
@@ -1095,7 +1312,9 @@ public sealed class HelixBinder
         var ctor = new MethodSymbol(".ctor", _voidType, flags, type, decl.Body)
         {
             BaseArguments = decl.BaseArguments,
+            Doc = decl.Doc,
         };
+        TransferAttributes(decl.Attributes, ctor.Attributes);
         if (!BindParameters(ctor, decl.Parameters, ns, usings, decl.Span)) return;
         ValidateMethodModifiers(type, ctor, decl.Span, hasBody: true);
 
@@ -1146,6 +1365,8 @@ public sealed class HelixBinder
         }
 
         var prop = new PropertySymbol(isIndexer ? "Item" : decl.Name, propType, flags, type, isIndexer, indexType);
+        prop.Doc = decl.Doc;
+        TransferAttributes(decl.Attributes, prop.Attributes);
 
         bool hasGet = false, hasSet = false;
         bool isExternProperty = flags.HasFlag(MemberFlags.Extern);

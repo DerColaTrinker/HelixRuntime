@@ -118,7 +118,8 @@ Methoden), Delegates (+ `Action`/`Func`, Basisklasse `System.Delegate`),
 String-Interpolation, Ausnahmen mit `finally` (inkl. `Exception.StackTrace`),
 Datum/Zeit, Datei-IO, Stream-System, Reflection über Packages,
 `Span<T>` (sichere Puffer-Sichten), bitweise Operatoren,
-`long`/`byte`/`double`/`char`.
+`///`-Dokumentation + Attribute (per Reflection lesbar), Unit-Tests
+(`[Test]` + `helix test`), `long`/`byte`/`double`/`char`.
 
 Alle Befehle der CLI (`new`, `build`, `run`, `debug`, `dump`, `test`) samt
 Optionen, Projekt-Konventionen (`src/`, `libs/`, `bin/`, `tests/`),

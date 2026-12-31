@@ -4,7 +4,7 @@
 #
 # Ergebnis: publish/<rid>/ mit
 #   - helix                (einzelne, eigenständige Binary – .NET ist eingebettet)
-#   - libs/core.lib.hxa    (Basisklassenbibliothek, mit dem frischen helix gebaut)
+#   - libs/core.lib.hxa    (Basisklassenbibliothek inkl. Testklassen, mit dem frischen helix gebaut)
 #
 # Verwendung:  ./publish.sh [rid]
 #   rid = Runtime-Identifier, z. B. linux-x64 (Standard) oder linux-arm64

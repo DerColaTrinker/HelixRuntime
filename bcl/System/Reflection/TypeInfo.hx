@@ -52,6 +52,17 @@ namespace System.Reflection
         public extern FieldInfo GetField(int index);
         public extern PropertyInfo GetProperty(int index);
 
+        // ---- Dokumentation und Attribute --------------------------------------
+
+        // ///-Dokumentation des Typss (ohne ///); "" wenn keine.
+        public extern string GetDocumentation();
+
+        // Anzahl der Attribute dieses Typss.
+        public extern int GetAttributeCount();
+
+        // Attribut am Index (Name + Wert als Text).
+        public extern AttributeInfo GetAttribute(int index);
+
         // ---- Bequeme HCS-Wrapper --------------------------------------------
 
         // Prüft ein Bit in der Flags-Bitmaske (bitweises Und).

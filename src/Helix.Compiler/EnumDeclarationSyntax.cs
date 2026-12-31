@@ -25,6 +25,12 @@ public sealed class EnumDeclarationSyntax : SyntaxNode
     /// <summary>public enum (Standard: internal).</summary>
     public bool IsPublic { get; set; }
 
+    /// <summary>///-Dokumentation direkt über der Deklaration (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute in eckigen Klammern ([Test], [Ignore("…")], …).</summary>
+    public List<AttributeSyntax> Attributes { get; } = new();
+
     public EnumDeclarationSyntax(SourceSpan span)
     {
         Span = span;

@@ -23,6 +23,11 @@ public sealed class ClassDeclarationSyntax : SyntaxNode
     /// abgebildet; Instanzen erzeugt die VM (NewDelegate).
     /// </summary>
     public bool IsDelegate { get; set; }
+    /// <summary>///-Dokumentation direkt über der Deklaration (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute in eckigen Klammern ([Test], [Ignore("…")], …).</summary>
+    public List<AttributeSyntax> Attributes { get; } = new();
 
     /// <summary>Geschriebener Basisklassenname oder null.</summary>
     public string? BaseName { get; set; }

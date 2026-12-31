@@ -240,6 +240,9 @@ public static class BuiltinIntrinsics
             var (definition, index) = WrapperFrom(machine, wert);
             return definition.Properties[index];
         }
+        // Attribut-Wert als Text (für das AttributeInfo-Wrapper-Objekt).
+        static string attributText(Helix.Common.AttributeEntry a) => a.ValueAsText();
+
         static Helix.Common.FieldDefinition FieldFrom(VirtualMachine machine, object?[] args)
         {
             var definition = TypeFrom(machine, args[0]);
@@ -393,6 +396,24 @@ public static class BuiltinIntrinsics
             return methode.ParamTypeRefs[index];
         });
 
+        // ---- Dokumentation und Attribute ------------------------------------
+        registry.Register("System.Reflection.TypeInfo::GetDocumentation", 1, (machine, args) =>
+            TypeFrom(machine, args[0]).Doc);
+
+        registry.Register("System.Reflection.TypeInfo::GetAttributeCount", 1, (machine, args) =>
+            TypeFrom(machine, args[0]).Attributes.Count);
+
+        registry.Register("System.Reflection.TypeInfo::GetAttribute", 2, (machine, args) =>
+        {
+            var definition = TypeFrom(machine, args[0]);
+            int index = (int)args[1]!;
+            if (index < 0 || index >= definition.Attributes.Count)
+                throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
+                    $"Attribut-Index {index} liegt außerhalb (0..{definition.Attributes.Count - 1}).");
+            var a = definition.Attributes[index];
+            return machine.CreateInstanceWithFields("System.Reflection.AttributeInfo", a.Name, a.ValueAsText());
+        });
+
         // ---- Properties -----------------------------------------------------
         registry.Register("System.Reflection.TypeInfo::GetPropertyCount", 1, (machine, args) =>
             TypeFrom(machine, args[0]).Properties.Count);
@@ -471,6 +492,23 @@ public static class BuiltinIntrinsics
         registry.Register("System.Reflection.MethodInfo::GetFlags", 1, (machine, args) =>
             (int)MethodWrapperOf(machine, args[0]).Flags);
 
+        registry.Register("System.Reflection.MethodInfo::GetDocumentation", 1, (machine, args) =>
+            MethodWrapperOf(machine, args[0]).Doc);
+
+        registry.Register("System.Reflection.MethodInfo::GetAttributeCount", 1, (machine, args) =>
+            MethodWrapperOf(machine, args[0]).Attributes.Count);
+
+        registry.Register("System.Reflection.MethodInfo::GetAttribute", 2, (machine, args) =>
+        {
+            var methode = MethodWrapperOf(machine, args[0]);
+            int index = (int)args[1]!;
+            if (index < 0 || index >= methode.Attributes.Count)
+                throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
+                    $"Attribut-Index {index} liegt außerhalb (0..{methode.Attributes.Count - 1}).");
+            var a = methode.Attributes[index];
+            return machine.CreateInstanceWithFields("System.Reflection.AttributeInfo", a.Name, a.ValueAsText());
+        });
+
         // ---- FieldInfo -------------------------------------------------------
         registry.Register("System.Reflection.FieldInfo::GetName", 1, (machine, args) =>
             FieldWrapperOf(machine, args[0]).Name);
@@ -480,6 +518,23 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Reflection.FieldInfo::GetFlags", 1, (machine, args) =>
             (int)FieldWrapperOf(machine, args[0]).Flags);
+
+        registry.Register("System.Reflection.FieldInfo::GetDocumentation", 1, (machine, args) =>
+            FieldWrapperOf(machine, args[0]).Doc);
+
+        registry.Register("System.Reflection.FieldInfo::GetAttributeCount", 1, (machine, args) =>
+            FieldWrapperOf(machine, args[0]).Attributes.Count);
+
+        registry.Register("System.Reflection.FieldInfo::GetAttribute", 2, (machine, args) =>
+        {
+            var feld = FieldWrapperOf(machine, args[0]);
+            int index = (int)args[1]!;
+            if (index < 0 || index >= feld.Attributes.Count)
+                throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
+                    $"Attribut-Index {index} liegt außerhalb (0..{feld.Attributes.Count - 1}).");
+            var a = feld.Attributes[index];
+            return machine.CreateInstanceWithFields("System.Reflection.AttributeInfo", a.Name, a.ValueAsText());
+        });
 
         // ---- PropertyInfo ----------------------------------------------------
         registry.Register("System.Reflection.PropertyInfo::GetName", 1, (machine, args) =>
@@ -496,6 +551,23 @@ public static class BuiltinIntrinsics
             if (property.GetterName.Length > 0) flags |= 4;
             if (property.SetterName.Length > 0) flags |= 8;
             return flags;
+        });
+
+        registry.Register("System.Reflection.PropertyInfo::GetDocumentation", 1, (machine, args) =>
+            PropertyWrapper(machine, args[0]).Doc);
+
+        registry.Register("System.Reflection.PropertyInfo::GetAttributeCount", 1, (machine, args) =>
+            PropertyWrapper(machine, args[0]).Attributes.Count);
+
+        registry.Register("System.Reflection.PropertyInfo::GetAttribute", 2, (machine, args) =>
+        {
+            var property = PropertyWrapper(machine, args[0]);
+            int index = (int)args[1]!;
+            if (index < 0 || index >= property.Attributes.Count)
+                throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
+                    $"Attribut-Index {index} liegt außerhalb (0..{property.Attributes.Count - 1}).");
+            var a = property.Attributes[index];
+            return machine.CreateInstanceWithFields("System.Reflection.AttributeInfo", a.Name, a.ValueAsText());
         });
 
         // ---- System.Int32 ------------------------------------------------

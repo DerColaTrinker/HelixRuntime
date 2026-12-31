@@ -21,6 +21,17 @@ namespace System.Reflection
         // Rohe Flags-Bitmaske (siehe Tabelle oben).
         public extern int GetFlags();
 
+        // ---- Dokumentation und Attribute --------------------------------------
+
+        // ///-Dokumentation des Feldess (ohne ///); "" wenn keine.
+        public extern string GetDocumentation();
+
+        // Anzahl der Attribute dieses Feldess.
+        public extern int GetAttributeCount();
+
+        // Attribut am Index (Name + Wert als Text).
+        public extern AttributeInfo GetAttribute(int index);
+
         // ---- Bequeme HCS-Wrapper --------------------------------------------
         // Prüft ein Bit in der Flags-Bitmaske (bitweises Und).
         private static bool HasFlagBit(int flags, int bit)

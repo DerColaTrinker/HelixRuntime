@@ -3,6 +3,11 @@ namespace Helix.Compiler;
 /// <summary>Ein Feld einer Klasse.</summary>
 public sealed class FieldSymbol : Symbol
 {
+    /// <summary>///-Dokumentation des Feldes (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute des Feldes.</summary>
+    public List<Helix.Common.AttributeEntry> Attributes { get; } = new();
     public override string Name { get; set; }
     public override string KindName => "Feld";
 

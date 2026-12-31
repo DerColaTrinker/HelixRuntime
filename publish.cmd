@@ -41,7 +41,7 @@ if errorlevel 1 goto :error
 echo.
 echo ==^> Fertig: %PUBLISH_DIR%
 echo     helix.exe            (Toolchain)
-echo     libs\core.lib.hxa    (Basisklassenbibliothek)
+echo     libs\core.lib.hxa    (Basisklassenbibliothek inkl. Testklassen)
 echo.
 echo Schnelltest:
 echo   cd /d "%PUBLISH_DIR%" && helix.exe version

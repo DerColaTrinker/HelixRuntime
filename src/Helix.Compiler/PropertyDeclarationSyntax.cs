@@ -20,7 +20,14 @@ public sealed class PropertyDeclarationSyntax : MemberDeclarationSyntax
     /// <summary>Die Accessoren (get/set), genau einer pro Art.</summary>
     public List<AccessorDeclarationSyntax> Accessors { get; } = new();
 
-    public PropertyDeclarationSyntax(TypeSyntax type, string name, SourceSpan span)
+    /// <summary>///-Dokumentation direkt über der Deklaration (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute in eckigen Klammern ([Test], [Ignore("…")], …).</summary>
+    public List<AttributeSyntax> Attributes { get; } = new();
+
+    public PropertyDeclarationSyntax(
+        TypeSyntax type, string name, SourceSpan span)
     {
         Type = type;
         Name = name;

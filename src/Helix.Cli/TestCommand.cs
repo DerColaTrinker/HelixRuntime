@@ -5,106 +5,150 @@ using Helix.Runtime;
 namespace Helix.Cli;
 
 /// <summary>
-/// "helix test" – kompiliert und führt Tests aus.
+/// "helix test" – kompiliert Quellcode im Test-Modus und führt die
+/// Unit-Tests aus.
 ///
-/// Konvention: Test-Quellcode liegt in tests/ (oder einem angegebenen Ordner).
-/// Der Befehl kompiliert src/ + tests/ zusammen und führt die resultierende
-/// Anwendung aus. Exit-Code 0 = alle Tests bestanden, 1 = fehlgeschlagen.
+/// Tests sind statische Methoden mit dem [Test]-Attribut:
+///   [Test]
+///   public static void AddiertKorrekt() { Assert.Equal(4, Add(2, 2)); }
+///
+/// Der Compiler erzeugt einen Lauf, der jeden [Test]-Aufruf einzeln
+/// ausführt (Fehler stoppen die übrigen nicht) und die Anzahl der
+/// Fehlschläge als Exit-Code liefert (0 = alles bestanden).
+///
+/// Im Normal-Build ("helix build") werden [Test]-Member NICHT in das
+/// Archiv kompiliert.
 /// </summary>
 public static class TestCommand
 {
     public static int Run(CliArguments args)
     {
-        string projectDir = args.Positional.Count > 0
-            ? Path.GetFullPath(args.Positional[0])
-            : Directory.GetCurrentDirectory();
-
-        if (!Directory.Exists(projectDir))
-        {
-            Console.Error.WriteLine($"Fehler: Das Verzeichnis '{projectDir}' existiert nicht.");
-            return 2;
-        }
-
-        string testsDir = Path.Combine(projectDir, "tests");
-        if (!Directory.Exists(testsDir))
-        {
-            Console.Error.WriteLine("Fehler: Kein tests/-Ordner gefunden. Lege Tests in tests/*.hx ab.");
-            return 2;
-        }
-
-        // Quellen sammeln: src/ (falls vorhanden) + tests/
+        string? pfad = args.Positional.Count > 0 ? args.Positional[0] : null;
         var quellen = new List<(string Relativ, string Voll)>();
+        string basisVerzeichnis;
 
-        string srcDir = Path.Combine(projectDir, "src");
-        if (Directory.Exists(srcDir))
+        if (pfad != null && File.Exists(pfad) && pfad.EndsWith(HelixFormat.SourceExtension, StringComparison.Ordinal))
         {
-            foreach (string file in Directory.EnumerateFiles(srcDir, "*.hx", SearchOption.AllDirectories))
+            // Einzelne Datei testen: die Datei selbst plus alle .hx-Dateien
+            // im selben Verzeichnis (damit die getestete Klasse mitkommt).
+            string ordner = Path.GetDirectoryName(Path.GetFullPath(pfad))!;
+            basisVerzeichnis = ordner;
+            foreach (string file in Directory.EnumerateFiles(ordner, "*" + HelixFormat.SourceExtension))
             {
-                quellen.Add((Path.GetRelativePath(projectDir, file).Replace('\\', '/'), file));
+                quellen.Add((Path.GetFileName(file), file));
+            }
+        }
+        else
+        {
+            // Projektordner: src/ + tests/ (oder alle .hx ohne src/).
+            string projektDir = pfad != null ? Path.GetFullPath(pfad) : Directory.GetCurrentDirectory();
+            if (!Directory.Exists(projektDir))
+            {
+                Console.Error.WriteLine($"Fehler: Das Verzeichnis '{projektDir}' existiert nicht.");
+                return 2;
+            }
+            basisVerzeichnis = projektDir;
+
+            string srcDir = Path.Combine(projektDir, "src");
+            string testsDir = Path.Combine(projektDir, "tests");
+            bool quelleGefunden = false;
+
+            if (Directory.Exists(srcDir))
+            {
+                foreach (string file in Directory.EnumerateFiles(srcDir, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
+                {
+                    quellen.Add((Path.GetRelativePath(projektDir, file).Replace('\\', '/'), file));
+                    quelleGefunden = true;
+                }
+            }
+            if (Directory.Exists(testsDir))
+            {
+                foreach (string file in Directory.EnumerateFiles(testsDir, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
+                {
+                    quellen.Add((Path.GetRelativePath(projektDir, file).Replace('\\', '/'), file));
+                    quelleGefunden = true;
+                }
+            }
+            if (!quelleGefunden)
+            {
+                // Konvention ohne src/: alle .hx-Dateien im Ordner.
+                foreach (string file in Directory.EnumerateFiles(projektDir, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
+                {
+                    string relativ = Path.GetRelativePath(projektDir, file).Replace('\\', '/');
+                    if (relativ.StartsWith("bin/") || relativ.StartsWith("obj/") || relativ.StartsWith("libs/")) continue;
+                    quellen.Add((relativ, file));
+                    quelleGefunden = true;
+                }
+            }
+            if (!quelleGefunden)
+            {
+                Console.Error.WriteLine("Fehler: Keine .hx-Dateien gefunden.");
+                return 1;
             }
         }
 
-        foreach (string file in Directory.EnumerateFiles(testsDir, "*.hx", SearchOption.AllDirectories))
-        {
-            quellen.Add((Path.GetRelativePath(projectDir, file).Replace('\\', '/'), file));
-        }
-
-        if (quellen.Count == 0)
-        {
-            Console.Error.WriteLine("Fehler: Keine .hx-Dateien in src/ oder tests/ gefunden.");
-            return 1;
-        }
-
-        // Referenzen sammeln (wie beim Build).
+        // Bibliotheken: die BCL enthält die Testklassen (Helix.Test.*).
         var referenzen = new List<string>();
         referenzen.AddRange(args.OptionList("ref"));
-        referenzen.AddRange(ProjectLayout.CollectLibReferences(projectDir));
+        if (basisVerzeichnis != null)
+        {
+            referenzen.AddRange(ProjectLayout.CollectLibReferences(basisVerzeichnis));
+        }
         string? bclPfad = BclLocator.Find(args.Option("bcl"), null);
-        if (bclPfad != null) referenzen.Add(bclPfad);
-        if (bclPfad == null && !args.HasFlag("no-bcl"))
+        if (bclPfad == null)
         {
             Console.Error.WriteLine("Fehler: Basisklassenbibliothek (libs/core.lib.hxa) wurde nicht gefunden.");
             return 1;
         }
+        referenzen.Add(bclPfad);
 
         var gesehen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         referenzen = referenzen.Where(r => gesehen.Add(Path.GetFullPath(r))).ToList();
 
-        // Kompilieren.
-        string outputPath = Path.Combine(projectDir, "bin", "tests.hxa");
+        // Kompilieren (Test-Modus: Runner wird generiert, nichts wird gestrippt).
+        string ausgabePfad = Path.Combine(basisVerzeichnis, "bin", "tests.hxa");
+        Directory.CreateDirectory(Path.GetDirectoryName(ausgabePfad)!);
         var options = new CompilerOptions
         {
             SourceFiles = quellen.Select(q => q.Relativ).ToList(),
             ReferencePaths = referenzen,
-            ArchiveName = "Tests",
-            OutputPath = outputPath,
+            ArchiveName = "tests",
+            OutputPath = ausgabePfad,
             IncludeSource = true,
-            BaseDirectory = projectDir,
+            BaseDirectory = basisVerzeichnis,
+            TestMode = true,
         };
 
-        Console.WriteLine("Kompiliere Tests...");
         var result = CompilerDriver.Compile(options);
-
         foreach (string line in result.Diagnostics.FormatAllWithSource(result.SourceTexts))
         {
             Console.WriteLine(line);
         }
-
         if (!result.Success)
         {
             Console.Error.WriteLine("Kompilierung fehlgeschlagen.");
             return 1;
         }
 
-        // Ausführen.
-        Console.WriteLine("Führe Tests aus...");
-        Console.WriteLine();
+        // Projekt-Bibliotheken nach bin/libs/ kopieren, damit die Laufzeit
+        // sie findet (wie beim Build); die BCL kommt aus dem SDK.
+        string libsOutDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(ausgabePfad))!, "libs");
+        Directory.CreateDirectory(libsOutDir);
+        foreach (string reference in referenzen)
+        {
+            if (Path.GetFullPath(reference) == Path.GetFullPath(bclPfad)) continue;
+            if (!File.Exists(reference)) continue;
+            string ziel = Path.Combine(libsOutDir, Path.GetFileName(reference));
+            File.Copy(reference, ziel, overwrite: true);
+        }
+
+        // Ausführen: Exit-Code = Anzahl fehlgeschlagener Tests.
         var errors = new List<string>();
         var opened = new List<IDisposable>();
         try
         {
-            var app = new ArchiveReader(outputPath);
-            string appDir = Path.GetDirectoryName(Path.GetFullPath(outputPath)) ?? ".";
+            var app = new ArchiveReader(ausgabePfad);
+            string appDir = Path.GetDirectoryName(Path.GetFullPath(ausgabePfad)) ?? ".";
             string? bcl = BclLocator.Find(args.Option("bcl"), appDir);
             var set = ArchiveSetBuilder.Build(app, bcl, errors, opened);
             if (set == null)
@@ -112,17 +156,8 @@ public static class TestCommand
                 foreach (string error in errors) Console.Error.WriteLine("Fehler: " + error);
                 return 1;
             }
-
             var vm = new Helix.Runtime.VirtualMachine(set);
             var ergebnis = vm.RunProgram(app, args.AfterDoubleDash.ToArray());
-
-            Console.WriteLine();
-            if (ergebnis.ExitCode == 0)
-            {
-                Console.WriteLine("Alle Tests bestanden. ✓");
-                return 0;
-            }
-            Console.WriteLine($"Tests fehlgeschlagen (Exit-Code {ergebnis.ExitCode}). ✗");
             return ergebnis.ExitCode;
         }
         catch (InvalidDataException ex)

@@ -21,6 +21,8 @@ public static class TypeFileWriter
         writer.Write(type.BaseTypeRef);
         writer.Write(type.InterfaceRefs.Count);
         foreach (string iface in type.InterfaceRefs) writer.Write(iface);
+        writer.Write(type.Doc);
+        WriteAttributes(writer, type.Attributes);
 
         WriteFields(writer, type.Fields);
         WriteMethods(writer, type.Methods);
@@ -34,6 +36,21 @@ public static class TypeFileWriter
         writer.Flush();
     }
 
+    /// <summary>Schreibt eine Attributliste (Name + typisiertes Literal-Argument).</summary>
+    public static void WriteAttributes(BinaryWriter w, IReadOnlyList<AttributeEntry> attributes)
+    {
+        w.Write(attributes.Count);
+        foreach (var a in attributes)
+        {
+            w.Write(a.Name);
+            w.Write(a.Kind);
+            w.Write(a.IntValue);
+            w.Write(a.DoubleValue);
+            w.Write(a.CharValue);
+            w.Write(a.StringValue);
+        }
+    }
+
     private static void WriteFields(BinaryWriter w, IReadOnlyList<FieldDefinition> fields)
     {
         w.Write(fields.Count);
@@ -42,6 +59,8 @@ public static class TypeFileWriter
             w.Write(f.Name);
             w.Write(f.TypeRef);
             w.Write((ushort)f.Flags);
+            w.Write(f.Doc);
+            WriteAttributes(w, f.Attributes);
             // Konstantenwert nur bei const-Feldern (für die Doku im Archiv).
             if (f.Constant is null) { w.Write((byte)0); }
             else if (f.Constant is int i) { w.Write((byte)1); w.Write(i); }
@@ -63,6 +82,8 @@ public static class TypeFileWriter
             foreach (string p in m.ParamTypeRefs) w.Write(p);
             w.Write(m.TypeParameters.Count);
             foreach (string tp in m.TypeParameters) w.Write(tp);
+            w.Write(m.Doc);
+            WriteAttributes(w, m.Attributes);
             w.Write((ushort)m.LocalCount);
             w.Write((ushort)m.MaxStack);
 
@@ -131,6 +152,8 @@ public static class TypeFileWriter
             w.Write((ushort)p.Flags);
             w.Write(p.GetterName);
             w.Write(p.SetterName);
+            w.Write(p.Doc);
+            WriteAttributes(w, p.Attributes);
         }
     }
 

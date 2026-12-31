@@ -131,16 +131,17 @@ Eine `.hxt`-Datei enthält die **vollständige Typdefinition** – sie ist die
 Grundlage von Reflection und der Laufzeit:
 
 - Name, Flags (public/abstract/…/struct/delegate), Basistyp-Verweis,
-  Interface-Verweise
-- Felder: Name, Typverweis, Flags, Konstante (bei `const`)
+  Interface-Verweise, **///-Dokumentation**, **Attribute**
+- Felder: Name, Typverweis, Flags, Konstante (bei `const`), Doku, Attribute
 - Methoden: Name (Konstruktoren `.ctor`/`.cctor`), Rückgabetyp,
-  Parametertypen, Flags, Typparameter, Default-Werte optionaler Parameter,
-  **Bytecode**, Ausnahmetabelle, Zeilentabelle (Debugger), lokale Namen
-- Properties: Name, Typ, Getter/Setter-Namen
+  Parametertypen, Flags, Typparameter, Doku, Attribute, Default-Werte
+  optionaler Parameter, **Bytecode**, Ausnahmetabelle, Zeilentabelle
+  (Debugger), lokale Namen
+- Properties: Name, Typ, Getter/Setter-Namen, Doku, Attribute
 - Tabellen: Typverweise, Strings, Methoden-Referenzen, Feld-Referenzen
   (dedupliziert; Opcodes verweisen per Index)
 
-`FormatVersion` (aktuell **3**) wird beim Laden geprüft – alte Archive
+`FormatVersion` (aktuell **4**) wird beim Laden geprüft – alte Archive
 bekommen eine klare Meldung, neu zu bauen.
 
 **Arten von Packages:**
@@ -352,6 +353,20 @@ Object
 | Keine vtable | Name+Signatur-Dispatch über die Vererbungskette; Überschatten ohne `override` ist verboten, deshalb ist die Suche eindeutig |
 | Stapel-VM statt Register-VM | Einfach zu emittieren, zu debuggen und zu verstehen (Lernprojekt) |
 | Quelltexte optional im Archiv | Debugger-Komfort (`list`, Fehleranzeige); `--no-src` für schlanke Deploy-Archive |
+
+## Test-System
+
+`[Test]`-Methoden (statisch) werden vom Compiler erkannt:
+
+- **Normal-Build**: `[Test]`-Member und `[Test]`-Klassen werden nach dem
+  Binden aus dem Typsystem entfernt — sie landen nicht im Archiv
+- **Test-Modus** (`helix test`): der Binder erzeugt eine synthetische
+  Klasse `__TestRunner` mit `Main`, die jeden Test als Delegat an
+  `Helix.Test.TestRunner.Add` übergibt und `RunAll()` als Exit-Code
+  zurückgibt (Anzahl Fehlschläge)
+- Assertions und Runner leben in der BCL (`Helix.Test.*`) — der generierte
+  Lauf nutzt Delegates (Methodengruppen → `Action`), keine Compiler-Magie
+  im Rumpf
 
 ## Bewusste Vereinfachungen
 

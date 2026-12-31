@@ -111,6 +111,21 @@ public sealed class HelixLexer
 
         char c = _source.Text[_pos];
 
+        // Dokumentationskommentar "///": Zeilentext (ohne ///) als Token.
+        if (c == '/' && _pos + 2 < _source.Text.Length
+            && _source.Text[_pos + 1] == '/' && _source.Text[_pos + 2] == '/')
+        {
+            Advance(); Advance(); Advance();
+            var docText = new System.Text.StringBuilder();
+            while (_pos < _source.Text.Length && _source.Text[_pos] != '\n')
+            {
+                docText.Append(_source.Text[_pos]);
+                Advance();
+            }
+            return new HelixToken(HelixTokenKind.DocComment, "///", 0, 0,
+                docText.ToString().Trim(), span);
+        }
+
         // Bezeichner oder Schlüsselwort
         if (char.IsLetter(c) || c == '_')
         {
@@ -420,6 +435,10 @@ public sealed class HelixLexer
             // Zeilenkommentar //
             if (c == '/' && _pos + 1 < _source.Text.Length && _source.Text[_pos + 1] == '/')
             {
+                // Dokumentationskommentar "///": NICHT überspringen — Next()
+                // erzeugt daraus ein eigenes Token, das der Parser an die
+                // nächste Deklaration hängen kann.
+                if (_pos + 2 < _source.Text.Length && _source.Text[_pos + 2] == '/') return;
                 while (_pos < _source.Text.Length && _source.Text[_pos] != '\n') Advance();
                 continue;
             }

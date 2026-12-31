@@ -9,6 +9,12 @@ public sealed class MethodDefinition
     /// <summary>Name der Methode; Konstruktoren heißen ".ctor", statische Konstruktoren ".cctor".</summary>
     public string Name { get; set; } = "";
 
+    /// <summary>///-Dokumentation der Methode (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute der Methode.</summary>
+    public List<AttributeEntry> Attributes { get; set; } = new();
+
     /// <summary>Typverweis des Rückgabetyps ("void" bei keinem Rückgabewert).</summary>
     public string ReturnTypeRef { get; set; } = HelixTypeNames.Void;
 

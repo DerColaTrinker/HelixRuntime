@@ -10,6 +10,12 @@ public sealed class TypeDefinition
     /// <summary>Voll qualifizierter Name, z. B. "System.Object" oder "Demo.Program".</summary>
     public string FullName { get; set; } = "";
 
+    /// <summary>///-Dokumentation der Klasse (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute der Klasse ([Test], [Ignore("…")], …).</summary>
+    public List<AttributeEntry> Attributes { get; set; } = new();
+
     /// <summary>Klassen-Flags (public, abstract, sealed, static).</summary>
     public TypeFlags Flags { get; set; }
 

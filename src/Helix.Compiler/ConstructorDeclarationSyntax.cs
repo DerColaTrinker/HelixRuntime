@@ -6,6 +6,11 @@ namespace Helix.Compiler;
 /// </summary>
 public sealed class ConstructorDeclarationSyntax : MemberDeclarationSyntax
 {
+    /// <summary>///-Dokumentation direkt über der Deklaration (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute in eckigen Klammern ([Test], [Ignore("…")], …).</summary>
+    public List<AttributeSyntax> Attributes { get; } = new();
     /// <summary>Name der Klasse (wird auf Übereinstimmung geprüft).</summary>
     public string Name { get; }
 

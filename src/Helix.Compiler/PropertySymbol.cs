@@ -6,6 +6,11 @@ namespace Helix.Compiler;
 /// </summary>
 public sealed class PropertySymbol : Symbol
 {
+    /// <summary>///-Dokumentation der Property (ohne ///); "" wenn keine.</summary>
+    public string Doc { get; set; } = "";
+
+    /// <summary>Attribute der Property.</summary>
+    public List<Helix.Common.AttributeEntry> Attributes { get; } = new();
     public override string Name { get; set; }
     public override string KindName => "Property";
 
