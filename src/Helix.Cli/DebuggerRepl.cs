@@ -17,28 +17,38 @@ public sealed class DebuggerRepl
     private readonly VirtualMachine _vm;
     private readonly DebugController _controller;
     private readonly ArchiveReader _app;
+    private readonly TextReader _in;
+    private readonly TextWriter _out;
     private bool _programStarted;
     private bool _quit;
 
-    public DebuggerRepl(VirtualMachine vm, DebugController controller, ArchiveReader app)
+    /// <summary>
+    /// Eingabe/Ausgabe sind injizierbar: Die CLI übergibt Console.In/Out,
+    /// die Tests StringReader/StringWriter – so lässt sich der Debugger
+    /// skriptgesteuert automatisiert testen.
+    /// </summary>
+    public DebuggerRepl(VirtualMachine vm, DebugController controller, ArchiveReader app,
+        TextReader input, TextWriter output)
     {
         _vm = vm;
         _controller = controller;
         _app = app;
+        _in = input;
+        _out = output;
         _controller.StoppedCallback = OnStopped;
     }
 
     /// <summary>Startet die REPL-Sitzung; Rückgabe = Exit-Code des Programms.</summary>
     public int Run(string[] programArgs)
     {
-        Console.WriteLine("Helix-Debugger. 'help' zeigt alle Befehle.");
-        Console.WriteLine();
+        _out.WriteLine("Helix-Debugger. 'help' zeigt alle Befehle.");
+        _out.WriteLine();
 
         // Solange das Programm nicht läuft: Kommandos entgegennehmen.
         while (!_programStarted && !_quit)
         {
-            Console.Write("helix(db)> ");
-            string? line = Console.ReadLine();
+            _out.Write("helix(db)> ");
+            string? line = _in.ReadLine();
             if (line == null) break;
             HandlePreRunCommand(line.Trim());
         }
@@ -48,11 +58,11 @@ public sealed class DebuggerRepl
         var result = _vm.RunProgram(_app, programArgs);
         if (result.UncaughtException)
         {
-            Console.WriteLine($"Das Programm wurde durch eine unbehandelte Ausnahme beendet (Code {result.ExitCode}).");
+            _out.WriteLine($"Das Programm wurde durch eine unbehandelte Ausnahme beendet (Code {result.ExitCode}).");
         }
         else
         {
-            Console.WriteLine($"Das Programm wurde beendet (Code {result.ExitCode}).");
+            _out.WriteLine($"Das Programm wurde beendet (Code {result.ExitCode}).");
         }
         return result.ExitCode;
     }
@@ -95,7 +105,7 @@ public sealed class DebuggerRepl
             case "":
                 break;
             default:
-                Console.WriteLine($"Unbekannter Befehl '{parts.Command}' – 'help' zeigt alle Befehle.");
+                _out.WriteLine($"Unbekannter Befehl '{parts.Command}' – 'help' zeigt alle Befehle.");
                 break;
         }
     }
@@ -114,7 +124,7 @@ public sealed class DebuggerRepl
         // SetMode braucht einen Frame – vor dem Start gibt es noch keinen;
         // der Modus "Continue" ignoriert den Referenzpunkt ohnehin.
         _programStarted = true;
-        Console.WriteLine("Programm gestartet...");
+        _out.WriteLine("Programm gestartet...");
     }
 
     // ==================================================================
@@ -124,14 +134,14 @@ public sealed class DebuggerRepl
     private void OnStopped(VirtualMachine vm, Frame frame)
     {
         var (file, line) = vm.GetSourceLocation(frame.Method, frame.LastInstrStart);
-        Console.WriteLine();
-        Console.WriteLine($"Unterbrochen in {frame.Method.DeclaringType.FullName}::{frame.Method.Name}"
+        _out.WriteLine();
+        _out.WriteLine($"Unterbrochen in {frame.Method.DeclaringType.FullName}::{frame.Method.Name}"
                           + (file != null ? $" ({file}:{Math.Max(line, 1)})" : ""));
 
         while (true)
         {
-            Console.Write("helix(db)> ");
-            string? raw = Console.ReadLine();
+            _out.Write("helix(db)> ");
+            string? raw = _in.ReadLine();
             if (raw == null) { _quit = true; throw new ProcessExitSignal(0); }
             string line2 = raw.Trim();
             if (line2.Length == 0) continue;
@@ -164,8 +174,8 @@ public sealed class DebuggerRepl
                     break;
                 case "p":
                 case "print":
-                    if (parts.Argument.Length == 0) { Console.WriteLine("Verwendung: p <ausdruck>"); break; }
-                    Console.WriteLine(DebugExpressionEvaluator.Evaluate(vm, frame, parts.Argument));
+                    if (parts.Argument.Length == 0) { _out.WriteLine("Verwendung: p <ausdruck>"); break; }
+                    _out.WriteLine(DebugExpressionEvaluator.Evaluate(vm, frame, parts.Argument));
                     break;
                 case "l":
                 case "list":
@@ -194,7 +204,7 @@ public sealed class DebuggerRepl
                     _quit = true;
                     throw new ProcessExitSignal(0);
                 default:
-                    Console.WriteLine($"Unbekannter Befehl '{parts.Command}' – 'help' zeigt alle Befehle.");
+                    _out.WriteLine($"Unbekannter Befehl '{parts.Command}' – 'help' zeigt alle Befehle.");
                     break;
             }
         }
@@ -212,28 +222,28 @@ public sealed class DebuggerRepl
         {
             string file = argument[..colon];
             int id = _controller.AddBreakpoint(new Breakpoint(file, lineNumber, null));
-            Console.WriteLine($"Breakpoint #{id} gesetzt: {file}:{lineNumber}");
+            _out.WriteLine($"Breakpoint #{id} gesetzt: {file}:{lineNumber}");
             return;
         }
         if (argument.Contains("::", StringComparison.Ordinal))
         {
             int id = _controller.AddBreakpoint(new Breakpoint(null, 0, argument));
-            Console.WriteLine($"Breakpoint #{id} gesetzt: Methode {argument}");
+            _out.WriteLine($"Breakpoint #{id} gesetzt: Methode {argument}");
             return;
         }
-        Console.WriteLine("Verwendung: b <datei.hx>:<zeile>  oder  b <Typ::Methode>");
+        _out.WriteLine("Verwendung: b <datei.hx>:<zeile>  oder  b <Typ::Methode>");
     }
 
     private void ListBreakpoints()
     {
         if (_controller.Breakpoints.Count == 0)
         {
-            Console.WriteLine("Keine Breakpoints gesetzt.");
+            _out.WriteLine("Keine Breakpoints gesetzt.");
             return;
         }
         foreach (var breakpoint in _controller.Breakpoints)
         {
-            Console.WriteLine(breakpoint.Format());
+            _out.WriteLine(breakpoint.Format());
         }
     }
 
@@ -241,17 +251,17 @@ public sealed class DebuggerRepl
     {
         if (!int.TryParse(argument, out int id))
         {
-            Console.WriteLine("Verwendung: d <nummer>");
+            _out.WriteLine("Verwendung: d <nummer>");
             return;
         }
         var breakpoint = _controller.Breakpoints.FirstOrDefault(b => b.Id == id);
         if (breakpoint == null)
         {
-            Console.WriteLine($"Kein Breakpoint mit Nummer {id}.");
+            _out.WriteLine($"Kein Breakpoint mit Nummer {id}.");
             return;
         }
         _controller.Breakpoints.Remove(breakpoint);
-        Console.WriteLine($"Breakpoint #{id} entfernt.");
+        _out.WriteLine($"Breakpoint #{id} entfernt.");
     }
 
     private void PrintBacktrace(VirtualMachine vm)
@@ -261,7 +271,7 @@ public sealed class DebuggerRepl
         {
             var frame = vm.Frames[i];
             var (file, line) = vm.GetSourceLocation(frame.Method, frame.LastInstrStart);
-            Console.WriteLine($"  #{index++} {frame.Method.DeclaringType.FullName}::{frame.Method.Name}"
+            _out.WriteLine($"  #{index++} {frame.Method.DeclaringType.FullName}::{frame.Method.Name}"
                               + (file != null ? $" in {file}:{Math.Max(line, 1)}" : ""));
         }
     }
@@ -273,13 +283,13 @@ public sealed class DebuggerRepl
         {
             if (name == "this")
             {
-                Console.WriteLine($"  this = {DebugExpressionEvaluator.FormatValue(vm, value)}");
+                _out.WriteLine($"  this = {DebugExpressionEvaluator.FormatValue(vm, value)}");
                 continue;
             }
-            Console.WriteLine($"  {name} = {DebugExpressionEvaluator.FormatValue(vm, value)}");
+            _out.WriteLine($"  {name} = {DebugExpressionEvaluator.FormatValue(vm, value)}");
             any = true;
         }
-        if (!any) Console.WriteLine("  (keine lokalen Variablen)");
+        if (!any) _out.WriteLine("  (keine lokalen Variablen)");
     }
 
     private void PrintSource(VirtualMachine vm, string? file, int line)
@@ -287,7 +297,7 @@ public sealed class DebuggerRepl
         string? source = ReadSource(file);
         if (source == null)
         {
-            Console.WriteLine("Quelltext nicht verfügbar (mit --no-src gebaut?).");
+            _out.WriteLine("Quelltext nicht verfügbar (mit --no-src gebaut?).");
             return;
         }
         string[] lines = source.Replace("\r\n", "\n").Split('\n');
@@ -297,7 +307,7 @@ public sealed class DebuggerRepl
         for (int i = start; i <= end; i++)
         {
             string marker = i == current ? "=>" : "  ";
-            Console.WriteLine($"{marker} {i,4} {lines[i - 1]}");
+            _out.WriteLine($"{marker} {i,4} {lines[i - 1]}");
         }
     }
 
@@ -315,9 +325,9 @@ public sealed class DebuggerRepl
         return null;
     }
 
-    private static void PrintHelp()
+    private void PrintHelp()
     {
-        Console.WriteLine("""
+        _out.WriteLine("""
             Befehle:
               b <datei.hx>:<zeile> | b <Typ::Methode>   Breakpoint setzen
               bl                    Breakpoints auflisten

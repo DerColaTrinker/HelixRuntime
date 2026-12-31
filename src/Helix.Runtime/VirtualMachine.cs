@@ -812,6 +812,29 @@ public sealed class VirtualMachine
         foreach (var temp in _tempRoots) yield return temp;
     }
 
+    // ==================================================================
+    // Temporäre GC-Roots für Werkzeuge (Debugger-Ausdrucksauswertung)
+    // ==================================================================
+
+    /// <summary>Aktuelle Anzahl Temp-Roots (Grundlinie für PopTempRootsTo).</summary>
+    public int TempRootCount => _tempRoots.Count;
+
+    /// <summary>
+    /// Rootet einen Wert temporär. Nötig, wenn Werkzeuge (Debugger) Werte in
+    /// .NET-Lokalen halten, während die VM weiterläuft – sonst könnte der GC
+    /// das Objekt einsammeln, während es ausgewertet wird.
+    /// </summary>
+    public void PushTempRoot(object? value) => _tempRoots.Add(value);
+
+    /// <summary>Räumt alle Temp-Roots ab der Grundlinie wieder ab.</summary>
+    public void PopTempRootsTo(int count)
+    {
+        if (count < _tempRoots.Count)
+        {
+            _tempRoots.RemoveRange(count, _tempRoots.Count - count);
+        }
+    }
+
     /// <summary>Anzahl aktueller Frames (Debugger: Aufruftiefe).</summary>
     public int FrameCount => _frames.Count;
 

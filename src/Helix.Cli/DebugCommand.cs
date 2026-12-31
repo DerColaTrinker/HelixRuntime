@@ -62,7 +62,7 @@ public static class DebugCommand
             var controller = new DebugController();
             vm.Debug = controller;
 
-            var repl = new DebuggerRepl(vm, controller, app);
+            var repl = new DebuggerRepl(vm, controller, app, Console.In, Console.Out);
             return repl.Run(args.AfterDoubleDash.ToArray());
         }
         catch (InvalidDataException ex)

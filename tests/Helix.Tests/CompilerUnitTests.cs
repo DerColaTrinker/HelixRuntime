@@ -16,9 +16,132 @@ public static class CompilerUnitTests
         tests.Add(("Parser: Syntaxfehler werden gemeldet", TestParserErrors));
         tests.Add(("Binder: Typfehler werden gemeldet", TestBinderErrors));
         tests.Add(("Binder: Override-Regeln", TestOverrideRules));
+        tests.Add(("Binder: Rückgabe auf allen Pfaden", TestReturnPathAnalysis));
         tests.Add(("Typdatei: Roundtrip", TestTypeFileRoundtrip));
         tests.Add(("Manifest: JSON-Roundtrip", TestManifestRoundtrip));
         tests.Add(("Archiv: Schreiben und Lesen", TestArchiveRoundtrip));
+        tests.Add(("Archiv: Formatversion wird geprüft", TestFormatVersionCheck));
+    }
+
+    private static bool TestReturnPathAnalysis()
+    {
+        // 1) Ohne Rückgabe -> Fehler.
+        var (ok1, diag1, _) = TestHost.Compile("""
+            using System;
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static int Hole()
+                    {
+                        int x = 1;
+                    }
+
+                    public static void Main() { }
+                }
+            }
+            """);
+        if (!Check("Fehlende Rückgabe erkannt", !ok1, "")) return false;
+        if (!Check("Meldung erwähnt Codepfade", diag1.Items.Any(d => d.Message.Contains("Codepfade")), "")) return false;
+
+        // 2) Rückgabe in beiden if-Zweigen -> ok.
+        var (ok2, diag2, _) = TestHost.Compile("""
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static int Waehle(bool b)
+                    {
+                        if (b) { return 1; } else { return 2; }
+                    }
+
+                    public static void Main() { }
+                }
+            }
+            """);
+        if (!Check("Beide Zweige geben zurück", ok2, string.Join("\n", diag2.FormatAll()))) return false;
+
+        // 3) Endlose Schleife ohne break -> ok; mit break -> Fehler.
+        var (ok3, _, _) = TestHost.Compile("""
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static int Endlos()
+                    {
+                        while (true) { }
+                    }
+
+                    public static void Main() { }
+                }
+            }
+            """);
+        if (!Check("Endlose Schleife zählt als Rückkehr", ok3, "")) return false;
+
+        var (ok4, diag4, _) = TestHost.Compile("""
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static int EndlosMitBreak()
+                    {
+                        while (true) { break; }
+                    }
+
+                    public static void Main() { }
+                }
+            }
+            """);
+        if (!Check("Schleife mit break erkannt", !ok4, "")) return false;
+
+        // 4) throw am Ende -> ok.
+        var (ok5, diag5, _) = TestHost.Compile("""
+            using System;
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static int Knallt()
+                    {
+                        throw new Exception("immer");
+                    }
+
+                    public static void Main() { }
+                }
+            }
+            """);
+        return Check("throw zählt als Rückkehr", ok5, string.Join("\n", diag5.FormatAll()));
+    }
+
+    private static bool TestFormatVersionCheck()
+    {
+        // Archiv mit zu neuer Formatversion bauen und Öffnen erwarten Fehler.
+        var writer = new ArchiveWriter(new ArchiveManifest
+        {
+            Name = "Zukunft",
+            Kind = ArchiveKind.Application,
+            FormatVersion = HelixFormat.FormatVersion + 1,
+        });
+        writer.AddType(new TypeDefinition { FullName = "Demo.X", Flags = TypeFlags.Public });
+
+        string tempPath = Path.Combine(Path.GetTempPath(), "helix-future-" + Guid.NewGuid().ToString("N") + ".hxa");
+        try
+        {
+            writer.WriteToFile(tempPath);
+            try
+            {
+                using var reader = new ArchiveReader(tempPath);
+                return Check("Zu neues Archiv müsste ablehnen", false, "wurde geöffnet");
+            }
+            catch (InvalidDataException ex)
+            {
+                return Check("Meldung nennt Version", ex.Message.Contains("Formatversion"), ex.Message);
+            }
+        }
+        finally
+        {
+            File.Delete(tempPath);
+        }
     }
 
     private static List<HelixToken> Lex(string source)

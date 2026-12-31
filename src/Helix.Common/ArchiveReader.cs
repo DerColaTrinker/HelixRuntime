@@ -42,7 +42,20 @@ public sealed class ArchiveReader : IDisposable
         var entry = _zip.GetEntry(HelixFormat.ManifestEntry)
             ?? throw new InvalidDataException($"Archiv '{_pathOrName}' enthält kein manifest.json.");
         using var reader = new StreamReader(entry.Open());
-        return ManifestJson.Parse(reader.ReadToEnd());
+        var manifest = ManifestJson.Parse(reader.ReadToEnd());
+
+        // Formatversion prüfen: Zu neue Archive braucht eine neuere Toolchain,
+        // zu alte müssen neu gebaut werden. Beides klar melden statt still zu brechen.
+        if (manifest.FormatVersion != HelixFormat.FormatVersion)
+        {
+            string hinweis = manifest.FormatVersion > HelixFormat.FormatVersion
+                ? "ist neuer als die unterstützte Version – bitte helix aktualisieren"
+                : "ist älter als die unterstützte Version – bitte das Archiv neu bauen (helix build)";
+            throw new InvalidDataException(
+                $"Das Archiv '{_pathOrName}' hat Formatversion {manifest.FormatVersion} und {hinweis} (unterstützt: {HelixFormat.FormatVersion}).");
+        }
+
+        return manifest;
     }
 
     /// <summary>Alle im Archiv enthaltenen Typnamen (aus den .hxt-Einträgen).</summary>

@@ -24,6 +24,7 @@ public static class EndToEndTests
         tests.Add(("GC unter Last", TestGarbageCollection));
         tests.Add(("Exit-Codes (Main-Rückgabe, Environment.Exit)", TestExitCodes));
         tests.Add(("Indexer", TestIndexer));
+        tests.Add(("Get-only Auto-Property ist schreibgeschützt", TestGetOnlyAutoProperty));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -632,6 +633,62 @@ public static class EndToEndTests
         string expected = "nulltes\n42\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestGetOnlyAutoProperty()
+    {
+        // 1) Schreibzugriff von außen -> Fehler ("schreibgeschützt").
+        var (ok1, diag1, _) = TestHost.Compile("""
+            using System;
+
+            namespace Demo
+            {
+                public class Person
+                {
+                    public string Name { get; }
+                    public Person(string name) { this.Name = name; }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Person p = new Person("Anna");
+                        Console.WriteLine(p.Name);
+                        p.Name = "X";
+                    }
+                }
+            }
+            """);
+        if (!Check("Schreibzugriff abgelehnt", !ok1, "")) return false;
+        if (!Check("Meldung erwähnt schreibgeschützt", diag1.Items.Any(d => d.Message.Contains("schreibgeschützt")), "")) return false;
+
+        // 2) Zuweisung im Konstruktor + Lesen -> läuft.
+        var (ok2, diag2, archive2) = TestHost.Compile("""
+            using System;
+
+            namespace Demo
+            {
+                public class Person
+                {
+                    public string Name { get; }
+                    public Person(string name) { this.Name = name; }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Person p = new Person("Anna");
+                        Console.WriteLine(p.Name);
+                    }
+                }
+            }
+            """);
+        if (!Check("Konstruktor-Zuweisung erlaubt", ok2, string.Join("\n", diag2.FormatAll()))) return false;
+        var (exit, outText, errText) = TestHost.Run(archive2!);
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Wert gelesen", outText == "Anna\n", outText);
     }
 
     private static bool TestAccessError()

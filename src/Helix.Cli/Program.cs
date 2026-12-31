@@ -10,6 +10,18 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+        // Deutsche Ausgaben in der Windows-Konsole: UTF-8 aktivieren. Bei
+        // umgeleiteten Strömen kann das fehlschlagen – dann bleibt alles beim Alten.
+        try
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            Console.InputEncoding = System.Text.Encoding.UTF8;
+        }
+        catch
+        {
+            // ignoriert: Umleitung (Datei/Pipe) funktioniert trotzdem.
+        }
+
         var parsed = CliArguments.Parse(args);
 
         switch (parsed.Command)

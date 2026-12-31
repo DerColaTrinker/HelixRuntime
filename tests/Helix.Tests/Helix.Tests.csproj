@@ -14,6 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Helix.Compiler/Helix.Compiler.csproj" />
     <ProjectReference Include="../../src/Helix.Runtime/Helix.Runtime.csproj" />
+    <ProjectReference Include="../../src/Helix.Cli/Helix.Cli.csproj" />
   </ItemGroup>
 
 </Project>

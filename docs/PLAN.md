@@ -148,6 +148,19 @@ Ergänzt während der Umsetzung: der Befehl `helix dump` (Archiv-Inspektor
 mit Bytecode-Disassembler) – zeigt das Format offen und hilft beim Lernen
 und Fehlersuchen.
 
+## 9a. Qualitätsschnitt für v1.0 (umgesetzt ✅)
+
+- **Formatversions-Prüfung** beim Öffnen von Archiven (zu neu/zu alt → klare Meldung).
+- **„Nicht alle Codepfade geben einen Wert zurück"** (HX2128): Rückgabe-, throw-,
+  if-, endlose-Schleifen- und try-Analyse im Binder.
+- **UTF-8-Konsolen-Encoding** in der CLI (Umlaute unter Windows).
+- **GC-Rooting für den Debugger-Evaluator** (`PushTempRoot`/`PopTempRootsTo`) –
+  Werte können während der Auswertung nicht mehr eingesammelt werden.
+- **Get-only Auto-Properties**: Backing-Field ist `readonly`, Zuweisung nur im
+  Konstruktor der eigenen Klasse (wie in C#), sonst Fehler „schreibgeschützt".
+- **Automatisierte Debugger-Tests** (3 skriptgesteuerte Szenarien über injiziertes
+  Ein-/Ausgabe – REPL ohne Konsole testbar).
+
 ## 10. Bewusst zurückgestellt (Roadmap)
 
 - Delegates & Events (ausdrücklich erstmal weggelassen)

@@ -26,6 +26,7 @@ public static class Program
 
         CompilerUnitTests.Register(tests);
         EndToEndTests.Register(tests);
+        DebuggerTests.Register(tests);
 
         int passed = 0;
         int failed = 0;

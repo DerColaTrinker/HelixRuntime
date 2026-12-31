@@ -615,6 +615,10 @@ public sealed class HelixBinder
 
         bool hasGet = false, hasSet = false;
         bool isExternProperty = flags.HasFlag(MemberFlags.Extern);
+        // Ein get-only Auto-Property bekommt ein readonly Backing-Field:
+        // Schreibzugriffe sind dann nur im Konstruktor erlaubt.
+        bool isGetOnly = decl.Accessors.Any(a => a.Kind == HelixTokenKind.GetKw)
+                         && !decl.Accessors.Any(a => a.Kind == HelixTokenKind.SetKw);
         bool needsBackingField = !isExternProperty && !isIndexer
                                  && decl.Accessors.Any(a => a.Body == null);
 
@@ -624,8 +628,9 @@ public sealed class HelixBinder
         FieldSymbol? backingField = null;
         if (needsBackingField)
         {
-            backingField = new FieldSymbol("<" + prop.Name + ">k__BackingField", propType,
-                MemberFlags.Private | (flags.HasFlag(MemberFlags.Static) ? MemberFlags.Static : 0), type)
+            var backingFlags = MemberFlags.Private | (flags.HasFlag(MemberFlags.Static) ? MemberFlags.Static : 0);
+            if (isGetOnly) backingFlags |= MemberFlags.ReadOnly;
+            backingField = new FieldSymbol("<" + prop.Name + ">k__BackingField", propType, backingFlags, type)
             {
                 IsBackingField = true,
             };
@@ -913,6 +918,75 @@ public sealed class HelixBinder
 
         expressionBinder.BindStatement(method.Body!, ctx);
         method.TotalLocalSlots = ctx.NextSlot;
+
+        // "Nicht alle Codepfade geben einen Wert zurück": Nicht-void-Methoden
+        // müssen auf jedem Pfad enden (return/throw/endlose Schleife).
+        if (!method.IsConstructor && !method.IsStaticConstructor
+            && method.ReturnType.Primitive != HelixPrimitiveKind.Void
+            && !AlwaysExits(method.Body))
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2128",
+                "Nicht alle Codepfade geben einen Wert zurück.", method.Body.Span);
+        }
+    }
+
+    /// <summary>
+    /// Liefert true, wenn die Anweisung garantiert nie "am Ende durchfällt":
+    /// return, throw, ein Block mit solcher Anweisung, ein if mit beiden
+    /// Zweigen, eine endlose Schleife ohne break oder ein try, bei dem Rumpf
+    /// und alle Handler garantiert weiterlaufen.
+    /// </summary>
+    private static bool AlwaysExits(StatementSyntax statement)
+    {
+        switch (statement)
+        {
+            case ReturnStatementSyntax:
+            case ThrowStatementSyntax:
+                return true;
+
+            case BlockSyntax block:
+                return block.Statements.Any(AlwaysExits);
+
+            case IfStatementSyntax ifStmt:
+                return ifStmt.Else != null && AlwaysExits(ifStmt.Then) && AlwaysExits(ifStmt.Else);
+
+            case WhileStatementSyntax whileStmt:
+                return IsConstantTrue(whileStmt.Condition) && !ContainsBreak(whileStmt.Body);
+
+            case ForStatementSyntax forStmt:
+                return (forStmt.Condition == null || IsConstantTrue(forStmt.Condition))
+                       && !ContainsBreak(forStmt.Body);
+
+            case TryStatementSyntax tryStmt:
+                return AlwaysExits(tryStmt.Body) && tryStmt.Catches.All(c => AlwaysExits(c.Body));
+
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsConstantTrue(ExpressionSyntax expression)
+        => expression is LiteralExpressionSyntax literal && literal.Kind == LiteralKind.True;
+
+    /// <summary>
+    /// Sucht ein break auf DIESER Schleifenebene: Blöcke, if und try werden
+    /// durchsucht, verschachtelte Schleifen nicht (deren break gehört ihnen).
+    /// </summary>
+    private static bool ContainsBreak(StatementSyntax statement)
+    {
+        switch (statement)
+        {
+            case BreakStatementSyntax:
+                return true;
+            case BlockSyntax block:
+                return block.Statements.Any(ContainsBreak);
+            case IfStatementSyntax ifStmt:
+                return ContainsBreak(ifStmt.Then) || (ifStmt.Else != null && ContainsBreak(ifStmt.Else));
+            case TryStatementSyntax tryStmt:
+                return ContainsBreak(tryStmt.Body) || tryStmt.Catches.Any(c => ContainsBreak(c.Body));
+            default:
+                return false; // Schleifen nicht durchsteigen
+        }
     }
 
     /// <summary>

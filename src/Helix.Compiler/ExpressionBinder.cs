@@ -535,6 +535,19 @@ public sealed class ExpressionBinder
             case MemberAccessExpressionSyntax memberAccess:
                 {
                     var type = BindMemberAccess(memberAccess, ctx, allowMethod: false);
+
+                    // Get-only Auto-Property: Im Konstruktor der besitzenden
+                    // Klasse darf zugewiesen werden – dann schreiben wir über
+                    // das (readonly) Backing-Field, wie es C# auch macht.
+                    if (memberAccess.BoundSymbol is PropertySymbol ctorProp
+                        && ctorProp.Setter == null && ctorProp.BackingField != null
+                        && ctx.CurrentMethod.IsConstructor && ctx.CurrentType == ctorProp.Owner)
+                    {
+                        memberAccess.BoundSymbol = ctorProp.BackingField;
+                        memberAccess.BoundType = ctorProp.BackingField.Type;
+                        return ctorProp.BackingField.Type;
+                    }
+
                     if (memberAccess.BoundSymbol is BuiltinMemberSymbol)
                     {
                         _diag.Add(DiagnosticSeverity.Error, "HX2079",
@@ -543,7 +556,10 @@ public sealed class ExpressionBinder
                     if (memberAccess.BoundSymbol is PropertySymbol prop && prop.Setter == null)
                     {
                         _diag.Add(DiagnosticSeverity.Error, "HX2080",
-                            $"Die Property '{prop.Name}' hat keinen setter.", target.Span);
+                            prop.BackingField != null
+                                ? $"Die Property '{prop.Name}' ist schreibgeschützt (nur im Konstruktor der eigenen Klasse zuweisbar)."
+                                : $"Die Property '{prop.Name}' hat keinen setter.",
+                            target.Span);
                     }
                     ValidateWritable(memberAccess.BoundSymbol, target.Span, ctx, memberAccess.MemberName);
                     return type;

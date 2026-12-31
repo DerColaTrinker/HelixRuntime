@@ -30,6 +30,10 @@ public static class DebugExpressionEvaluator
             return "Fehler: " + diagnostics.Items.First(d => d.Severity == DiagnosticSeverity.Error).Message;
         }
 
+        // Alle Zwischen- und Endergebnisse als GC-Roots sichern: Während der
+        // Auswertung können Property-Getter/Methoden laufen und GCs auslösen –
+        // ohne Rooting würde der Heap Objekte einsammeln, die wir noch brauchen.
+        int rootBaseline = vm.TempRootCount;
         try
         {
             object? value = EvaluateNode(ast, vm, frame);
@@ -47,9 +51,21 @@ public static class DebugExpressionEvaluator
         {
             return "Fehler: " + ex.Message;
         }
+        finally
+        {
+            vm.PopTempRootsTo(rootBaseline);
+        }
     }
 
+    /// <summary>Wertet einen Knoten aus und rootet das Ergebnis (GC-Sicherheit).</summary>
     private static object? EvaluateNode(ExpressionSyntax node, VirtualMachine vm, Frame frame)
+    {
+        object? value = EvaluateNodeInner(node, vm, frame);
+        vm.PushTempRoot(value);
+        return value;
+    }
+
+    private static object? EvaluateNodeInner(ExpressionSyntax node, VirtualMachine vm, Frame frame)
     {
         switch (node)
         {
