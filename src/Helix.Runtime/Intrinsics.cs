@@ -151,17 +151,11 @@ public static class BuiltinIntrinsics
         });
 
         // ---- System.Int32 ------------------------------------------------
-        registry.Register("System.Int32::ToString", 1, (_, args) =>
-            vm.ToDisplayString(args[0]));
 
         // ---- System.Math (Gleitkomma – rohe VM-Fähigkeiten) --------
-        registry.Register("System.Math::Abs", 1, (_, args) => Math.Abs(AsDoubleArg(args[0])));
         registry.Register("System.Math::Sqrt", 1, (_, args) => Math.Sqrt(AsDoubleArg(args[0])));
         registry.Register("System.Math::Pow", 2, (_, args) =>
             Math.Pow(AsDoubleArg(args[0]), AsDoubleArg(args[1])));
-        registry.Register("System.Math::Floor", 1, (_, args) => Math.Floor(AsDoubleArg(args[0])));
-        registry.Register("System.Math::Ceiling", 1, (_, args) => Math.Ceiling(AsDoubleArg(args[0])));
-        registry.Register("System.Math::Round", 1, (_, args) => Math.Round(AsDoubleArg(args[0])));
 
         // ---- System.Double (rohe VM-Fähigkeiten) --------
         registry.Register("System.Double::ToString", 1, (_, args) =>
@@ -177,9 +171,6 @@ public static class BuiltinIntrinsics
         });
 
         // ---- System.Char (Zeichenklassen – rohe VM-Fähigkeiten) --------
-        registry.Register("System.Char::IsDigit", 1, (_, args) => args[0] is char c && char.IsDigit(c));
-        registry.Register("System.Char::IsLetter", 1, (_, args) => args[0] is char c && char.IsLetter(c));
-        registry.Register("System.Char::IsWhiteSpace", 1, (_, args) => args[0] is char c && char.IsWhiteSpace(c));
 
         // ---- System.String (Empfänger ist jeweils das erste Argument) --------
         registry.Register("System.String::get_Length", 1, (_, args) => ((string)args[0]!).Length);
@@ -209,28 +200,6 @@ public static class BuiltinIntrinsics
                 throw machine.CreateIntrinsicThrow("System.IndexOutOfRangeException",
                     "Der angegebene Bereich liegt außerhalb der Zeichenkette.");
             }
-        });
-        registry.Register("System.String::ToUpper", 1, (_, args) => ((string)args[0]!).ToUpperInvariant());
-        registry.Register("System.String::ToLower", 1, (_, args) => ((string)args[0]!).ToLowerInvariant());
-        registry.Register("System.String::Contains", 2, (_, args) =>
-            ((string)args[0]!).Contains((string)args[1]!, StringComparison.Ordinal));
-        registry.Register("System.String::IndexOf", 2, (_, args) =>
-            ((string)args[0]!).IndexOf((string)args[1]!, StringComparison.Ordinal));
-        registry.Register("System.String::Replace", 3, (_, args) =>
-            ((string)args[0]!).Replace((string)args[1]!, (string)args[2]!, StringComparison.Ordinal));
-        registry.Register("System.String::Trim", 1, (_, args) => ((string)args[0]!).Trim());
-        registry.Register("System.String::StartsWith", 2, (_, args) =>
-            ((string)args[0]!).StartsWith((string)args[1]!, StringComparison.Ordinal));
-        registry.Register("System.String::EndsWith", 2, (_, args) =>
-            ((string)args[0]!).EndsWith((string)args[1]!, StringComparison.Ordinal));
-        registry.Register("System.String::CompareTo", 2, (_, args) =>
-            string.CompareOrdinal((string)args[0]!, (string)args[1]!));
-        registry.Register("System.String::Split", 2, (_, args) =>
-        {
-            string[] parts = ((string)args[0]!).Split(new[] { (string)args[1]! }, StringSplitOptions.None);
-            var array = vm.Heap.AllocateArray("string", parts.Length);
-            for (int i = 0; i < parts.Length; i++) array.Data[i] = parts[i];
-            return array;
         });
     }
 

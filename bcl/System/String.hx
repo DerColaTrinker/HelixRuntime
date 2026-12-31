@@ -1,8 +1,8 @@
 // Brückenklasse für das primitive "string".
-// Die VM liefert die rohen Zeichenketten-Operationen als Intrinsics
-// (extern). Alles, was darauf aufbaut, steht hier in HCS.
-// Das Schlüsselwort "string" (klein) bezeichnet den Primitiv; dieser Typ
-// sorgt dafür, dass "s.Length", "s.Substring(...)" usw. normale Member sind.
+//
+// Die ROH-Operationen (Length, get_Item, Substring) sind VM-Intrinsics.
+// Alle anderen Operationen sind in HCS implementiert und nutzen nur die
+// Roh-Operationen — das zeigt, wie String-Verarbeitung funktioniert.
 namespace System
 {
     public class String
@@ -25,10 +25,10 @@ namespace System
             return ergebnis;
         }
 
-        // Rohe VM-Operationen (extern):
+        // ---- Rohe VM-Operationen (Intrinsics bleiben) ----
+
         public extern int Length { get; }
 
-        // Zeichenweiser Zugriff: s[i] -> char.
         public extern char this[int index]
         {
             get;
@@ -38,25 +38,187 @@ namespace System
 
         public extern string Substring(int start, int length);
 
-        public extern string ToUpper();
+        // ---- HCS-Operationen (über Roh-Operationen gebaut) ----
 
-        public extern string ToLower();
+        public string ToUpper()
+        {
+            string ergebnis = "";
+            for (int i = 0; i < this.Length; i++)
+            {
+                char c = this[i];
+                if (c >= 'a' && c <= 'z')
+                {
+                    ergebnis = ergebnis + (char)(c - 32);
+                }
+                else
+                {
+                    ergebnis = ergebnis + c;
+                }
+            }
+            return ergebnis;
+        }
 
-        public extern bool Contains(string value);
+        public string ToLower()
+        {
+            string ergebnis = "";
+            for (int i = 0; i < this.Length; i++)
+            {
+                char c = this[i];
+                if (c >= 'A' && c <= 'Z')
+                {
+                    ergebnis = ergebnis + (char)(c + 32);
+                }
+                else
+                {
+                    ergebnis = ergebnis + c;
+                }
+            }
+            return ergebnis;
+        }
 
-        public extern int IndexOf(string value);
+        public bool Contains(string value)
+        {
+            return this.IndexOf(value) >= 0;
+        }
 
-        public extern string Replace(string oldValue, string newValue);
+        public int IndexOf(string value)
+        {
+            for (int i = 0; i <= this.Length - value.Length; i++)
+            {
+                bool gefunden = true;
+                for (int j = 0; j < value.Length; j++)
+                {
+                    if (this[i + j] != value[j])
+                    {
+                        gefunden = false;
+                        break;
+                    }
+                }
+                if (gefunden) { return i; }
+            }
+            return -1;
+        }
 
-        public extern string Trim();
+        public string Replace(string oldValue, string newValue)
+        {
+            string ergebnis = "";
+            int i = 0;
+            while (i < this.Length)
+            {
+                bool gefunden = i + oldValue.Length <= this.Length;
+                for (int j = 0; gefunden && j < oldValue.Length; j++)
+                {
+                    if (this[i + j] != oldValue[j]) { gefunden = false; }
+                }
+                if (gefunden)
+                {
+                    ergebnis = ergebnis + newValue;
+                    i = i + oldValue.Length;
+                }
+                else
+                {
+                    ergebnis = ergebnis + this[i];
+                    i = i + 1;
+                }
+            }
+            return ergebnis;
+        }
 
-        public extern bool StartsWith(string value);
+        public string Trim()
+        {
+            int start = 0;
+            int ende = this.Length;
+            while (start < ende && this[start] == ' ') { start++; }
+            while (ende > start && this[ende - 1] == ' ') { ende--; }
+            return this.Substring(start, ende - start);
+        }
 
-        public extern bool EndsWith(string value);
+        public bool StartsWith(string value)
+        {
+            if (value.Length > this.Length) { return false; }
+            for (int i = 0; i < value.Length; i++)
+            {
+                if (this[i] != value[i]) { return false; }
+            }
+            return true;
+        }
 
-        public extern string[] Split(string separator);
+        public bool EndsWith(string value)
+        {
+            if (value.Length > this.Length) { return false; }
+            int versatz = this.Length - value.Length;
+            for (int i = 0; i < value.Length; i++)
+            {
+                if (this[versatz + i] != value[i]) { return false; }
+            }
+            return true;
+        }
+
+        public string[] Split(string separator)
+        {
+            // Zuerst die Anzahl der Teile zählen.
+            int teile = 1;
+            int pos = 0;
+            while (pos <= this.Length - separator.Length)
+            {
+                bool gefunden = true;
+                for (int j = 0; j < separator.Length; j++)
+                {
+                    if (this[pos + j] != separator[j]) { gefunden = false; break; }
+                }
+                if (gefunden)
+                {
+                    teile++;
+                    pos = pos + separator.Length;
+                }
+                else
+                {
+                    pos++;
+                }
+            }
+
+            // Array füllen.
+            string[] ergebnis = new string[teile];
+            int index = 0;
+            int start = 0;
+            int such = 0;
+            while (such <= this.Length - separator.Length)
+            {
+                bool gefunden = true;
+                for (int j = 0; j < separator.Length; j++)
+                {
+                    if (this[such + j] != separator[j]) { gefunden = false; break; }
+                }
+                if (gefunden)
+                {
+                    ergebnis[index] = this.Substring(start, such - start);
+                    index++;
+                    such = such + separator.Length;
+                    start = such;
+                }
+                else
+                {
+                    such++;
+                }
+            }
+            ergebnis[index] = this.Substring(start, this.Length - start);
+            return ergebnis;
+        }
 
         // Ordinal-Vergleich: < 0 wenn kleiner, 0 wenn gleich, > 0 wenn größer.
-        public extern int CompareTo(string other);
+        public int CompareTo(string other)
+        {
+            int min = this.Length < other.Length ? this.Length : other.Length;
+            for (int i = 0; i < min; i++)
+            {
+                if (this[i] != other[i])
+                {
+                    return this[i] < other[i] ? -1 : 1;
+                }
+            }
+            if (this.Length < other.Length) { return -1; }
+            if (this.Length > other.Length) { return 1; }
+            return 0;
+        }
     }
 }

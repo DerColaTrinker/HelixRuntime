@@ -1,6 +1,7 @@
 // Mathematische Hilfsfunktionen.
-// Die Ganzzahl-Varianten (Abs, Min, Max für int) sind in HCS implementiert;
-// die Gleitkomma-Funktionen brauchen echte Mathematik und bleiben Intrinsics.
+// Die Ganzzahl-Varianten (Abs, Min, Max für int) sind in HCS implementiert.
+// Die Gleitkomma-Funktionen: Floor/Ceiling/Round/Abs sind HCS,
+// Sqrt und Pow brauchen echte IEEE-Mathematik (Intrinsics).
 namespace System
 {
     public static class Math
@@ -20,16 +21,33 @@ namespace System
             return a > b ? a : b;
         }
 
-        public static extern double Abs(double value);
+        public static double Abs(double value)
+        {
+            return value < 0 ? -value : value;
+        }
 
         public static extern double Sqrt(double value);
 
         public static extern double Pow(double x, double y);
 
-        public static extern double Floor(double value);
+        public static double Floor(double value)
+        {
+            int ganz = (int)value;
+            if (value < 0 && value != ganz)
+            {
+                return ganz - 1;
+            }
+            return ganz;
+        }
 
-        public static extern double Ceiling(double value);
+        public static double Ceiling(double value)
+        {
+            return -Floor(-value);
+        }
 
-        public static extern double Round(double value);
+        public static double Round(double value)
+        {
+            return Floor(value + 0.5);
+        }
     }
 }

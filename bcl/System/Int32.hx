@@ -1,7 +1,6 @@
 // Brückenklasse für das primitive "int".
 // int.Parse ist komplett in HCS implementiert – Zeichen für Zeichen über
-// den String-Indexer. Nur die Umwandlung int -> string bleibt ein
-// Intrinsic (ohne double-Zahlenkammern reicht das hier völlig).
+// den String-Indexer. int.ToString ebenfalls (div/mod + char-Arithmetik).
 namespace System
 {
     public class Int32
@@ -46,7 +45,23 @@ namespace System
             return negativ ? -wert : wert;
         }
 
-        // int -> string (rohe VM-Fähigkeit).
-        public override extern string ToString();
+        // int -> string: div/mod-Loop mit char-Arithmetik (rein HCS).
+        public override string ToString()
+        {
+            if (this == 0)
+            {
+                return "0";
+            }
+            bool negativ = this < 0;
+            int rest = negativ ? -this : this;
+            string erg = "";
+            while (rest > 0)
+            {
+                int ziffer = rest % 10;
+                erg = (char)('0' + ziffer) + erg;
+                rest = rest / 10;
+            }
+            return negativ ? "-" + erg : erg;
+        }
     }
 }

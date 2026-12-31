@@ -182,7 +182,41 @@ Umgesetzt in Phase B (alle mit End-to-End-Tests):
   `List<T>` implementiert sie; Zuweisung (`IEnumerable<int> x = liste`), virtueller
   Aufruf über das Interface, als Parametertyp, und `foreach` nutzen sie automatisch
 
-## 10b. BCL-Erweiterungen (Phase C – alle umgesetzt ✅)
+## 10b. Intrinsics-Migration (18 HCS-Übernahmen ✅)
+
+18 Operationen wurden von VM-Intrinsics zu reinen HCS-Implementierungen
+migriert — die BCL zeigt jetzt, wie String-Verarbeitung tatsächlich
+funktioniert (über char-Indexer und Konkatenation):
+
+| BCL-Methode | HCS-Implementierung |
+|---|---|
+| `String.ToUpper/ToLower` | char-Loop mit ASCII-Bereichsprüfung + Konkatenation |
+| `String.Contains` | `IndexOf(v) >= 0` |
+| `String.IndexOf` | Naive char-Such-Loop O(n·m) |
+| `String.Replace` | Inline-Such-Loop + Konkatenation |
+| `String.Trim` | Grenz-Suche + Substring |
+| `String.StartsWith/EndsWith` | char-Vergleichs-Loop |
+| `String.Split` | 2-Pass: Teile zählen + Substring-Array |
+| `String.CompareTo` | char-Vergleichs-Loop |
+| `Char.IsDigit/IsLetter/IsWhiteSpace` | ASCII-Bereichsprüfung |
+| `Math.Abs(double)` | `value < 0 ? -value : value` |
+| `Math.Floor/Ceiling/Round` | Cast-basiert bzw. `-Floor(-v)` / `Floor(v + 0.5)` |
+| `Int32.ToString` | div/mod-Loop mit char-Arithmetik |
+
+**Verbleibende 29 VM-Intrinsics** (alle irreduzibel):
+
+| Kategorie | Intrinsics |
+|---|---|
+| Konsole (5) | WriteLine, Write, ReadLine, WriteError, WriteErrorLine |
+| String-Roh (3) | get_Length, get_Item (char-Zugriff), Substring |
+| Typ (1) | Object.GetType |
+| Mathe (2) | Sqrt, Pow (IEEE-Gleitkomma) |
+| Zahlen (2) | Double.ToString, Double.Parse |
+| System (2) | GC.Collect, Environment.Exit |
+| IO (10) | File.ReadAllText/WriteAllText/ReadAllLines/Exists/Delete, Directory.* (5) |
+| Zufall (4) | Next, NextMax, NextRange, NextDouble |
+
+## 10c. BCL-Erweiterungen (Phase C – alle umgesetzt ✅)
 
 - ✅ `StringBuilder` (Append/AppendLine/Clear/ToString für string/int/double/bool/char/object)
 - ✅ **Datei-IO**: `System.IO.File` (ReadAllText/WriteAllText/ReadAllLines/Exists/Delete) und

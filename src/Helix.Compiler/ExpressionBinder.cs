@@ -513,6 +513,15 @@ public sealed class ExpressionBinder
             _diag.Add(DiagnosticSeverity.Error, "HX2067",
                 "'this' ist in statischen Methoden nicht verfügbar.", expr.Span);
         }
+
+        // Brückenklassen-Methoden: this verhält sich wie der entsprechende
+        // Primitive, damit Arithmetik und Vergleiche im Methodenrumpf
+        // funktionieren (z. B. "this == 0" in Int32.ToString).
+        if (ctx.CurrentType.FullName == "System.String") return _binder.StringType;
+        if (ctx.CurrentType.FullName == "System.Int32") return _binder.IntType;
+        if (ctx.CurrentType.FullName == "System.Double") return _binder.DoubleType;
+        if (ctx.CurrentType.FullName == "System.Char") return _binder.CharType;
+
         return ctx.CurrentType;
     }
 
