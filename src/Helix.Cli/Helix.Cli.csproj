@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Helix.Cli: Das Kommandozeilen-Tool "helix".
+    Befehle: new, build, run, debug, help, version.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Helix.Cli</RootNamespace>
+    <AssemblyName>helix</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Helix.Compiler/Helix.Compiler.csproj" />
+    <ProjectReference Include="../Helix.Runtime/Helix.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

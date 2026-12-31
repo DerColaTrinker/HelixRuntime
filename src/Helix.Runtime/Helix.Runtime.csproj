@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Helix.Runtime: Die virtuelle Maschine. Lädt .hxa-Archive, baut das
+    Typsystem auf und interpretiert den Bytecode. Enthält außerdem den
+    Heap mit Mark-and-Sweep-GC und die Intrinsics-Tabelle.
+  -->
+
+  <PropertyGroup>
+    <RootNamespace>Helix.Runtime</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Helix.Common/Helix.Common.csproj" />
+  </ItemGroup>
+
+</Project>

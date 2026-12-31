@@ -1,0 +1,15 @@
+<Project>
+  <!--
+    Gemeinsame Build-Eigenschaften für alle Helix-Projekte.
+    Hinweis: Ziel-Framework ist .NET 10 (LTS). Die Toolchain selbst ist in C#
+    geschrieben, damit Parser/Emitter/VM angenehm implementiert werden können.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>

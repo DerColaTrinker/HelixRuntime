@@ -1,0 +1,25 @@
+namespace Helix.Compiler;
+
+/// <summary>
+/// Eine Klassendeklaration mit Modifiern, optionalem Basistyp und Membern.
+/// </summary>
+public sealed class ClassDeclarationSyntax : SyntaxNode
+{
+    /// <summary>Die geschriebenen Modifier-Token (public, static, ...).</summary>
+    public List<HelixToken> Modifiers { get; } = new();
+
+    /// <summary>Klassenname.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Geschriebener Basisklassenname oder null.</summary>
+    public string? BaseName { get; set; }
+
+    /// <summary>Alle Member (Felder, Methoden, Konstruktoren, Properties).</summary>
+    public List<MemberDeclarationSyntax> Members { get; } = new();
+
+    /// <summary>Voll qualifizierter Name, vom Binder gesetzt (Namespace + Name).</summary>
+    public string FullName => _fullName;
+    private string _fullName = "";
+
+    public void SetFullName(string fullName) => _fullName = fullName;
+}

@@ -1,0 +1,45 @@
+namespace Helix.Common;
+
+/// <summary>
+/// Feste Konstanten des Helix-Dateiformats.
+/// Hier ist alles an einem Ort, damit Compiler und Runtime garantiert
+/// dieselben Werte verwenden.
+/// </summary>
+public static class HelixFormat
+{
+    /// <summary>Magische Bytes am Anfang einer .hxt-Typdatei ("HXT1").</summary>
+    public static readonly byte[] TypeFileMagic = { (byte)'H', (byte)'X', (byte)'T', (byte)'1' };
+
+    /// <summary>Aktuelle Version des Archivformats.</summary>
+    public const int FormatVersion = 1;
+
+    /// <summary>Dateiendung eines Helix-Archivs (Anwendung).</summary>
+    public const string AppExtension = ".hxa";
+
+    /// <summary>Dateiendung eines Helix-Archivs (Bibliothek).</summary>
+    public const string LibExtension = ".lib.hxa";
+
+    /// <summary>Dateiendung von HCS-Quellcode.</summary>
+    public const string SourceExtension = ".hx";
+
+    /// <summary>Name des Manifest-Eintrags im Archiv.</summary>
+    public const string ManifestEntry = "manifest.json";
+
+    /// <summary>Ordner für Typdateien innerhalb des Archivs.</summary>
+    public const string ClassesFolder = "classes/";
+
+    /// <summary>Ordner für eingebettete Bibliotheken innerhalb des Archivs.</summary>
+    public const string LibsFolder = "libs/";
+
+    /// <summary>Ordner für Quelltexte innerhalb des Archivs.</summary>
+    public const string SourceFolder = "src/";
+
+    /// <summary>Dateiname der Basisklassenbibliothek.</summary>
+    public const string BclFileName = "Helix.Bcl.lib.hxa";
+
+    /// <summary>Name der BCL im Manifest.</summary>
+    public const string BclName = "Helix.Bcl";
+
+    /// <summary>Versionsangabe der Toolchain (für Manifest und CLI).</summary>
+    public const string ToolVersion = "0.1.0";
+}

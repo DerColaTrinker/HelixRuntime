@@ -1,0 +1,71 @@
+namespace Helix.Compiler;
+
+/// <summary>Eine Methode (auch Konstruktoren und Property-Accessoren).</summary>
+public sealed class MethodSymbol : Symbol
+{
+    public override string Name { get; }
+    public override string KindName => "Methode";
+
+    /// <summary>Rückgabetyp.</summary>
+    public TypeSymbol ReturnType { get; }
+
+    /// <summary>Parameter, in Deklarationsreihenfolge.</summary>
+    public List<ParameterSymbol> Parameters { get; } = new();
+
+    /// <summary>Modifier.</summary>
+    public Helix.Common.MemberFlags Flags { get; set; }
+
+    /// <summary>Die deklarierende Klasse.</summary>
+    public TypeSymbol Owner { get; }
+
+    /// <summary>Der Rumpf (bei abstract/extern null).</summary>
+    public BlockSyntax? Body { get; }
+
+    /// <summary>Bei Konstruktoren: Argumente des expliziten ": base(...)"-Aufrufs.</summary>
+    public List<ExpressionSyntax>? BaseArguments { get; set; }
+
+    /// <summary>Lokale Variablen des Rumpfs (vom Binder erzeugt, Slots zugewiesen).</summary>
+    public List<LocalSymbol> Locals { get; } = new();
+
+    /// <summary>Instanz-Feld-Initialisierer (nur bei Konstruktoren; Literale).</summary>
+    public List<(FieldSymbol Field, ExpressionSyntax Value)> InstanceInitializers { get; } = new();
+
+    /// <summary>Statische Feld-Initialisierer (nur bei .cctor; Literale).</summary>
+    public List<(FieldSymbol Field, ExpressionSyntax Value)> StaticInitializers { get; } = new();
+
+    /// <summary>Anzahl lokaler Slots insgesamt (this + Parameter + Locals).</summary>
+    public int TotalLocalSlots { get; set; }
+
+    /// <summary>Namen + Slots aller Parameter/Lokalen (Debug-Info, vom Binder gefüllt).</summary>
+    public List<(int Slot, string Name)> LocalNameList { get; } = new();
+
+    /// <summary>Vom Binder aufgelöster Basisklassen-Konstruktor (bei Konstruktoren).</summary>
+    public MethodSymbol? ResolvedBaseCtor { get; set; }
+
+    public MethodSymbol(string name, TypeSymbol returnType, Helix.Common.MemberFlags flags, TypeSymbol owner, BlockSyntax? body)
+    {
+        Name = name;
+        ReturnType = returnType;
+        Flags = flags;
+        Owner = owner;
+        Body = body;
+    }
+
+    public bool IsStatic => Flags.HasFlag(Helix.Common.MemberFlags.Static);
+    public bool IsVirtual => Flags.HasFlag(Helix.Common.MemberFlags.Virtual);
+    public bool IsAbstract => Flags.HasFlag(Helix.Common.MemberFlags.Abstract);
+    public bool IsOverride => Flags.HasFlag(Helix.Common.MemberFlags.Override);
+    public bool IsExtern => Flags.HasFlag(Helix.Common.MemberFlags.Extern);
+    public bool IsPublic => Flags.HasFlag(Helix.Common.MemberFlags.Public);
+
+    /// <summary>Konstruktor? (Name-Konvention der Runtime)</summary>
+    public bool IsConstructor => Name == ".ctor";
+
+    /// <summary>Statischer Konstruktor? (Name-Konvention der Runtime)</summary>
+    public bool IsStaticConstructor => Name == ".cctor";
+
+    /// <summary>Typverweise der Parameter als Stringliste (fürs Archivformat).</summary>
+    public List<string> ParamTypeRefs => Parameters.Select(p => p.Type.FullName).ToList();
+
+    public override string ToString() => $"{Owner.FullName}::{Name}";
+}

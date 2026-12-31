@@ -1,0 +1,58 @@
+namespace Helix.Compiler;
+
+/// <summary>
+/// Der Bindungskontext beschreibt, "wo" der Binder sich gerade befindet:
+/// welcher Typ, welche Methode, statisch oder instanz, welche Namespaces
+/// und usings gelten. Wird beim Durchlaufen des Baums mitgeschleppt.
+/// </summary>
+public sealed class BindingContext
+{
+    /// <summary>Der Typ, dessen Member gerade gebunden werden.</summary>
+    public TypeSymbol CurrentType { get; set; } = null!;
+
+    /// <summary>Die Methode, deren Rumpf gerade gebunden wird.</summary>
+    public MethodSymbol CurrentMethod { get; set; } = null!;
+
+    /// <summary>Namespace-Kette, innerste zuerst (für Namensauflösung).</summary>
+    public List<string> NamespaceChain { get; } = new();
+
+    /// <summary>Usings der Datei, in der die Methode steht.</summary>
+    public List<string> Usings { get; } = new();
+
+    /// <summary>Lokale Variablen des aktuellen Gültigkeitsbereichs (flach pro Methode).</summary>
+    public Dictionary<string, LocalSymbol> Locals { get; private set; } = new();
+
+    /// <summary>Sichert den aktuellen lokalen Geltungsbereich (für Blöcke/Schleifen).</summary>
+    public Dictionary<string, LocalSymbol> SnapshotLocals() => new(Locals);
+
+    /// <summary>Stellt einen gesicherten Geltungsbereich wieder her.</summary>
+    public void RestoreLocals(Dictionary<string, LocalSymbol> snapshot) => Locals = snapshot;
+
+    /// <summary>
+    /// Deklariert eine lokale Variable: in den Geltungsbereich aufnehmen UND
+    /// sofort in die Debug-Liste der Methode schreiben (der Geltungsbereich
+    /// verfällt am Blockende, der Slot und Name bleiben aber gültig).
+    /// </summary>
+    public void DeclareLocal(LocalSymbol symbol)
+    {
+        Locals[symbol.Name] = symbol;
+        CurrentMethod.LocalNameList.Add((symbol.Slot, symbol.Name));
+    }
+
+    /// <summary>Verschachtelungstiefe von Schleifen (für break/continue).</summary>
+    public int LoopDepth { get; set; }
+
+    /// <summary>Nächster freier Slot für lokale Variablen (wächst während des Bindens).</summary>
+    public int NextSlot { get; set; }
+
+    /// <summary>true, wenn "this" verfügbar ist (Instanzmethode/Konstruktor).</summary>
+    public bool HasThis => !CurrentMethod.IsStatic;
+
+    /// <summary>Kopie für Unterblöcke (z. B. for-Schleifen-Initialisierer).</summary>
+    public BindingContext Clone()
+    {
+        var copy = (BindingContext)MemberwiseClone();
+        copy.Locals = new Dictionary<string, LocalSymbol>(Locals);
+        return copy;
+    }
+}

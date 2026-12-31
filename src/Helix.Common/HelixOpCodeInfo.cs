@@ -1,0 +1,29 @@
+namespace Helix.Common;
+
+/// <summary>
+/// Statische Informationen zu den Opcodes: wie viele Bytes Operanden jede
+/// Instruktion hinter dem Opcode-Byte belegt. Die Runtime braucht das zum
+/// Dekodieren, der Emitter zum Berechnen von Sprungzielen.
+/// </summary>
+public static class HelixOpCodeInfo
+{
+    /// <summary>
+    /// Liefert die Größe der Operanden (in Bytes) hinter dem Opcode-Byte.
+    /// Sprünge benutzen absolute u32-Ziele, Referenzen sind u32-Indizes in
+    /// die Tabellen der Typdatei, lokale Variablen u16-Slots.
+    /// </summary>
+    public static int OperandSize(HelixOpCode op) => op switch
+    {
+        HelixOpCode.LdcI4 => 4,                       // int32
+        HelixOpCode.LdcStr => 4,                      // u32 String-Index
+        HelixOpCode.LdLoc or HelixOpCode.StLoc
+            or HelixOpCode.LdArg or HelixOpCode.StArg => 2,   // u16 Slot
+        HelixOpCode.Br or HelixOpCode.BrTrue or HelixOpCode.BrFalse => 4, // u32 Ziel
+        HelixOpCode.LdFld or HelixOpCode.StFld
+            or HelixOpCode.LdSFld or HelixOpCode.StSFld => 4, // u32 Feld-Referenz
+        HelixOpCode.NewArr or HelixOpCode.CastClass or HelixOpCode.IsInst => 4, // u32 Typ-Referenz
+        HelixOpCode.NewObj or HelixOpCode.Call or HelixOpCode.CallVirt => 4,    // u32 Methoden-Referenz
+        HelixOpCode.CallIntr => 4,                    // u32 String-Index (Intrinsic-Name)
+        _ => 0,
+    };
+}

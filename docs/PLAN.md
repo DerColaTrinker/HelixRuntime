@@ -1,0 +1,159 @@
+# Helix – Projektplan
+
+Dieses Dokument hält den gesamten Entwurf des Projekts fest: die Entscheidungen,
+die Architektur und die Umsetzungsreihenfolge (Phase 1–8). Es dient als
+Lern- und Referenzdokument.
+
+---
+
+## 1. Vision
+
+**Helix** ist eine eigene Laufzeitumgebung (VM) mit eigener Programmiersprache
+**HCS (Helix-C#)**. Das Projekt ist bewusst an Java und .NET angelehnt und
+dient dem Lernen: Wie funktioniert ein Compiler? Wie funktioniert eine VM?
+Wie funktioniert Garbage Collection? Wie debuggt man Bytecode?
+
+Die Sprache HCS orientiert sich an **C# 1.0**. Für die erste Version (v1) ist
+der Sprachumfang bewusst klein gehalten – es reicht, wenn ein Programm
+vollständig kompiliert und ausgeführt werden kann.
+
+## 2. Zentrale Entscheidungen
+
+| Thema | Entscheidung |
+|---|---|
+| Umsetzungssprache der Toolchain | C# / .NET (SDK 10, LTS) |
+| Name der Sprache | **HCS (Helix-C#)**, Dateiendung `.hx` |
+| Sprachumfang v1 | Nur was zum Ausführen eines Programms nötig ist: Klassen, Vererbung, Modifier, Properties, Arrays, Ausnahmen, Kontrollfluss. **Keine** Delegates, keine Pointer, keine Generics, keine Interfaces, keine structs (alles Roadmap) |
+| Speicherverwaltung | Einfacher **Mark-and-Sweep**-GC (Stop-the-world, Schwellwert-getriggert) |
+| Bytecode | Einfacher **stapelbasierter** Bytecode (~40 Opcodes) |
+| Programmformat | ZIP-Archiv `.hxa` (an JAR angelehnt) |
+| Archiv-Typen | Anwendung `<name>.hxa` (`type: app`, Entry-Point) und Bibliothek `<name>.lib.hxa` (`type: lib`) |
+| Referenzen | Standard: externe Kopie nach `bin/libs/`; Opt-in `--embed` bettet referenzierte Archive ein |
+| Auflösungs-Priorität | Externe Bibliothek überschreibt eingebettete Kopie gleichen Namens; danach BCL aus dem SDK-Verzeichnis (wird nie eingebettet) |
+| Typkonflikte | Gleicher voller Typname in zwei Archiven = Fehler |
+| Dependency-Auflösung v1 | Keine transitiven Abhängigkeiten, kein Versions-Solver – Referenzen sind eine Dateiliste |
+| Debugger | REPL: Breakpoints, step/next/finish, backtrace, locals, print, list |
+| Build-System | Konvention statt Projektdatei: `src/` als Quellordner, Ausgabename = Ordnername, `libs/` für Referenzen |
+| BCL | In HCS selbst geschrieben (`bcl/`), wird zu `Helix.Bcl.lib.hxa` kompiliert; native Funktionen der Runtime werden über `extern`-Methoden (Intrinsics) erreicht |
+| Kommentare | Quellcodekommentare auf Deutsch (Lernprojekt) |
+| C#-Konvention | Pro C#-Type eine eigene Datei |
+
+## 3. Architektur
+
+```
+HelixRuntime/
+├── src/
+│   ├── Helix.Common/     # Geteilte Grundlagen: Opcodes, .hxa/.hxt-Format, Reader/Writer
+│   ├── Helix.Compiler/   # Lexer → Parser (AST) → Binder (Semantik) → Emitter (Bytecode)
+│   ├── Helix.Runtime/    # VM: Interpreter, Heap + GC, Typsystem, Intrinsics
+│   └── Helix.Cli/        # Das Tool „helix": new, build, run, debug
+├── bcl/                  # Basisklassenbibliothek in HCS (System.Object, Console, ...)
+├── tests/                # HCS-Testprogramme + eigener Test-Runner (kein NuGet nötig)
+├── docs/                 # Dieser Plan, Sprachreferenz, Formatdokumentation
+├── publish.sh / .cmd     # Erzeugt publish/<rid> mit helix-Binary + BCL
+└── Helix.sln
+```
+
+Abhängigkeitsrichtungen: `Cli → Compiler → Common`, `Cli → Runtime → Common`.
+Compiler und Runtime teilen sich ausschließlich das Format (Common) – genau wie
+bei Java der Compiler (javac) und die JVM nur die .class-Dateien teilen.
+
+## 4. Das Archivformat (.hxa)
+
+Ein `.hxa` ist ein ZIP-Archiv:
+
+```
+manifest.json              – Name, Version, Typ (app|lib), Entry-Point
+classes/<Typname>.hxt      – pro Klasse eine Binärdatei (Metadaten + Bytecode + Debug-Infos)
+src/<Pfad>.hx              – Quelltexte (für Debugger/Anzeige, optional)
+libs/<name>.lib.hxa        – eingebettete Bibliotheken (nur bei --embed)
+```
+
+Eine `.hxt`-Typdatei enthält: Typname, Flags, Basistyp, Felder, Methoden
+(Signatur, Flags, lokale Variablen, Bytecode, Ausnahmetabellen, Zeilentabelle,
+lokale Variablennamen), Properties sowie String-/Methoden-/Feld-Referenztabellen.
+
+**Debug-Infos liegen direkt in der Typdatei** (statt separater `debug/`-Einträge),
+damit eine Klasse mit einem einzigen Lesevorgang komplett geladen ist.
+
+## 5. Der Bytecode (Überblick)
+
+Stapelbasiert, Operanten sind absolute Offsets. Wichtige Gruppen:
+
+- **Konstanten/Lokale:** `LdcI4`, `LdcStr`, `LdcNull`, `LdLoc`, `StLoc`, `LdArg`, `StArg`
+- **Arithmetik/Vergleich:** `Add` (auch String-Verkettung), `Sub`, `Mul`, `Div`, `Mod`, `Neg`, `Eq`, `Ne`, `Lt`, `Gt`, `Le`, `Ge`
+- **Steuerfluss:** `Br`, `BrTrue`, `BrFalse`, `Ret`
+- **Objekte:** `NewObj`, `LdFld`, `StFld`, `LdSFld`, `StSFld`, `CastClass`, `IsInst`
+- **Arrays:** `NewArr`, `LdElem`, `StElem`, `LdLen`
+- **Aufrufe:** `Call` (statisch), `CallVirt` (virtuell), `CallIntr` (Intrinsics)
+- **Ausnahmen:** `Throw` + Ausnahmetabelle pro Methode (try-Bereich → Handler)
+
+Virtueller Dispatch läuft über Namen + Parametertypen von der tatsächlichen
+Laufzeitklasse aufwärts. Überschatten ohne `override` ist verboten, daher ist
+das eindeutig.
+
+## 6. Garbage Collection
+
+- Der Heap verwaltet `HelixObject`- und `HelixArray`-Instanzen in einer Liste.
+- Strings sind unveränderlich und werden von der .NET-GC verwaltet (bewusste
+  Vereinfachung – ein Lernkommentar im Code erklärt das).
+- Triggern: Schwellwert an Allokationen oder `System.GC.Collect()`.
+- Mark-Phase: iterative Markierung von den Roots (alle Frames: Operandenstapel
+  + Locals, statische Felder, Temp-Roots der VM).
+- Sweep-Phase: nicht markierte Objekte aus der Liste entfernen.
+
+## 7. Die CLI (`helix`)
+
+| Befehl | Bedeutung |
+|---|---|
+| `helix new <name>` | Projektskelett mit `src/Main.hx` (`--lib` für Bibliotheken) |
+| `helix build [pfad]` | Kompiliert `src/**/*.hx` (oder `*.hx` direkt) → `bin/<name>.hxa`; `--lib` → `.lib.hxa`; `--embed`; `--ref <datei>`; `--bcl <datei>` |
+| `helix run <app.hxa> [-- args]` | Baut das Archiv-Set (App + libs + BCL) und führt aus; Rückgabewert von `Main` wird Exit-Code |
+| `helix debug <app.hxa>` | Interaktiver REPL-Debugger |
+| `helix help` / `helix version` | Hilfe / Version |
+
+Referenzen beim Build: `--ref`-Angaben + `libs/*.lib.hxa` im Projekt +
+implizit die BCL. Nach dem Build werden referenzierte Bibliotheken (außer der
+BCL) nach `bin/libs/` kopiert.
+
+## 8. Die Basisklassenbibliothek (v1)
+
+In HCS geschrieben: `System.Object`, `System.Console`, `System.Math`,
+`System.GC`, `System.Exception` (+ abgeleitete Standardausnahmen),
+`System.Type`, `System.Convert`, `System.Environment`,
+`System.Collections.ArrayList` sowie die Brückenklassen `System.String` und
+`System.Int32`, über die die Primitives ihre Member bekommen.
+
+**Intrinsics so klein wie möglich:** Nur rohe VM-Fähigkeiten sind der Runtime
+vorbehalten – Konsole (WriteLine/Write/ReadLine), `GC.Collect`,
+`Environment.Exit`, `Object.GetType` (Typinformation), die rohen
+String-Operationen (Length, Substring, ToUpper, … – ohne char-Typ kann HCS
+Zeichen nicht direkt lesen) und `Int32.ToString` (int → string).
+Alles Weitere steht in HCS: `int.Parse` (zeichenweise über Substring),
+`Math.Abs/Min/Max`, `Convert.*`, `String.IsNullOrEmpty`, `Object.ToString`
+(über `GetType().Name`) und `Object.Equals` (über `==`).
+
+## 9. Umsetzungsreihenfolge (Phase 1–8) – Status: umgesetzt ✅
+
+1. ✅ **Solution-Skelett + CLI-Grundgerüst** – Projekte, Befehls-Dispatch, Hilfe.
+2. ✅ **Format + Reader/Writer (`Helix.Common`)** – manifest.json, .hxt-Binärformat, ZIP-Archiv.
+3. ✅ **Lexer + Parser** – Token, AST, Diagnosen mit Datei/Zeile.
+4. ✅ **Binder + Emitter + Runtime-Kern** – Semantik, Bytecode, VM, erster `helix run` („Hallo Welt").
+5. ✅ **Mark-and-Sweep-GC** – Heap, Roots, Trigger, `GC.Collect()`.
+6. ✅ **Sprachausbau (im reduzierten Umfang)** – Modifier (public/private/internal/protected, static, virtual, override, abstract, sealed, readonly, const, extern), Properties (auch Auto-Properties und Indexer), Arrays, `is`/Casts, String-Operationen, statische Konstruktoren.
+7. ✅ **Ausnahmen + Debug-Infos + REPL-Debugger** – try/catch, Laufzeitfehler als HCS-Ausnahmen, Breakpoints/Step/Locals/Print/List/Backtrace.
+8. ✅ **BCL + Publish + Tests** – bcl/ in HCS, publish.sh/.cmd → `publish/<rid>/`, eigener Test-Runner (22 Tests, alle bestanden) mit End-to-End-Programmen.
+
+Ergänzt während der Umsetzung: der Befehl `helix dump` (Archiv-Inspektor
+mit Bytecode-Disassembler) – zeigt das Format offen und hilft beim Lernen
+und Fehlersuchen.
+
+## 10. Bewusst zurückgestellt (Roadmap)
+
+- Delegates & Events (ausdrücklich erstmal weggelassen)
+- Pointer/unsafe (ausdrücklich weggelassen)
+- Generics (Ziel: reified, wie .NET)
+- Interfaces, structs, Enums, Operatoren-Overloading
+- `finally`, `using`, `switch`, `do/while`, ternäre Details
+- Mehr Primitive (long, double, char), mehr Collections (Hashtable), Datei-IO, Threading
+- Transitiver Referenz-Resolver und Versionierung der Bibliotheken

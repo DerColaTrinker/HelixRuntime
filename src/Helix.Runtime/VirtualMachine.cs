@@ -1,0 +1,829 @@
+using System.Globalization;
+using Helix.Common;
+
+namespace Helix.Runtime;
+
+/// <summary>
+/// Die virtuelle Maschine: interpretiert den Helix-Bytecode.
+///
+/// Architektur-Überblick:
+///  - Jede Methodenausführung bekommt einen <see cref="Frame"/> (Locals,
+///    Auswertungsstapel, Programmzähler). Die Helix-Aufrufkette liegt als
+///    explizite Frame-Liste vor – das ist zugleich die Wurzelmenge des GC.
+///  - Werte sind .NET-Objekte: int, bool, string sind .NET-Primitive,
+///    Helix-Klassen sind <see cref="HelixInstance"/>, Arrays <see cref="HelixArray"/>.
+///  - Ausnahmen: Der Throw-Opcode erzeugt ein <see cref="HelixThrowSignal"/>,
+///    das durch die Frames nach oben wandert, bis eine catch-Klausel der
+///    Ausnahmetabellen passt.
+///  - GC: Der Heap sammelt Mark-and-Sweep; Roots sind Frames, statische
+///    Felder und die Temp-Roots der VM.
+/// </summary>
+public sealed class VirtualMachine
+{
+    public const int MaxCallDepth = 2000;
+
+    public ArchiveSet Archives { get; }
+    public Heap Heap { get; } = new();
+    public IntrinsicRegistry Intrinsics { get; } = new();
+
+    /// <summary>Ausgabe der Konsole-Intrinsics (in Tests umleitbar).</summary>
+    public TextWriter Out { get; set; } = Console.Out;
+
+    /// <summary>Fehlerausgabe (Stack Traces unbehandelter Ausnahmen).</summary>
+    public TextWriter Error { get; set; } = Console.Error;
+
+    /// <summary>Eingabe für Console.ReadLine.</summary>
+    public TextReader In { get; set; } = Console.In;
+
+    /// <summary>Debugger-Controller (null = normale Ausführung).</summary>
+    public DebugController? Debug { get; set; }
+
+    // Die Helix-Aufrufkette (wichtig für GC-Roots, Debugger und Traces):
+    private readonly List<Frame> _frames = new();
+
+    // Temporäre GC-Roots für Werte außerhalb von Frames (z. B. String-Verkettung):
+    private readonly List<object?> _tempRoots = new();
+
+    public VirtualMachine(ArchiveSet archives)
+    {
+        Archives = archives;
+        Heap.SetRootsProvider(GetGcRoots);
+        BuiltinIntrinsics.RegisterAll(Intrinsics, this);
+    }
+
+    // ==================================================================
+    // Programmausführung
+    // ==================================================================
+
+    /// <summary>
+    /// Findet den Einstiegspunkt und führt das Programm aus.
+    /// Der Rückgabewert von Main (int) wird zum Exit-Code; eine unbehandelte
+    /// Ausnahme erzeugt Exit-Code 1 und einen Stack Trace auf der Fehlerausgabe.
+    /// </summary>
+    public ExecutionResult RunProgram(ArchiveReader app, string[] args)
+    {
+        try
+        {
+            var entry = FindEntryPoint(Archives, app);
+            if (entry is null)
+            {
+                Error.WriteLine("Kein Einstiegspunkt gefunden (statische Main-Methode fehlt).");
+                return new ExecutionResult { ExitCode = 1, UncaughtException = true };
+            }
+
+            // Argumente als string[]-Array für Main aufbereiten.
+            var argsArray = Heap.AllocateArray("string", args.Length);
+            for (int i = 0; i < args.Length; i++) argsArray.Data[i] = args[i];
+            _tempRoots.Add(argsArray);
+
+            object? result = ExecuteMethod(entry, entry.ParamTypeRefs.Length == 0
+                ? Array.Empty<object?>()
+                : new object?[] { argsArray });
+
+            _tempRoots.RemoveAt(_tempRoots.Count - 1);
+
+            int exitCode = result is int code ? code : 0;
+            return new ExecutionResult { ExitCode = exitCode };
+        }
+        catch (ProcessExitSignal exit)
+        {
+            return new ExecutionResult { ExitCode = exit.Code };
+        }
+        catch (HelixThrowSignal signal)
+        {
+            string summary = ToDisplayString(signal.Exception);
+            Error.WriteLine("Unbehandelte Ausnahme: " + summary);
+            foreach (var entry in signal.Trace)
+            {
+                Error.WriteLine(entry.Format());
+            }
+            return new ExecutionResult
+            {
+                ExitCode = 1,
+                UncaughtException = true,
+                ExceptionSummary = summary,
+            };
+        }
+        catch (HelixRuntimeException ex)
+        {
+            Error.WriteLine("Laufzeitfehler: " + ex.Message);
+            return new ExecutionResult { ExitCode = 1, UncaughtException = true };
+        }
+    }
+
+    /// <summary>Sucht die statische Main-Methode (Manifest-Angabe oder Suche).</summary>
+    public static RuntimeMethod? FindEntryPoint(ArchiveSet archives, ArchiveReader app)
+    {
+        string? entryRef = app.Manifest.EntryPoint;
+        if (entryRef != null)
+        {
+            int sep = entryRef.IndexOf("::", StringComparison.Ordinal);
+            if (sep > 0)
+            {
+                string typeName = entryRef[..sep];
+                string methodName = entryRef[(sep + 2)..];
+                var type = archives.FindType(typeName);
+                // Exakte Signatur zuerst; daneben zählt jede statische Methode
+                // dieses Namens (Main darf 0 Parameter oder string[] haben).
+                return type?.FindMethod(methodName, Array.Empty<string>())
+                       ?? type?.Methods.FirstOrDefault(m => m.Name == methodName && m.IsStatic);
+            }
+        }
+
+        // Suche in allen Archiven nach einer statischen Main-Methode.
+        foreach (var archive in archives.Archives)
+        {
+            foreach (string typeName in archive.TypeNames)
+            {
+                var type = archives.FindType(typeName);
+                var method = type?.Methods.FirstOrDefault(m =>
+                    m.Name == "Main" && m.IsStatic && m.Code != null);
+                if (method != null) return method;
+            }
+        }
+        return null;
+    }
+
+    // ==================================================================
+    // Methodenausführung
+    // ==================================================================
+
+    /// <summary>
+    /// Führt eine Methode aus (rekursiv für Aufrufe). Die Ausnahmebehandlung:
+    /// Wirft eine Methode, versucht DIESER Frame zu fangen; klappt das nicht,
+    /// wandert das Signal zum Aufrufer.
+    /// </summary>
+    public object? ExecuteMethod(RuntimeMethod method, object?[] argsIncludingThis)
+    {
+        if (_frames.Count >= MaxCallDepth)
+        {
+            throw new HelixRuntimeException(
+                "Stapelüberlauf: Die maximale Aufruftiefe (" + MaxCallDepth + ") wurde überschritten.");
+        }
+
+        var frame = new Frame(method, argsIncludingThis);
+        _frames.Add(frame);
+        try
+        {
+            // Schleife statt Rückkehr aus dem catch: Der fortgesetzte RunLoop
+            // bleibt so weiterhin durch DIESEN Frame-Handler geschützt (mehrere
+            // try/catch-Blöcke nacheinander in einer Methode funktionieren).
+            while (true)
+            {
+                try
+                {
+                    return RunLoop(frame);
+                }
+                catch (HelixThrowSignal signal)
+                {
+                    var handler = FindHandler(frame, signal);
+                    if (handler == null)
+                    {
+                        throw; // dieser Frame fängt nicht – Signal wandert zum Aufrufer
+                    }
+                    frame.Sp = handler.HandlerStackDepth;
+                    frame.Push(signal.Exception);
+                    frame.Pc = handler.HandlerStart;
+                    // Schleifenkopf: Ausführung ab dem Handler fortsetzen.
+                }
+            }
+        }
+        finally
+        {
+            _frames.RemoveAt(_frames.Count - 1);
+        }
+    }
+
+    /// <summary>Findet den passenden catch-Handler (kleinster umschließender Bereich gewinnt).</summary>
+    private ExceptionTableEntry? FindHandler(Frame frame, HelixThrowSignal signal)
+    {
+        int offset = ReferenceEquals(frame, signal.OriginFrame) ? signal.OriginOffset : frame.LastInstrStart;
+        ExceptionTableEntry? best = null;
+        foreach (var entry in frame.Method.Exceptions)
+        {
+            if (offset < entry.TryStart || offset >= entry.TryEnd) continue;
+            if (entry.CatchTypeRefIndex >= 0)
+            {
+                var catchType = frame.Method.DeclaringType.ResolveTypeRef(Archives, entry.CatchTypeRefIndex);
+                if (catchType is null || !catchType.IsAssignableFrom(signal.Exception.Type)) continue;
+            }
+            if (best == null ||
+                (entry.TryEnd - entry.TryStart) < (best.TryEnd - best.TryStart))
+            {
+                best = entry;
+            }
+        }
+        return best;
+    }
+
+    // ==================================================================
+    // Der Interpreter-Loop
+    // ==================================================================
+
+    private object? RunLoop(Frame frame)
+    {
+        var code = frame.Method.Code!;
+        var declaringType = frame.Method.DeclaringType;
+
+        while (true)
+        {
+            frame.LastInstrStart = frame.Pc;
+            var op = (HelixOpCode)code[frame.Pc++];
+
+            if (Debug != null && Debug.CheckStop(this, frame, op))
+            {
+                // Der Debugger hat angehalten und die Steuerung übernommen;
+                // nach der Rückkehr läuft die Ausführung normal weiter.
+            }
+
+            switch (op)
+            {
+                // ---- Stapel ----
+                case HelixOpCode.Nop:
+                    break;
+                case HelixOpCode.Pop:
+                    frame.Sp--;
+                    break;
+                case HelixOpCode.Dup:
+                    frame.Push(frame.Stack[frame.Sp - 1]);
+                    break;
+
+                // ---- Konstanten ----
+                case HelixOpCode.LdcI4:
+                    frame.Push(ReadI4(frame));
+                    break;
+                case HelixOpCode.LdcStr:
+                    frame.Push(declaringType.Strings[ReadU32(frame)]);
+                    break;
+                case HelixOpCode.LdcNull:
+                    frame.Push(null);
+                    break;
+                case HelixOpCode.LdcTrue:
+                    frame.Push(true);
+                    break;
+                case HelixOpCode.LdcFalse:
+                    frame.Push(false);
+                    break;
+
+                // ---- Lokale/Argumente ----
+                case HelixOpCode.LdLoc:
+                case HelixOpCode.LdArg:
+                    {
+                        int slot = ReadU16(frame);
+                        if (slot >= frame.Locals.Length)
+                            throw new HelixRuntimeException(
+                                $"Ungültiger Slot {slot} in {declaringType.FullName}::{frame.Method.Name} (Lokale: {frame.Locals.Length}).");
+                        frame.Push(frame.Locals[slot]);
+                        break;
+                    }
+                case HelixOpCode.StLoc:
+                case HelixOpCode.StArg:
+                    {
+                        int slot = ReadU16(frame);
+                        if (slot >= frame.Locals.Length)
+                            throw new HelixRuntimeException(
+                                $"Ungültiger Slot {slot} in {declaringType.FullName}::{frame.Method.Name} (Lokale: {frame.Locals.Length}).");
+                        frame.Locals[slot] = frame.Pop();
+                        break;
+                    }
+
+                // ---- Arithmetik ----
+                case HelixOpCode.Add:
+                    {
+                        object? r = frame.Pop(), l = frame.Pop();
+                        if (l is string || r is string)
+                        {
+                            frame.Push(ValueToStringForConcat(l) + ValueToStringForConcat(r));
+                        }
+                        else if (l is int li && r is int ri)
+                        {
+                            frame.Push(unchecked(li + ri));
+                        }
+                        else
+                        {
+                            ThrowRuntime(frame, "System.InvalidOperationException",
+                                $"Der Operator '+' ist für diese Werte nicht definiert.");
+                        }
+                        break;
+                    }
+                case HelixOpCode.Sub:
+                case HelixOpCode.Mul:
+                case HelixOpCode.Div:
+                case HelixOpCode.Mod:
+                    {
+                        int r = RequireInt(frame, frame.Pop(), op);
+                        int l = RequireInt(frame, frame.Pop(), op);
+                        frame.Push(op switch
+                        {
+                            HelixOpCode.Sub => unchecked(l - r),
+                            HelixOpCode.Mul => unchecked(l * r),
+                            HelixOpCode.Div => l == int.MinValue && r == -1 ? l : (r == 0 ? ThrowDivideByZero(frame) : l / r),
+                            _ => r == 0 ? ThrowDivideByZero(frame) : l % r,
+                        });
+                        break;
+                    }
+                case HelixOpCode.Neg:
+                    frame.Push(-RequireInt(frame, frame.Pop(), op));
+                    break;
+
+                // ---- Vergleiche ----
+                case HelixOpCode.Eq:
+                    {
+                        object? r = frame.Pop(), l = frame.Pop();
+                        frame.Push(ValuesEqual(l, r));
+                        break;
+                    }
+                case HelixOpCode.Ne:
+                    {
+                        object? r = frame.Pop(), l = frame.Pop();
+                        frame.Push(!ValuesEqual(l, r));
+                        break;
+                    }
+                case HelixOpCode.Lt:
+                case HelixOpCode.Gt:
+                case HelixOpCode.Le:
+                case HelixOpCode.Ge:
+                    {
+                        int r = RequireInt(frame, frame.Pop(), op);
+                        int l = RequireInt(frame, frame.Pop(), op);
+                        frame.Push(op switch
+                        {
+                            HelixOpCode.Lt => l < r,
+                            HelixOpCode.Gt => l > r,
+                            HelixOpCode.Le => l <= r,
+                            _ => l >= r,
+                        });
+                        break;
+                    }
+
+                // ---- Steuerfluss ----
+                case HelixOpCode.Br:
+                    frame.Pc = ReadU32(frame);
+                    break;
+                case HelixOpCode.BrTrue:
+                    {
+                        int target = ReadU32(frame);
+                        if (frame.Pop() is true) frame.Pc = target;
+                        break;
+                    }
+                case HelixOpCode.BrFalse:
+                    {
+                        int target = ReadU32(frame);
+                        if (frame.Pop() is not true) frame.Pc = target;
+                        break;
+                    }
+
+                // ---- Felder ----
+                case HelixOpCode.LdFld:
+                    {
+                        var field = declaringType.ResolveFieldRef(Archives, ReadU32(frame))!;
+                        var receiver = frame.Pop();
+                        if (receiver is null)
+                            ThrowRuntime(frame, "System.NullReferenceException", "Zugriff auf ein Feld von 'null'.");
+                        if (receiver is not HelixInstance receiverInstance)
+                            throw new HelixRuntimeException(
+                                $"Feldzugriff '{field.DeclaringType.FullName}::{field.Name}' auf einen Nicht-Objekt-Wert in {declaringType.FullName}::{frame.Method.Name}.");
+                        frame.Push(receiverInstance.Fields[field.Slot]);
+                        break;
+                    }
+                case HelixOpCode.StFld:
+                    {
+                        var field = declaringType.ResolveFieldRef(Archives, ReadU32(frame))!;
+                        object? value = frame.Pop();
+                        var receiver = frame.Pop();
+                        if (receiver is null)
+                            ThrowRuntime(frame, "System.NullReferenceException", "Zugriff auf ein Feld von 'null'.");
+                        if (receiver is not HelixInstance receiverInstance)
+                            throw new HelixRuntimeException(
+                                $"Feldzugriff '{field.DeclaringType.FullName}::{field.Name}' auf einen Nicht-Objekt-Wert in {declaringType.FullName}::{frame.Method.Name}.");
+                        receiverInstance.Fields[field.Slot] = value;
+                        break;
+                    }
+                case HelixOpCode.LdSFld:
+                    {
+                        var field = declaringType.ResolveFieldRef(Archives, ReadU32(frame))!;
+                        field.DeclaringType.EnsureInitialized(this);
+                        frame.Push(field.DeclaringType.StaticStorage[field.StaticSlot]);
+                        break;
+                    }
+                case HelixOpCode.StSFld:
+                    {
+                        var field = declaringType.ResolveFieldRef(Archives, ReadU32(frame))!;
+                        field.DeclaringType.EnsureInitialized(this);
+                        field.DeclaringType.StaticStorage[field.StaticSlot] = frame.Pop();
+                        break;
+                    }
+
+                // ---- Arrays ----
+                case HelixOpCode.NewArr:
+                    {
+                        string elemTypeRef = declaringType.TypeRefs[ReadU32(frame)];
+                        int length = RequireInt(frame, frame.Pop(), op);
+                        if (length < 0)
+                            ThrowRuntime(frame, "System.IndexOutOfRangeException", "Die Array-Größe darf nicht negativ sein.");
+                        frame.Push(Heap.AllocateArray(elemTypeRef, length));
+                        break;
+                    }
+                case HelixOpCode.LdElem:
+                    {
+                        int index = RequireInt(frame, frame.Pop(), op);
+                        var array = RequireArray(frame, frame.Pop());
+                        if (index < 0 || index >= array.Length)
+                            ThrowRuntime(frame, "System.IndexOutOfRangeException",
+                                $"Der Index {index} liegt außerhalb des Bereichs (0 bis {array.Length - 1}).");
+                        frame.Push(array.Data[index]);
+                        break;
+                    }
+                case HelixOpCode.StElem:
+                    {
+                        object? value = frame.Pop();
+                        int index = RequireInt(frame, frame.Pop(), op);
+                        var array = RequireArray(frame, frame.Pop());
+                        if (index < 0 || index >= array.Length)
+                            ThrowRuntime(frame, "System.IndexOutOfRangeException",
+                                $"Der Index {index} liegt außerhalb des Bereichs (0 bis {array.Length - 1}).");
+                        array.Data[index] = value;
+                        break;
+                    }
+                case HelixOpCode.LdLen:
+                    frame.Push(RequireArray(frame, frame.Pop()).Length);
+                    break;
+
+                // ---- Aufrufe ----
+                case HelixOpCode.NewObj:
+                    {
+                        var ctor = declaringType.ResolveMethodRef(Archives, ReadU32(frame))!;
+                        ctor.DeclaringType.EnsureInitialized(this);
+                        var ctorArgs = frame.PopArgs(ctor.ParamTypeRefs.Length);
+                        var instance = Heap.Allocate(ctor.DeclaringType);
+                        var fullArgs = new object?[ctorArgs.Length + 1];
+                        fullArgs[0] = instance;
+                        Array.Copy(ctorArgs, 0, fullArgs, 1, ctorArgs.Length);
+                        InvokeResolved(ctor, fullArgs);
+                        frame.Push(instance);
+                        break;
+                    }
+                case HelixOpCode.Call:
+                    {
+                        var method = declaringType.ResolveMethodRef(Archives, ReadU32(frame))!;
+                        int argCount = method.ParamTypeRefs.Length + (method.IsStatic ? 0 : 1);
+                        var args = frame.PopArgs(argCount);
+                        if (method.IsStatic) method.DeclaringType.EnsureInitialized(this);
+                        // Externe Methoden (Code == null) laufen über die Intrinsics.
+                        object? result = InvokeResolved(method, args);
+                        if (method.ReturnTypeRef != "void") frame.Push(result);
+                        break;
+                    }
+                case HelixOpCode.CallVirt:
+                    {
+                        var declared = declaringType.ResolveMethodRef(Archives, ReadU32(frame))!;
+                        var args = frame.PopArgs(declared.ParamTypeRefs.Length);
+                        var receiver = frame.Pop();
+                        if (receiver is null)
+                            ThrowRuntime(frame, "System.NullReferenceException",
+                                $"Es wurde versucht, '{declared.Name}' auf null aufzurufen.");
+
+                        RuntimeMethod method;
+                        if (receiver is HelixInstance receiverInstance)
+                        {
+                            // Virtueller Dispatch ab der tatsächlichen Laufzeitklasse.
+                            method = receiverInstance.Type.FindMethodInChain(declared.Name, declared.ParamTypeRefs)
+                                ?? ThrowRuntime<RuntimeMethod>(frame, "System.InvalidOperationException",
+                                    $"Die Methode '{declared.Name}' wurde in der Vererbungskette nicht gefunden.");
+                        }
+                        else
+                        {
+                            // Primitive Empfänger (int, bool, string) haben keine
+                            // Laufzeitklasse – sie besitzen nur externe Methoden
+                            // (Brückenklasse der BCL), daher genügt die Deklaration.
+                            method = declared;
+                        }
+
+                        var fullArgs = new object?[args.Length + 1];
+                        fullArgs[0] = receiver;
+                        Array.Copy(args, 0, fullArgs, 1, args.Length);
+                        object? result = InvokeResolved(method, fullArgs);
+                        if (method.ReturnTypeRef != "void") frame.Push(result);
+                        break;
+                    }
+                case HelixOpCode.CallIntr:
+                    {
+                        string intrinsicName = declaringType.Strings[ReadU32(frame)];
+                        if (!Intrinsics.TryGet(intrinsicName, out int arity, out var intrinsic))
+                            throw new HelixRuntimeException($"Unbekannter Intrinsic '{intrinsicName}'.");
+                        var args = frame.PopArgs(arity);
+                        object? result;
+                        try
+                        {
+                            result = intrinsic(this, args);
+                        }
+                        catch (IntrinsicThrowSignal thrown)
+                        {
+                            // Der Intrinsic will eine HCS-Ausnahme werfen.
+                            ThrowFromOpcode(thrown.Exception, frame);
+                            break; // unerreichbar, zur Beruhigung des Compilers
+                        }
+                        if (result != IntrinsicRegistry.VoidResult) frame.Push(result);
+                        break;
+                    }
+                case HelixOpCode.Ret:
+                    return frame.Method.ReturnTypeRef == "void" ? null : frame.Pop();
+
+                // ---- Ausnahmen und Typen ----
+                case HelixOpCode.Throw:
+                    {
+                        object? thrownValue = frame.Pop();
+                        if (thrownValue is not HelixInstance exception)
+                        {
+                            ThrowRuntime(frame, "System.InvalidOperationException",
+                                "Nur Ausnahmeobjekte können geworfen werden.");
+                            return null; // ThrowRuntime wirft immer – nur für den Compiler
+                        }
+                        ThrowFromOpcode(exception, frame);
+                        break;
+                    }
+                case HelixOpCode.CastClass:
+                    {
+                        string targetName = declaringType.TypeRefName(ReadU32(frame));
+                        object? value = frame.Pop();
+                        if (MatchesType(value, targetName))
+                        {
+                            frame.Push(value);
+                        }
+                        else
+                        {
+                            ThrowRuntime(frame, "System.InvalidCastException",
+                                $"Das Objekt vom Typ '{TypeNameOf(value)}' kann nicht nach '{targetName}' umgewandelt werden.");
+                        }
+                        break;
+                    }
+                case HelixOpCode.IsInst:
+                    {
+                        string targetName = declaringType.TypeRefName(ReadU32(frame));
+                        object? value = frame.Pop();
+                        frame.Push(MatchesType(value, targetName));
+                        break;
+                    }
+
+                default:
+                    throw new HelixRuntimeException(
+                        $"Unbekannter Opcode {(byte)op} in {declaringType.FullName}::{frame.Method.Name}.");
+            }
+        }
+    }
+
+    /// <summary>Führt eine gefundene Methode aus: Bytecode direkt, externe als Intrinsic.</summary>
+    private object? InvokeResolved(RuntimeMethod method, object?[] args)
+    {
+        if (method.Code != null) return ExecuteMethod(method, args);
+        return InvokeIntrinsic(method, args);
+    }
+
+    private object? InvokeIntrinsic(RuntimeMethod method, object?[] args)
+    {
+        if (!Intrinsics.TryGet(method.IntrinsicName, out int arity, out var intrinsic))
+            throw new HelixRuntimeException($"Unbekannter Intrinsic '{method.IntrinsicName}'.");
+        return intrinsic(this, args);
+    }
+
+    // ==================================================================
+    // Hilfsfunktionen für Opcodes
+    // ==================================================================
+
+    private static int ReadI4(Frame frame)
+    {
+        var code = frame.Method.Code!;
+        int pc = frame.Pc;
+        int value = code[pc] | (code[pc + 1] << 8) | (code[pc + 2] << 16) | (code[pc + 3] << 24);
+        frame.Pc = pc + 4;
+        return value;
+    }
+
+    private static int ReadU32(Frame frame) => ReadI4(frame);
+
+    private static int ReadU16(Frame frame)
+    {
+        var code = frame.Method.Code!;
+        int pc = frame.Pc;
+        int value = code[pc] | (code[pc + 1] << 8);
+        frame.Pc = pc + 2;
+        return value;
+    }
+
+    private int RequireInt(Frame frame, object? value, HelixOpCode op)
+    {
+        if (value is int i) return i;
+        ThrowRuntime(frame, "System.InvalidOperationException",
+            $"Die Instruktion '{op}' braucht einen int-Wert (gefunden: {TypeNameOf(value)}).");
+        return 0; // unerreichbar
+    }
+
+    private HelixArray RequireArray(Frame frame, object? value)
+    {
+        if (value is HelixArray array) return array;
+        ThrowRuntime(frame, "System.InvalidOperationException",
+            $"Ein Array wird benötigt (gefunden: {TypeNameOf(value)}).");
+        return null!; // unerreichbar
+    }
+
+    private int ThrowDivideByZero(Frame frame)
+    {
+        ThrowRuntime(frame, "System.DivideByZeroException", "Division durch Null.");
+        return 0; // unerreichbar
+    }
+
+    /// <summary>Wirft eine HCS-Ausnahme aus dem Opcode-Kontext heraus.</summary>
+    private void ThrowRuntime(Frame frame, string typeName, string message)
+    {
+        var exception = CreateRuntimeException(typeName, message);
+        ThrowFromOpcode(exception, frame);
+    }
+
+    /// <summary>Variante mit Rückgabewert, damit sie in Ausdrücken genutzt werden kann.</summary>
+    private T ThrowRuntime<T>(Frame frame, string typeName, string message)
+    {
+        ThrowRuntime(frame, typeName, message);
+        throw new InvalidOperationException("unerreichbar");
+    }
+
+    /// <summary>Erzeugt eine Instanz einer BCL-Ausnahmeklasse (z. B. für Laufzeitfehler).</summary>
+    public HelixInstance CreateRuntimeException(string typeName, string message)
+    {
+        var type = Archives.FindType(typeName)
+            ?? throw new HelixRuntimeException($"Ausnahmetyp '{typeName}' ist nicht geladen (BCL fehlt?).");
+        var ctor = type.FindMethodInChain(".ctor", new[] { "string" })
+                   ?? type.FindMethodInChain(".ctor", Array.Empty<string>());
+        if (ctor is null)
+        {
+            throw new HelixRuntimeException($"Der Ausnahmetyp '{typeName}' hat keinen passenden Konstruktor.");
+        }
+        var instance = Heap.Allocate(type);
+        var args = ctor.ParamTypeRefs.Length == 1
+            ? new object?[] { instance, message }
+            : new object?[] { instance };
+        ExecuteMethod(ctor, args);
+        return instance;
+    }
+
+    /// <summary>Intrinsics erzeugen hiermit HCS-Ausnahmen (werden im CallIntr-Handler umgewandelt).</summary>
+    public IntrinsicThrowSignal CreateIntrinsicThrow(string typeName, string message)
+        => new(CreateRuntimeException(typeName, message));
+
+    /// <summary>Löst das Werfen einer Ausnahme aus (mit Trace-Erfassung).</summary>
+    private void ThrowFromOpcode(HelixInstance exception, Frame frame)
+    {
+        var trace = CaptureTrace(frame, frame.LastInstrStart);
+        throw new HelixThrowSignal(exception, frame, frame.LastInstrStart, trace);
+    }
+
+    /// <summary>Erfasst die Aufrufkette (innerste Frame zuerst).</summary>
+    private List<StackTraceEntry> CaptureTrace(Frame origin, int originOffset)
+    {
+        var trace = new List<StackTraceEntry>();
+        for (int i = _frames.Count - 1; i >= 0; i--)
+        {
+            var f = _frames[i];
+            int offset = ReferenceEquals(f, origin) ? originOffset : f.LastInstrStart;
+            var (file, line) = GetSourceLocation(f.Method, offset);
+            trace.Add(new StackTraceEntry(f.Method, file, line));
+        }
+        return trace;
+    }
+
+    /// <summary>Sucht Datei+Zeile für einen Bytecode-Offset (Debug-Information).</summary>
+    public (string? File, int Line) GetSourceLocation(RuntimeMethod method, int offset)
+    {
+        string? file = null;
+        int line = 0;
+        foreach (var entry in method.Lines)
+        {
+            if (entry.IlOffset > offset) break;
+            file = method.SourceFiles[entry.SourceFileIndex];
+            line = entry.Line;
+        }
+        return (file, line);
+    }
+
+    // ==================================================================
+    // Wertehilfen
+    // ==================================================================
+
+    /// <summary>Vergleichssemantik von ==: Werte bei Primitives/Strings, sonst Referenz.</summary>
+    public bool ValuesEqual(object? left, object? right)
+    {
+        if (left is string ls && right is string rs) return ls == rs;
+        if (left is int li && right is int ri) return li == ri;
+        if (left is bool lb && right is bool rb) return lb == rb;
+        return ReferenceEquals(left, right);
+    }
+
+    /// <summary>Wandelt einen Wert für Ausgabe/Verkettung in einen String.</summary>
+    public string ValueToStringForConcat(object? value)
+    {
+        switch (value)
+        {
+            case null: return "";
+            case string s: return s;
+            case int i: return i.ToString(CultureInfo.InvariantCulture);
+            case bool b: return b ? "true" : "false";
+            case HelixArray array: return array.ElementTypeRef + "[]";
+            case HelixInstance instance: return InvokeToString(instance);
+            default: return value.ToString() ?? "";
+        }
+    }
+
+    /// <summary>ToDisplayString ist identisch zur Verkettungs-Konvertierung.</summary>
+    public string ToDisplayString(object? value) => ValueToStringForConcat(value);
+
+    /// <summary>Ruft ToString() virtuell auf (Override wird berücksichtigt).</summary>
+    private string InvokeToString(HelixInstance instance)
+    {
+        var method = instance.Type.FindMethodInChain("ToString", Array.Empty<string>());
+        if (method is null) return instance.Type.FullName;
+        if (method.Code != null)
+        {
+            var result = ExecuteMethod(method, new object?[] { instance });
+            return result as string ?? instance.Type.FullName;
+        }
+        // Externe Basisimplementierung: Typname.
+        return instance.Type.FullName;
+    }
+
+    /// <summary>Erzeugt ein System.Type-Objekt (Konvention: Feld 0 = Typname).</summary>
+    public HelixInstance CreateTypeInstance(RuntimeType runtimeType)
+    {
+        var typeType = Archives.LoadType("System.Type");
+        var instance = Heap.Allocate(typeType);
+        if (typeType.InstanceFieldCount > 0) instance.Fields[0] = runtimeType.FullName;
+        return instance;
+    }
+
+    /// <summary>Typprüfung für CastClass/IsInst anhand des rohen Typnamens.</summary>
+    private bool MatchesType(object? value, string typeName)
+    {
+        switch (value)
+        {
+            case null: return false;
+            case int when typeName == "int" || typeName == "object": return true;
+            case bool when typeName == "bool" || typeName == "object": return true;
+            case string when typeName == "string" || typeName == "object": return true;
+            case HelixArray array:
+                if (typeName == "object") return true;
+                return typeName == array.ElementTypeRef + "[]";
+            case HelixInstance instance:
+                if (typeName == "object") return true;
+                var targetType = Archives.FindType(typeName);
+                return targetType != null && targetType.IsAssignableFrom(instance.Type);
+            default:
+                return typeName == "object";
+        }
+    }
+
+    private static string TypeNameOf(object? value) => value switch
+    {
+        null => "null",
+        int => "int",
+        bool => "bool",
+        string => "string",
+        HelixArray array => array.ElementTypeRef + "[]",
+        HelixInstance instance => instance.Type.FullName,
+        _ => value.GetType().Name,
+    };
+
+    // ==================================================================
+    // GC-Roots und Debugger-Unterstützung
+    // ==================================================================
+
+    /// <summary>Alle aktuell erreichbaren Objekte (Root-Menge des GC).</summary>
+    private IEnumerable<object?> GetGcRoots()
+    {
+        foreach (var frame in _frames)
+        {
+            foreach (var local in frame.Locals) yield return local;
+            for (int i = 0; i < frame.Sp; i++) yield return frame.Stack[i];
+        }
+        foreach (var type in Archives.LoadedTypes)
+        {
+            if (type.StaticInitState >= 1)
+            {
+                foreach (var value in type.StaticStorage) yield return value;
+            }
+        }
+        foreach (var temp in _tempRoots) yield return temp;
+    }
+
+    /// <summary>Anzahl aktueller Frames (Debugger: Aufruftiefe).</summary>
+    public int FrameCount => _frames.Count;
+
+    /// <summary>Aktuelle Aufrufkette (innerste zuerst, für bt).</summary>
+    public IReadOnlyList<Frame> Frames => _frames;
+
+    /// <summary>Namen+Werte der lokalen Variablen eines Frames (Debugger).</summary>
+    public IEnumerable<(string Name, object? Value)> GetFrameLocals(Frame frame)
+    {
+        foreach (var entry in frame.Method.LocalNames)
+        {
+            yield return (entry.Name, entry.Slot < frame.Locals.Length ? frame.Locals[entry.Slot] : null);
+        }
+    }
+}

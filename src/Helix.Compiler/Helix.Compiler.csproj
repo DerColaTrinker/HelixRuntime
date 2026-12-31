@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Helix.Compiler: Übersetzt HCS-Quellcode (.hx) in Helix-Bytecode und
+    verpackt ihn in ein .hxa-Archiv. Pipeline: Lexer -> Parser (AST) ->
+    Binder (Semantik) -> Emitter (Bytecode).
+  -->
+
+  <PropertyGroup>
+    <RootNamespace>Helix.Compiler</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Helix.Common/Helix.Common.csproj" />
+  </ItemGroup>
+
+</Project>

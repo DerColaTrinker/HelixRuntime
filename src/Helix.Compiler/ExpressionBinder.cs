@@ -1,0 +1,1376 @@
+using Helix.Common;
+
+namespace Helix.Compiler;
+
+/// <summary>
+/// Der Ausdrucks-Binder bindet Methodenrümpfe: Anweisungen und Ausdrücke
+/// werden auf Namen aufgelöst, typgeprüft und mit Symbolen annotiert
+/// (BoundType/BoundSymbol auf den AST-Knoten). Der Emitter liest genau
+/// diese Annotationen und erzeugt daraus den Bytecode.
+///
+/// Auflösungsreihenfolge für einfache Namen:
+///   lokale Variablen/Parameter -> Felder/Properties (Instanz) -> statische
+///   Member -> Typnamen -> Fehler.
+/// </summary>
+public sealed class ExpressionBinder
+{
+    private readonly HelixBinder _binder;
+    private readonly DiagnosticBag _diag;
+
+    public ExpressionBinder(HelixBinder binder, DiagnosticBag diagnostics)
+    {
+        _binder = binder;
+        _diag = diagnostics;
+    }
+
+    // ==================================================================
+    // Anweisungen
+    // ==================================================================
+
+    /// <summary>Der innerste Namespace des aktuellen Kontexts (für Typauflösung).</summary>
+    private string CurrentNamespace(BindingContext ctx)
+        => ctx.NamespaceChain.Count > 0 ? ctx.NamespaceChain[0] : "";
+
+    /// <summary>Löst eine geschriebene Typangabe im Kontext der aktuellen Methode auf.</summary>
+    private TypeSymbol? ResolveTypeInContext(TypeSyntax type, BindingContext ctx, SourceSpan span)
+        => _binder.ResolveTypeSyntax(type, CurrentNamespace(ctx), ctx.Usings, span);
+
+    public void BindStatement(StatementSyntax statement, BindingContext ctx)
+    {
+        switch (statement)
+        {
+            case BlockSyntax block:
+                {
+                    // Blöcke haben eigenen Geltungsbereich: Deklarationen darin
+                    // "verfallen" am Blockende.
+                    var snapshot = ctx.SnapshotLocals();
+                    foreach (var child in block.Statements) BindStatement(child, ctx);
+                    ctx.RestoreLocals(snapshot);
+                    break;
+                }
+
+            case LocalDeclarationStatementSyntax local:
+                BindLocalDeclaration(local, ctx);
+                break;
+
+            case ExpressionStatementSyntax exprStmt:
+                BindExpression(exprStmt.Expression, ctx);
+                // Eine bloße Methoden-Referenz ohne Aufruf ist ein Fehler
+                // (Aufrufe und new-Ausdrücke tragen selbst eine Methode als
+                // BoundSymbol und sind natürlich erlaubt).
+                if (exprStmt.Expression is not (InvocationExpressionSyntax or NewObjectExpressionSyntax)
+                    && exprStmt.Expression.BoundSymbol is MethodSymbol)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2050",
+                        "Diese Methode muss aufgerufen werden (Klammern fehlen?).", exprStmt.Span);
+                }
+                break;
+
+            case IfStatementSyntax ifStmt:
+                RequireBool(ifStmt.Condition, ctx, "if-Bedingung");
+                BindStatement(ifStmt.Then, ctx);
+                if (ifStmt.Else != null) BindStatement(ifStmt.Else, ctx);
+                break;
+
+            case WhileStatementSyntax whileStmt:
+                RequireBool(whileStmt.Condition, ctx, "while-Bedingung");
+                ctx.LoopDepth++;
+                BindStatement(whileStmt.Body, ctx);
+                ctx.LoopDepth--;
+                break;
+
+            case ForStatementSyntax forStmt:
+                {
+                    var snapshot = ctx.SnapshotLocals();
+                    if (forStmt.Initializer != null) BindStatement(forStmt.Initializer, ctx);
+                    if (forStmt.Condition != null) RequireBool(forStmt.Condition, ctx, "for-Bedingung");
+                    if (forStmt.Update != null) BindExpression(forStmt.Update, ctx);
+                    ctx.LoopDepth++;
+                    BindStatement(forStmt.Body, ctx);
+                    ctx.LoopDepth--;
+                    ctx.RestoreLocals(snapshot); // die Schleifenvariable verfällt
+                    break;
+                }
+
+            case ReturnStatementSyntax returnStmt:
+                BindReturn(returnStmt, ctx);
+                break;
+
+            case BreakStatementSyntax:
+                if (ctx.LoopDepth == 0)
+                    _diag.Add(DiagnosticSeverity.Error, "HX2051", "'break' ist nur innerhalb einer Schleife erlaubt.", statement.Span);
+                break;
+
+            case ContinueStatementSyntax:
+                if (ctx.LoopDepth == 0)
+                    _diag.Add(DiagnosticSeverity.Error, "HX2052", "'continue' ist nur innerhalb einer Schleife erlaubt.", statement.Span);
+                break;
+
+            case ThrowStatementSyntax throwStmt:
+                {
+                    var thrownType = BindExpression(throwStmt.Expression, ctx);
+                    if (thrownType.Primitive != HelixPrimitiveKind.None)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2053",
+                            "Nur Objekte von Exception-abgeleiteten Klassen können geworfen werden.", throwStmt.Span);
+                    }
+                    else if (_binder.ExceptionClass != null && !thrownType.DerivesFrom(_binder.ExceptionClass))
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2054",
+                            $"Der Typ '{thrownType.FullName}' erbt nicht von System.Exception.", throwStmt.Span);
+                    }
+                    break;
+                }
+
+            case TryStatementSyntax tryStmt:
+                BindStatement(tryStmt.Body, ctx);
+                foreach (var catchClause in tryStmt.Catches)
+                {
+                    if (catchClause.CatchType != null)
+                    {
+                        var catchType = ResolveTypeInContext(catchClause.CatchType, ctx, catchClause.Span);
+                        catchClause.BoundCatchType = catchType;
+                        if (catchType != null && _binder.ExceptionClass != null && !catchType.DerivesFrom(_binder.ExceptionClass))
+                        {
+                            _diag.Add(DiagnosticSeverity.Error, "HX2055",
+                                $"catch kann nur Exception-abgeleitete Typen fangen, nicht '{catchType.FullName}'.", catchClause.Span);
+                        }
+                    }
+                    if (catchClause.VariableName != null)
+                    {
+                        int slot = ctx.NextSlot++;
+                        var symbol = new LocalSymbol(catchClause.VariableName,
+                            catchClause.CatchType != null
+                                ? ResolveTypeInContext(catchClause.CatchType, ctx, catchClause.Span) ?? _binder.ObjectType
+                                : _binder.ObjectType, slot);
+                        if (!ctx.Locals.TryAdd(catchClause.VariableName, symbol))
+                        {
+                            _diag.Add(DiagnosticSeverity.Error, "HX2056",
+                                $"Die Variable '{catchClause.VariableName}' existiert bereits.", catchClause.Span);
+                        }
+                        else
+                        {
+                            ctx.CurrentMethod.LocalNameList.Add((slot, catchClause.VariableName));
+                        }
+                    }
+                    BindStatement(catchClause.Body, ctx);
+                }
+                break;
+
+            default:
+                _diag.Add(DiagnosticSeverity.Error, "HX2057", "Unbekannte Anweisung.", statement.Span);
+                break;
+        }
+    }
+
+    private void BindLocalDeclaration(LocalDeclarationStatementSyntax local, BindingContext ctx)
+    {
+        var type = ResolveTypeInContext(local.Type, ctx, local.Span);
+        if (type is null) return;
+        if (type.Primitive == HelixPrimitiveKind.Void)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2058", "Lokale Variablen können nicht vom Typ 'void' sein.", local.Span);
+            return;
+        }
+
+        foreach (var declarator in local.Declarators)
+        {
+            if (ctx.Locals.ContainsKey(declarator.Name))
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2059",
+                    $"Die lokale Variable '{declarator.Name}' existiert bereits.", declarator.Span);
+                continue;
+            }
+
+            if (declarator.Initializer != null)
+            {
+                var initType = BindExpression(declarator.Initializer, ctx);
+                RequireConvertible(initType, type, declarator.Initializer, ctx,
+                    $"Der Wert kann nicht dem Typ '{type.FullName}' zugewiesen werden.");
+            }
+
+            var slot = ctx.NextSlot++;
+            var symbol = new LocalSymbol(declarator.Name, type, slot);
+            ctx.DeclareLocal(symbol);
+            declarator.BoundSymbol = symbol;
+        }
+    }
+
+    private void BindReturn(ReturnStatementSyntax returnStmt, BindingContext ctx)
+    {
+        var method = ctx.CurrentMethod;
+        if (method.IsStaticConstructor)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2060", "Ein statischer Konstruktor darf kein 'return' mit Wert haben.", returnStmt.Span);
+        }
+        if (returnStmt.Expression == null)
+        {
+            if (method.ReturnType.Primitive != HelixPrimitiveKind.Void && !method.IsConstructor && !method.IsStaticConstructor)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2061",
+                    $"Die Methode '{method.Name}' muss einen Wert vom Typ '{method.ReturnType.FullName}' zurückgeben.", returnStmt.Span);
+            }
+            return;
+        }
+
+        var valueType = BindExpression(returnStmt.Expression, ctx);
+        if (method.IsConstructor || method.IsStaticConstructor || method.ReturnType.Primitive == HelixPrimitiveKind.Void)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2062",
+                "Diese Methode darf keinen Wert zurückgeben ('return;' ohne Ausdruck).", returnStmt.Span);
+            return;
+        }
+        RequireConvertible(valueType, method.ReturnType, returnStmt.Expression, ctx,
+            $"Der Rückgabewert hat nicht den Typ '{method.ReturnType.FullName}'.");
+    }
+
+    private void RequireBool(ExpressionSyntax expr, BindingContext ctx, string what)
+    {
+        var type = BindExpression(expr, ctx);
+        if (type.Primitive != HelixPrimitiveKind.Bool)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2063",
+                $"Die {what} muss vom Typ 'bool' sein (ist '{type.FullName}').", expr.Span);
+        }
+    }
+
+    // ==================================================================
+    // Ausdrücke
+    // ==================================================================
+
+    public TypeSymbol BindExpression(ExpressionSyntax expr, BindingContext ctx)
+    {
+        var type = expr switch
+        {
+            LiteralExpressionSyntax literal => BindLiteral(literal),
+            IdentifierExpressionSyntax identifier => BindIdentifier(identifier, ctx),
+            ThisExpressionSyntax => BindThis(expr, ctx),
+            BaseExpressionSyntax => BindBase(expr, ctx),
+            UnaryExpressionSyntax unary => BindUnary(unary, ctx),
+            BinaryExpressionSyntax binary => BindBinary(binary, ctx),
+            TernaryExpressionSyntax ternary => BindTernary(ternary, ctx),
+            AssignmentExpressionSyntax assignment => BindAssignment(assignment, ctx),
+            PostfixExpressionSyntax postfix => BindPostfix(postfix, ctx),
+            InvocationExpressionSyntax invocation => BindInvocation(invocation, ctx),
+            MemberAccessExpressionSyntax memberAccess => BindMemberAccess(memberAccess, ctx),
+            ElementAccessExpressionSyntax elementAccess => BindElementAccess(elementAccess, ctx),
+            NewObjectExpressionSyntax newObject => BindNewObject(newObject, ctx),
+            ArrayCreationExpressionSyntax arrayCreation => BindArrayCreation(arrayCreation, ctx),
+            CastExpressionSyntax cast => BindCast(cast, ctx),
+            IsExpressionSyntax isExpr => BindIs(isExpr, ctx),
+            ParenthesizedExpressionSyntax paren => BindExpression(paren.Inner, ctx),
+            _ => ErrorType(expr, "Unbekannter Ausdruck."),
+        };
+
+        expr.BoundType = type;
+        return type;
+    }
+
+    private TypeSymbol BindLiteral(LiteralExpressionSyntax literal) => literal.Kind switch
+    {
+        LiteralKind.Int => _binder.IntType,
+        LiteralKind.String => _binder.StringType,
+        LiteralKind.True or LiteralKind.False => _binder.BoolType,
+        LiteralKind.Null => _binder.ObjectType,
+        _ => _binder.ObjectType,
+    };
+
+    private TypeSymbol BindIdentifier(IdentifierExpressionSyntax identifier, BindingContext ctx)
+    {
+        // 1) Primitive als Typnamen (z. B. "int.Parse").
+        if (identifier.Name is "int" or "bool" or "string" or "object")
+        {
+            identifier.BoundSymbol = _binder.TryResolveTypeName(identifier.Name);
+            return ErrorType(identifier, $"Der Typ '{identifier.Name}' kann nicht als Wert verwendet werden.");
+        }
+
+        // 2) Lokale Variablen und Parameter.
+        if (ctx.Locals.TryGetValue(identifier.Name, out var local))
+        {
+            identifier.BoundSymbol = local;
+            return local.Type;
+        }
+
+        // 3) Instanz-Member (nur mit this verfügbar).
+        if (ctx.HasThis)
+        {
+            var field = ctx.CurrentType.FindField(identifier.Name);
+            if (field != null && CheckAccess(field, ctx, identifier.Span))
+            {
+                identifier.BoundSymbol = field;
+                return field.Type;
+            }
+            var prop = ctx.CurrentType.FindProperty(identifier.Name);
+            if (prop != null && !prop.IsIndexer && CheckAccess(prop, ctx, identifier.Span))
+            {
+                if (prop.Getter == null)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2064",
+                        $"Die Property '{prop.Name}' hat keinen getter.", identifier.Span);
+                    return _binder.ObjectType;
+                }
+                identifier.BoundSymbol = prop;
+                return prop.Type;
+            }
+        }
+
+        // 4) Statische Member.
+        var staticField = ctx.CurrentType.FindField(identifier.Name);
+        if (staticField != null && staticField.IsStatic && CheckAccess(staticField, ctx, identifier.Span))
+        {
+            identifier.BoundSymbol = staticField;
+            return staticField.Type;
+        }
+        var staticProp = ctx.CurrentType.FindProperty(identifier.Name);
+        if (staticProp != null && staticProp.IsIndexer == false && staticProp.Flags.HasFlag(MemberFlags.Static)
+            && CheckAccess(staticProp, ctx, identifier.Span))
+        {
+            if (staticProp.Getter == null)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2065",
+                    $"Die Property '{staticProp.Name}' hat keinen getter.", identifier.Span);
+                return _binder.ObjectType;
+            }
+            identifier.BoundSymbol = staticProp;
+            return staticProp.Type;
+        }
+
+        // 5) Typname (für statische Zugriffe).
+        var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+        var type = _binder.ResolveWrittenName(identifier.Name, ns, usings);
+        if (type != null)
+        {
+            identifier.BoundSymbol = type;
+            return ErrorType(identifier, $"Der Typ '{type.FullName}' kann nicht als Wert verwendet werden.");
+        }
+
+        _diag.Add(DiagnosticSeverity.Error, "HX2066",
+            $"Der Name '{identifier.Name}' existiert in diesem Kontext nicht.", identifier.Span);
+        return _binder.ObjectType;
+    }
+
+    private TypeSymbol BindThis(ExpressionSyntax expr, BindingContext ctx)
+    {
+        if (!ctx.HasThis)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2067",
+                "'this' ist in statischen Methoden nicht verfügbar.", expr.Span);
+        }
+        return ctx.CurrentType;
+    }
+
+    private TypeSymbol BindBase(ExpressionSyntax expr, BindingContext ctx)
+    {
+        if (!ctx.HasThis)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2068",
+                "'base' ist in statischen Methoden nicht verfügbar.", expr.Span);
+        }
+        if (ctx.CurrentType.BaseType is null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2069",
+                $"'{ctx.CurrentType.FullName}' hat keine Basisklasse.", expr.Span);
+        }
+        return ctx.CurrentType.BaseType ?? ctx.CurrentType;
+    }
+
+    private TypeSymbol BindUnary(UnaryExpressionSyntax unary, BindingContext ctx)
+    {
+        var operandType = BindExpression(unary.Operand, ctx);
+        switch (unary.Op)
+        {
+            case UnaryOperatorKind.Not:
+                if (operandType.Primitive != HelixPrimitiveKind.Bool)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2070",
+                        $"Der Operator '!' braucht einen bool-Operanden (ist '{operandType.FullName}').", unary.Span);
+                }
+                return _binder.BoolType;
+            case UnaryOperatorKind.Minus:
+                if (operandType.Primitive != HelixPrimitiveKind.Int)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2071",
+                        $"Der Operator '-' braucht einen int-Operanden (ist '{operandType.FullName}').", unary.Span);
+                }
+                return _binder.IntType;
+        }
+        return _binder.ObjectType;
+    }
+
+    private TypeSymbol BindBinary(BinaryExpressionSyntax binary, BindingContext ctx)
+    {
+        var left = BindExpression(binary.Left, ctx);
+        var right = BindExpression(binary.Right, ctx);
+
+        switch (binary.Op)
+        {
+            case BinaryOperatorKind.OrOr:
+            case BinaryOperatorKind.AndAnd:
+                RequireBoolType(left, "||/&&", binary.Left.Span);
+                RequireBoolType(right, "||/&&", binary.Right.Span);
+                return _binder.BoolType;
+
+            case BinaryOperatorKind.Eq:
+            case BinaryOperatorKind.Ne:
+                if (IsComparable(left, right)) return _binder.BoolType;
+                _diag.Add(DiagnosticSeverity.Error, "HX2072",
+                    $"Die Typen '{left.FullName}' und '{right.FullName}' können nicht verglichen werden.", binary.Span);
+                return _binder.BoolType;
+
+            case BinaryOperatorKind.Lt:
+            case BinaryOperatorKind.Gt:
+            case BinaryOperatorKind.Le:
+            case BinaryOperatorKind.Ge:
+                if (left.Primitive == HelixPrimitiveKind.Int && right.Primitive == HelixPrimitiveKind.Int) return _binder.BoolType;
+                _diag.Add(DiagnosticSeverity.Error, "HX2073",
+                    $"Vergleiche mit '<' '>' '<=' '>=' brauchen zwei int-Werte.", binary.Span);
+                return _binder.BoolType;
+
+            case BinaryOperatorKind.Add:
+                // String-Verkettung: wenn ein Operand ein String ist.
+                if (left.Primitive == HelixPrimitiveKind.String || right.Primitive == HelixPrimitiveKind.String)
+                {
+                    if (right.Primitive == HelixPrimitiveKind.Void || left.Primitive == HelixPrimitiveKind.Void)
+                        _diag.Add(DiagnosticSeverity.Error, "HX2074", "'void' kann nicht verkettet werden.", binary.Span);
+                    return _binder.StringType;
+                }
+                RequireIntBinary(left, right, "+", binary.Span);
+                return _binder.IntType;
+
+            case BinaryOperatorKind.Sub:
+            case BinaryOperatorKind.Mul:
+            case BinaryOperatorKind.Div:
+            case BinaryOperatorKind.Mod:
+                RequireIntBinary(left, right, OpName(binary.Op), binary.Span);
+                return _binder.IntType;
+        }
+        return _binder.ObjectType;
+    }
+
+    private TypeSymbol BindTernary(TernaryExpressionSyntax ternary, BindingContext ctx)
+    {
+        RequireBool(ternary.Condition, ctx, "Bedingung");
+        var trueType = BindExpression(ternary.WhenTrue, ctx);
+        var falseType = BindExpression(ternary.WhenFalse, ctx);
+
+        if (trueType.FullName == falseType.FullName) return trueType;
+        if (IsConvertible(falseType, trueType)) return trueType;
+        if (IsConvertible(trueType, falseType)) return falseType;
+        if (trueType.Primitive != HelixPrimitiveKind.None && falseType.Primitive != HelixPrimitiveKind.None)
+            return _binder.ObjectType; // z. B. int/bool -> object
+
+        _diag.Add(DiagnosticSeverity.Error, "HX2075",
+            $"Die Zweige des ternären Ausdrucks haben keinen gemeinsamen Typ ('{trueType.FullName}' vs. '{falseType.FullName}').",
+            ternary.Span);
+        return trueType;
+    }
+
+    // ------------------------------------------------------------------
+    // Zuweisungen
+    // ------------------------------------------------------------------
+
+    private TypeSymbol BindAssignment(AssignmentExpressionSyntax assignment, BindingContext ctx)
+    {
+        var targetType = BindAssignmentTarget(assignment.Target, ctx);
+        assignment.BoundSymbol = assignment.Target.BoundSymbol;
+        assignment.Target.BoundType = targetType;
+
+        bool isCompound = assignment.Op != AssignmentOperatorKind.Assign;
+
+        if (isCompound)
+        {
+            if (assignment.Target is ElementAccessExpressionSyntax)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2076",
+                    "Kombinierte Zuweisungen auf Array-Elemente/Indexer werden in dieser Version nicht unterstützt.",
+                    assignment.Span);
+            }
+            if (assignment.Target.BoundSymbol is PropertySymbol prop && prop.Getter == null)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2077",
+                    $"Die Property '{prop.Name}' hat keinen getter (nötig für '{OpToken(assignment.Op)}').", assignment.Span);
+            }
+        }
+
+        // Typ des rechten Werts bestimmen.
+        TypeSymbol valueType;
+        if (isCompound)
+        {
+            // value = target OP value  ->  Wert vom Zieltyp erwarten (mit Sonderfall String +=).
+            if (targetType.Primitive == HelixPrimitiveKind.String)
+            {
+                var value = BindExpression(assignment.Value, ctx);
+                if (value.Primitive == HelixPrimitiveKind.Void)
+                    _diag.Add(DiagnosticSeverity.Error, "HX2078", "'void' kann nicht verkettet werden.", assignment.Value.Span);
+                valueType = targetType;
+            }
+            else
+            {
+                var value = BindExpression(assignment.Value, ctx);
+                RequireIntType(value, OpToken(assignment.Op), assignment.Value.Span);
+                valueType = targetType;
+            }
+        }
+        else
+        {
+            var value = BindExpression(assignment.Value, ctx);
+            RequireConvertible(value, targetType, assignment.Value, ctx,
+                $"Der Wert vom Typ '{value.FullName}' kann nicht '{targetType.FullName}' zugewiesen werden.");
+            valueType = targetType;
+        }
+
+        return valueType;
+    }
+
+    private TypeSymbol BindAssignmentTarget(ExpressionSyntax target, BindingContext ctx)
+    {
+        switch (target)
+        {
+            case IdentifierExpressionSyntax identifier:
+                {
+                    var type = BindIdentifier(identifier, ctx);
+                    ValidateWritable(identifier.BoundSymbol, target.Span, ctx, identifier.Name);
+                    return type;
+                }
+            case MemberAccessExpressionSyntax memberAccess:
+                {
+                    var type = BindMemberAccess(memberAccess, ctx, allowMethod: false);
+                    if (memberAccess.BoundSymbol is BuiltinMemberSymbol)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2079",
+                            "Eingebaute Member (z. B. string.Length) können nicht beschrieben werden.", target.Span);
+                    }
+                    if (memberAccess.BoundSymbol is PropertySymbol prop && prop.Setter == null)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2080",
+                            $"Die Property '{prop.Name}' hat keinen setter.", target.Span);
+                    }
+                    ValidateWritable(memberAccess.BoundSymbol, target.Span, ctx, memberAccess.MemberName);
+                    return type;
+                }
+            case ElementAccessExpressionSyntax elementAccess:
+                {
+                    var type = BindElementAccess(elementAccess, ctx);
+                    return type;
+                }
+            default:
+                _diag.Add(DiagnosticSeverity.Error, "HX2081",
+                    "Links einer Zuweisung muss eine Variable, ein Feld, eine Property oder ein Array-Element stehen.",
+                    target.Span);
+                return _binder.ObjectType;
+        }
+    }
+
+    private void ValidateWritable(Symbol? symbol, SourceSpan span, BindingContext ctx, string name)
+    {
+        switch (symbol)
+        {
+            case FieldSymbol field:
+                if (field.IsConst)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2082",
+                        $"Das const-Feld '{name}' kann nicht zugewiesen werden.", span);
+                }
+                else if (field.IsReadOnly)
+                {
+                    bool inCtorOfOwner = (ctx.CurrentMethod.IsConstructor || ctx.CurrentMethod.IsStaticConstructor)
+                                         && ctx.CurrentType == field.Owner;
+                    if (!inCtorOfOwner)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2083",
+                            $"Das readonly-Feld '{name}' kann nur im Konstruktor zugewiesen werden.", span);
+                    }
+                }
+                if (field.IsStatic && !ctx.CurrentMethod.IsStatic && ctx.CurrentType != field.Owner)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2084",
+                        $"Auf das statische Feld '{name}' kann nicht über eine Instanz zugegriffen werden.", span);
+                }
+                break;
+        }
+    }
+
+    private TypeSymbol BindPostfix(PostfixExpressionSyntax postfix, BindingContext ctx)
+    {
+        // Nur einfache Ziele: lokale Variable, Parameter, Feld (nicht Property/Indexer).
+        switch (postfix.Operand)
+        {
+            case IdentifierExpressionSyntax identifier:
+                {
+                    var type = BindIdentifier(identifier, ctx);
+                    if (identifier.BoundSymbol is not (LocalSymbol or ParameterSymbol or FieldSymbol))
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2085",
+                            $"'{identifier.Name}' kann nicht inkrementiert/dekrementiert werden.", postfix.Span);
+                    }
+                    RequireIntType(type, postfix.Op == PostfixOperatorKind.Increment ? "++" : "--", postfix.Span);
+                    return _binder.IntType;
+                }
+            case MemberAccessExpressionSyntax memberAccess:
+                {
+                    var type = BindMemberAccess(memberAccess, ctx, allowMethod: false);
+                    if (memberAccess.BoundSymbol is not FieldSymbol)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2086",
+                            "'++'/'--' wird nur für Variablen und Felder unterstützt (nicht für Properties).", postfix.Span);
+                    }
+                    RequireIntType(type, postfix.Op == PostfixOperatorKind.Increment ? "++" : "--", postfix.Span);
+                    return _binder.IntType;
+                }
+            default:
+                _diag.Add(DiagnosticSeverity.Error, "HX2087",
+                    "'++'/'--' braucht eine Variable oder ein Feld als Ziel.", postfix.Span);
+                return _binder.IntType;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Aufrufe und Member-Zugriff
+    // ------------------------------------------------------------------
+
+    private TypeSymbol BindInvocation(InvocationExpressionSyntax invocation, BindingContext ctx)
+    {
+        var receiver = invocation.Receiver;
+
+        // Fall A: Aufruf über Member-Zugriff (z. B. obj.Methode() oder Typ.Methode()).
+        if (receiver is MemberAccessExpressionSyntax memberAccess)
+        {
+            var receiverType = BindMemberAccess(memberAccess, ctx, allowMethod: true);
+
+            // Der Zugriff hat sich als punktierter Typname aufgelöst (z. B. System.Console).
+            if (memberAccess.BoundSymbol is TypeSymbol typeFromDotted)
+            {
+                var staticMethod = typeFromDotted.GetMethodCandidates(memberAccess.MemberName)
+                    .FirstOrDefault(m => m.IsStatic && CheckAccess(m, ctx, invocation.Span));
+                if (staticMethod != null)
+                {
+                    ResolveOverloadAndSet(invocation, staticMethod, ctx);
+                    return invocation.BoundType = staticMethod.ReturnType;
+                }
+                _diag.Add(DiagnosticSeverity.Error, "HX2092",
+                    $"'{typeFromDotted.FullName}' enthält keine passende statische Methode '{memberAccess.MemberName}'.",
+                    invocation.Span);
+                return _binder.ObjectType;
+            }
+
+            if (memberAccess.BoundSymbol is MethodSymbol method)
+            {
+                ResolveOverloadAndSet(invocation, method, ctx);
+                return invocation.BoundType = method.ReturnType;
+            }
+            if (memberAccess.BoundSymbol is BuiltinMemberSymbol builtin)
+            {
+                // Eingebaute Member sind nur Array-Length – nicht aufrufbar.
+                _diag.Add(DiagnosticSeverity.Error, "HX2089",
+                    $"'{builtin.Name}' ist eine Property und kann nicht aufgerufen werden.", invocation.Span);
+                return builtin.ReturnType;
+            }
+            if (memberAccess.BoundSymbol is PropertySymbol prop)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2089",
+                    $"Die Property '{prop.Name}' kann nicht aufgerufen werden.", invocation.Span);
+                return _binder.ObjectType;
+            }
+
+            _diag.Add(DiagnosticSeverity.Error, "HX2090",
+                $"'{memberAccess.MemberName}' ist keine Methode.", invocation.Span);
+            return receiverType;
+        }
+
+        // Fall B: Statischer Aufruf über einen Typnamen oder Methoden der eigenen Klasse.
+        if (receiver is IdentifierExpressionSyntax identifier)
+        {
+            // Erst als lokale Variable probieren (dann ist es kein Aufruf-Ziel).
+            if (ctx.Locals.TryGetValue(identifier.Name, out var local))
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2091",
+                    $"'{identifier.Name}' ist keine Methode und kann nicht aufgerufen werden.", invocation.Span);
+                return local.Type;
+            }
+
+            var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+            var type = _binder.ResolveWrittenName(identifier.Name, ns, usings);
+            if (type != null)
+            {
+                identifier.BoundSymbol = type;
+                // Primitive: statische Member liegen in der Brückenklasse der BCL.
+                var lookupType = ResolveLookupType(type);
+                if (lookupType is null)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2092",
+                        $"Für '{identifier.Name}' wurde keine Brückenklasse gefunden (BCL fehlt?).", invocation.Span);
+                    return _binder.ObjectType;
+                }
+                var staticMethod = lookupType.GetMethodCandidates(identifier.Name)
+                    .FirstOrDefault(m => m.IsStatic && CheckAccess(m, ctx, invocation.Span));
+                if (staticMethod != null)
+                {
+                    ResolveOverloadAndSet(invocation, staticMethod, ctx);
+                    return invocation.BoundType = staticMethod.ReturnType;
+                }
+                _diag.Add(DiagnosticSeverity.Error, "HX2092",
+                    $"'{lookupType.FullName}' enthält keine passende statische Methode '{identifier.Name}'.", invocation.Span);
+                return _binder.ObjectType;
+            }
+
+            // Unqualifizierter Aufruf innerhalb der eigenen Klasse:
+            // erst Instanzmethoden (implizit this), dann statische.
+            if (ctx.HasThis)
+            {
+                var instanceMethod = ctx.CurrentType.GetMethodCandidates(identifier.Name)
+                    .FirstOrDefault(m => !m.IsStatic && CheckAccess(m, ctx, invocation.Span));
+                if (instanceMethod != null)
+                {
+                    ResolveOverloadAndSet(invocation, instanceMethod, ctx);
+                    invocation.BoundImplicitThisCall = true;
+                    return invocation.BoundType = instanceMethod.ReturnType;
+                }
+            }
+            var ownStatic = ctx.CurrentType.GetMethodCandidates(identifier.Name)
+                .FirstOrDefault(m => m.IsStatic && CheckAccess(m, ctx, invocation.Span));
+            if (ownStatic != null)
+            {
+                ResolveOverloadAndSet(invocation, ownStatic, ctx);
+                return invocation.BoundType = ownStatic.ReturnType;
+            }
+        }
+
+        // Fall C: Direkter Aufruf eines Ausdrucks ist nicht möglich (keine Delegates).
+        _diag.Add(DiagnosticSeverity.Error, "HX2093",
+            "Dieser Ausdruck kann nicht aufgerufen werden (Delegates gibt es in dieser Version nicht).", invocation.Span);
+        return _binder.ObjectType;
+    }
+
+    private void ResolveOverloadAndSet(InvocationExpressionSyntax invocation, MethodSymbol primary, BindingContext ctx)
+    {
+        // Alle Überladungen desselben Namens sammeln (in der Besitzerklasse beginnend).
+        var owner = primary.Owner;
+        var candidates = owner.GetMethodCandidates(primary.Name)
+            .Where(m => m.IsStatic == primary.IsStatic)
+            .ToList();
+
+        var argTypes = invocation.Arguments.Select(a => BindExpression(a, ctx)).ToList();
+
+        var best = ResolveMethodOverload(candidates, argTypes, invocation.Span, primary.Name);
+        if (best != null)
+        {
+            invocation.BoundSymbol = best;
+            invocation.BoundIsBaseCall = ContainsBaseReceiver(invocation.Receiver);
+            invocation.BoundType = best.ReturnType;
+        }
+        else
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2094",
+                $"Keine Methode '{primary.Name}' mit {argTypes.Count} passende(n) Argument(en) gefunden.", invocation.Span);
+            invocation.BoundType = primary.ReturnType;
+        }
+    }
+
+    /// <summary>Wählt die beste Überladung: exakte Typübereinstimmung schlägt implizite Umwandlung.</summary>
+    public MethodSymbol? ResolveMethodOverload(List<MethodSymbol> candidates, List<TypeSymbol> argTypes,
+        SourceSpan span, string name)
+    {
+        MethodSymbol? best = null;
+        int bestCost = int.MaxValue;
+        int bestCount = 0;
+
+        foreach (var candidate in candidates)
+        {
+            if (candidate.Parameters.Count != argTypes.Count) continue;
+
+            int cost = 0;
+            bool fits = true;
+            for (int i = 0; i < argTypes.Count; i++)
+            {
+                int c = ConversionCost(argTypes[i], candidate.Parameters[i].Type);
+                if (c < 0) { fits = false; break; }
+                cost += c;
+            }
+            if (!fits) continue;
+
+            if (cost < bestCost) { bestCost = cost; best = candidate; bestCount = 1; }
+            else if (cost == bestCost) bestCount++;
+        }
+
+        if (bestCount > 1)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2095",
+                $"Der Aufruf von '{name}' ist mehrdeutig.", span);
+            return null;
+        }
+        return best;
+    }
+
+    private static bool ContainsBaseReceiver(ExpressionSyntax receiver)
+    {
+        return receiver switch
+        {
+            BaseExpressionSyntax => true,
+            MemberAccessExpressionSyntax ma => ContainsBaseReceiver(ma.Receiver),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Bindet einen Member-Zugriff. allowMethod=false wird für Zuweisungsziele
+    /// benutzt (dort sind Methoden kein gültiges Ziel).
+    /// </summary>
+    private TypeSymbol BindMemberAccess(MemberAccessExpressionSyntax node, BindingContext ctx, bool allowMethod = true)
+    {
+        // Punktierte Typnamen zuerst versuchen (z. B. "System.Console", "System.Collections.ArrayList").
+        var dottedType = TryResolveDottedTypePath(node, ctx);
+        if (dottedType != null) return dottedType;
+
+        var receiver = node.Receiver;
+
+        // 1) Statischer Zugriff über einen Typnamen (auch punktiert: System.Console).
+        TypeSymbol? receiverType = null;
+        if (receiver is IdentifierExpressionSyntax identifier)
+        {
+            receiverType = ResolveTypeForStaticAccess(identifier, ctx);
+        }
+        else if (receiver is MemberAccessExpressionSyntax nested && nested.BoundSymbol is TypeSymbol nestedType)
+        {
+            receiverType = nestedType;
+        }
+        else if (receiver is MemberAccessExpressionSyntax nestedUnbound)
+        {
+            // Erst den inneren Zugriff binden; wenn er zu einem Typ auflöst, statisch weiter.
+            BindMemberAccess(nestedUnbound, ctx, allowMethod: true);
+            if (nestedUnbound.BoundSymbol is TypeSymbol t) receiverType = t;
+        }
+
+        if (receiverType != null)
+        {
+            return BindStaticMember(node, receiverType, ctx, allowMethod);
+        }
+
+        // 2) Instanz-Zugriff: Empfänger auswerten.
+        var valueType = BindExpression(receiver, ctx);
+        node.Receiver.BoundType = valueType;
+
+        if (valueType.IsArray)
+        {
+            if (node.MemberName == "Length")
+            {
+                node.BoundSymbol = new BuiltinMemberSymbol("Length", BuiltinMemberKind.ArrayLength,
+                    "System.Array::get_Length", Array.Empty<TypeSymbol>(), _binder.IntType);
+                return _binder.IntType;
+            }
+            _diag.Add(DiagnosticSeverity.Error, "HX2098",
+                $"Arrays haben nur die Property 'Length', nicht '{node.MemberName}'.", node.Span);
+            return _binder.ObjectType;
+        }
+
+        // Primitive bekommen ihre Member über eine Brückenklasse aus der BCL
+        // (int -> System.Int32, string -> System.String, object -> System.Object).
+        if (valueType.IsPrimitive && valueType.Primitive != HelixPrimitiveKind.Void)
+        {
+            var bridge = ResolveBridgeClass(valueType);
+            if (bridge is null)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2099",
+                    $"Für den Primitiv '{valueType.FullName}' wurde keine Brückenklasse gefunden (BCL fehlt?).", node.Span);
+                return _binder.ObjectType;
+            }
+            valueType = bridge;
+        }
+
+        if (!valueType.IsClass)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2099",
+                $"Der Typ '{valueType.FullName}' hat keine Member.", node.Span);
+            return _binder.ObjectType;
+        }
+
+        // Feld?
+        var field = valueType.FindField(node.MemberName);
+        if (field != null && !field.IsStatic && CheckAccess(field, ctx, node.Span))
+        {
+            node.BoundSymbol = field;
+            return field.Type;
+        }
+
+        // Property?
+        var prop = valueType.FindProperty(node.MemberName);
+        if (prop != null && !prop.IsIndexer && CheckAccess(prop, ctx, node.Span))
+        {
+            if (prop.Getter == null)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2100",
+                    $"Die Property '{prop.Name}' hat keinen getter.", node.Span);
+                return _binder.ObjectType;
+            }
+            node.BoundSymbol = prop;
+            return prop.Type;
+        }
+
+        // Methode? (nur sinnvoll, wenn anschließend aufgerufen wird)
+        if (allowMethod)
+        {
+            var method = FindCallable(valueType, node.MemberName, ctx, node.Span, staticOnly: false);
+            if (method != null)
+            {
+                node.BoundSymbol = method;
+                return method.ReturnType;
+            }
+        }
+
+        _diag.Add(DiagnosticSeverity.Error, "HX2101",
+            $"'{valueType.FullName}' enthält keinen Member '{node.MemberName}'.", node.Span);
+        return _binder.ObjectType;
+    }
+
+    /// <summary>Löst einen Bezeichner als Typnamen auf (für statische Zugriffe wie "Console.WriteLine").</summary>
+    private TypeSymbol? ResolveTypeForStaticAccess(IdentifierExpressionSyntax identifier, BindingContext ctx)
+    {
+        if (ctx.Locals.ContainsKey(identifier.Name)) return null;
+        var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+        return _binder.ResolveWrittenName(identifier.Name, ns, usings);
+    }
+
+    /// <summary>
+    /// Versucht, eine Member-Zugriffskette als punktierten Typnamen zu lesen
+    /// ("System.Console", "System.Collections.ArrayList"). Gibt null zurück,
+    /// wenn es sich um einen normalen Wert-Zugriff handelt.
+    /// </summary>
+    private TypeSymbol? TryResolveDottedTypePath(MemberAccessExpressionSyntax node, BindingContext ctx)
+    {
+        if (node.Receiver is IdentifierExpressionSyntax ident)
+        {
+            // Lokale Variablen und Parameter haben Vorrang – dann ist es kein Typ-Pfad.
+            if (ctx.Locals.ContainsKey(ident.Name)) return null;
+
+            var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+            var leftAsType = _binder.ResolveWrittenName(ident.Name, ns, usings);
+            if (leftAsType != null) return null; // linkes Glied ist bereits ein Typ -> normaler statischer Zugriff
+
+            var candidate = _binder.TryResolveTypeName(ident.Name + "." + node.MemberName);
+            if (candidate != null)
+            {
+                node.BoundSymbol = candidate;
+                return candidate;
+            }
+            return null;
+        }
+        if (node.Receiver is MemberAccessExpressionSyntax ma)
+        {
+            var leftType = TryResolveDottedTypePath(ma, ctx);
+            if (leftType != null)
+            {
+                var candidate = _binder.TryResolveTypeName(leftType.FullName + "." + node.MemberName);
+                if (candidate != null)
+                {
+                    node.BoundSymbol = candidate;
+                    return candidate;
+                }
+                return null; // linker Teil ist ein Typ, das Member aber nicht -> statischer Zugriff
+            }
+        }
+        return null;
+    }
+
+    private TypeSymbol BindStaticMember(MemberAccessExpressionSyntax node, TypeSymbol type, BindingContext ctx, bool allowMethod)
+    {
+        // Primitive bekommen ihre statischen Member über eine Brückenklasse
+        // (int.Parse -> System.Int32::Parse, String.IsNullOrEmpty -> System.String).
+        if (type.IsPrimitive && type.Primitive != HelixPrimitiveKind.Void)
+        {
+            var bridge = ResolveBridgeClass(type);
+            if (bridge is null)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2103",
+                    $"Für den Primitiv '{type.FullName}' wurde keine Brückenklasse gefunden (BCL fehlt?).", node.Span);
+                return _binder.ObjectType;
+            }
+            type = bridge;
+        }
+
+        node.BoundSymbol = type; // vorläufig: Typ-Kontext
+
+        // Statisches Feld?
+        var field = type.FindField(node.MemberName);
+        if (field != null && field.IsStatic && CheckAccess(field, ctx, node.Span))
+        {
+            node.BoundSymbol = field;
+            return field.Type;
+        }
+
+        // Statische Property?
+        var prop = type.FindProperty(node.MemberName);
+        if (prop != null && prop.Flags.HasFlag(MemberFlags.Static) && !prop.IsIndexer && CheckAccess(prop, ctx, node.Span))
+        {
+            if (prop.Getter == null)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2102",
+                    $"Die Property '{prop.Name}' hat keinen getter.", node.Span);
+                return _binder.ObjectType;
+            }
+            node.BoundSymbol = prop;
+            return prop.Type;
+        }
+
+        // Statische Methode (wird vom Invocation-Binder verwendet).
+        if (allowMethod)
+        {
+            var method = type.GetMethodCandidates(node.MemberName).FirstOrDefault(m => m.IsStatic);
+            if (method != null && CheckAccess(method, ctx, node.Span))
+            {
+                node.BoundSymbol = method;
+                return method.ReturnType;
+            }
+        }
+
+        _diag.Add(DiagnosticSeverity.Error, "HX2103",
+            $"'{type.FullName}' enthält keinen statischen Member '{node.MemberName}'.", node.Span);
+        return _binder.ObjectType;
+    }
+
+    /// <summary>
+    /// Für die Member-Suche: Primitive werden auf ihre Brückenklasse
+    /// abgebildet (int -> System.Int32 usw.), alle anderen Typen bleiben.
+    /// </summary>
+    private TypeSymbol? ResolveLookupType(TypeSymbol type)
+    {
+        if (!type.IsPrimitive || type.Primitive == HelixPrimitiveKind.Void) return type;
+        return ResolveBridgeClass(type);
+    }
+
+    /// <summary>
+    /// Brückenklasse für einen Primitiv: Klassen aus der BCL, die die Member
+    /// der Primitives bereitstellen (int -> System.Int32, string -> System.String,
+    /// bool -> System.Boolean, object -> System.Object).
+    /// </summary>
+    private TypeSymbol? ResolveBridgeClass(TypeSymbol primitive)
+    {
+        string? className = primitive.Primitive switch
+        {
+            HelixPrimitiveKind.Int => "System.Int32",
+            HelixPrimitiveKind.String => "System.String",
+            HelixPrimitiveKind.Bool => "System.Boolean",
+            HelixPrimitiveKind.Object => "System.Object",
+            _ => null,
+        };
+        if (className is null) return null;
+        var bridge = _binder.TryResolveTypeName(className);
+        return bridge != null && bridge.IsClass ? bridge : null;
+    }
+
+    /// <summary>Findet eine aufrufbare Methode (für Fehlermeldungen und Basisketten).</summary>
+    private MethodSymbol? FindCallable(TypeSymbol type, string name, BindingContext ctx, SourceSpan span, bool staticOnly)
+    {
+        foreach (var candidate in type.GetMethodCandidates(name))
+        {
+            if (staticOnly && !candidate.IsStatic) continue;
+            if (!staticOnly && candidate.IsStatic) continue;
+            if (CheckAccess(candidate, ctx, span)) return candidate;
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // Elementzugriff, new, cast, is
+    // ------------------------------------------------------------------
+
+    private TypeSymbol BindElementAccess(ElementAccessExpressionSyntax node, BindingContext ctx)
+    {
+        var receiverType = BindExpression(node.Receiver, ctx);
+        var indexType = BindExpression(node.Index, ctx);
+
+        if (receiverType.IsArray)
+        {
+            if (indexType.Primitive != HelixPrimitiveKind.Int)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2105",
+                    $"Der Array-Index muss vom Typ 'int' sein (ist '{indexType.FullName}').", node.Index.Span);
+            }
+            return receiverType.ElementType!;
+        }
+
+        if (receiverType.IsClass)
+        {
+            var indexer = receiverType.FindProperty("Item");
+            if (indexer != null && indexer.IsIndexer && CheckAccess(indexer, ctx, node.Span))
+            {
+                if (indexer.Getter == null)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2106",
+                        "Der Indexer hat keinen getter.", node.Span);
+                    return _binder.ObjectType;
+                }
+                var indexParam = indexer.Getter.Parameters.FirstOrDefault();
+                if (indexParam != null && ConversionCost(indexType, indexParam.Type) < 0)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2107",
+                        $"Der Index hat nicht den Typ '{indexParam.Type.FullName}'.", node.Index.Span);
+                }
+                node.BoundSymbol = indexer;
+                return indexer.Type;
+            }
+        }
+
+        _diag.Add(DiagnosticSeverity.Error, "HX2108",
+            $"Auf '{receiverType.FullName}' kann nicht per Index zugegriffen werden.", node.Span);
+        return _binder.ObjectType;
+    }
+
+    private TypeSymbol BindNewObject(NewObjectExpressionSyntax node, BindingContext ctx)
+    {
+        var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+        var type = _binder.ResolveWrittenName(node.TypeName, ns, usings);
+        if (type is null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2109",
+                $"Der Typ '{node.TypeName}' wurde nicht gefunden.", node.Span);
+            return _binder.ObjectType;
+        }
+        if (!type.IsClass)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2110",
+                $"Von '{type.FullName}' kann keine Instanz erzeugt werden (nur Klassen).", node.Span);
+            return _binder.ObjectType;
+        }
+        if (type.IsAbstractClass)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2111",
+                $"Die abstrakte Klasse '{type.FullName}' kann nicht instanziiert werden.", node.Span);
+        }
+        if (type.IsStaticClass)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2112",
+                $"Die statische Klasse '{type.FullName}' kann nicht instanziiert werden.", node.Span);
+        }
+
+        var argTypes = node.Arguments.Select(a => BindExpression(a, ctx)).ToList();
+        var ctors = type.Methods.Where(m => m.IsConstructor).ToList();
+        var ctor = ResolveMethodOverload(ctors, argTypes, node.Span, node.TypeName);
+        if (ctor != null)
+        {
+            node.BoundSymbol = ctor;
+        }
+        else if (argTypes.Count == 0)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2113",
+                $"'{type.FullName}' hat keinen parameterlosen Konstruktor.", node.Span);
+        }
+        return type;
+    }
+
+    private TypeSymbol BindArrayCreation(ArrayCreationExpressionSyntax node, BindingContext ctx)
+    {
+        var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+        var elementType = _binder.ResolveWrittenName(node.ElementType, ns, usings);
+        if (elementType is null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2114",
+                $"Der Elementtyp '{node.ElementType}' wurde nicht gefunden.", node.Span);
+            return _binder.ObjectType;
+        }
+        if (elementType.Primitive == HelixPrimitiveKind.Void)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2115", "Arrays vom Typ 'void' gibt es nicht.", node.Span);
+            return _binder.ObjectType;
+        }
+
+        if (node.Size != null)
+        {
+            var sizeType = BindExpression(node.Size, ctx);
+            if (sizeType.Primitive != HelixPrimitiveKind.Int)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2116",
+                    $"Die Array-Größe muss vom Typ 'int' sein.", node.Size.Span);
+            }
+        }
+        else if (node.Initializer != null)
+        {
+            foreach (var element in node.Initializer)
+            {
+                var elemType = BindExpression(element, ctx);
+                RequireConvertible(elemType, elementType, element, ctx,
+                    $"Der Wert passt nicht in das Array vom Typ '{elementType.FullName}'.");
+            }
+        }
+
+        return TypeSymbol.ArrayType(elementType.FullName + "[]", elementType);
+    }
+
+    private TypeSymbol BindCast(CastExpressionSyntax cast, BindingContext ctx)
+    {
+        var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+        var targetType = _binder.ResolveWrittenName(cast.TargetTypeName, ns, usings);
+        var sourceType = BindExpression(cast.Expression, ctx);
+
+        if (targetType is null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2117",
+                $"Der Typ '{cast.TargetTypeName}' wurde nicht gefunden.", cast.Span);
+            return _binder.ObjectType;
+        }
+        if (targetType.Primitive == HelixPrimitiveKind.Void)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2118", "Es kann nicht nach 'void' umgewandelt werden.", cast.Span);
+            return _binder.ObjectType;
+        }
+
+        int cost = ConversionCost(sourceType, targetType);
+        if (cost < 0 && ConversionCost(targetType, sourceType) >= 0)
+        {
+            // Umkehrrichtung: explizite Umwandlung (z. B. object -> string).
+        }
+        else if (cost < 0)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2119",
+                $"Eine Umwandlung von '{sourceType.FullName}' nach '{targetType.FullName}' ist nicht möglich.", cast.Span);
+        }
+        cast.BoundTargetType = targetType;
+        return targetType;
+    }
+
+    private TypeSymbol BindIs(IsExpressionSyntax isExpr, BindingContext ctx)
+    {
+        var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+        var targetType = _binder.ResolveWrittenName(isExpr.TypeName, ns, usings);
+        BindExpression(isExpr.Expression, ctx);
+
+        if (targetType is null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2120",
+                $"Der Typ '{isExpr.TypeName}' wurde nicht gefunden.", isExpr.Span);
+        }
+        else if (targetType.Primitive == HelixPrimitiveKind.Void)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2121", "'is void' ist nicht sinnvoll.", isExpr.Span);
+        }
+        isExpr.BoundTargetType = targetType;
+        return _binder.BoolType;
+    }
+
+    // ==================================================================
+    // Typ- und Konvertierungshilfen
+    // ==================================================================
+
+    private void RequireIntBinary(TypeSymbol left, TypeSymbol right, string op, SourceSpan span)
+    {
+        if (left.Primitive != HelixPrimitiveKind.Int || right.Primitive != HelixPrimitiveKind.Int)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2122",
+                $"Der Operator '{op}' braucht zwei int-Werte (ist '{left.FullName}' und '{right.FullName}').", span);
+        }
+    }
+
+    private void RequireIntType(TypeSymbol type, string op, SourceSpan span)
+    {
+        if (type.Primitive != HelixPrimitiveKind.Int)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2123",
+                $"Der Operator '{op}' braucht einen int-Wert (ist '{type.FullName}').", span);
+        }
+    }
+
+    private void RequireBoolType(TypeSymbol type, string op, SourceSpan span)
+    {
+        if (type.Primitive != HelixPrimitiveKind.Bool)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2124",
+                $"Der Operator '{op}' braucht bool-Werte (ist '{type.FullName}').", span);
+        }
+    }
+
+    private static string OpName(BinaryOperatorKind op) => op switch
+    {
+        BinaryOperatorKind.Sub => "-",
+        BinaryOperatorKind.Mul => "*",
+        BinaryOperatorKind.Div => "/",
+        BinaryOperatorKind.Mod => "%",
+        _ => "+",
+    };
+
+    private static string OpToken(AssignmentOperatorKind op) => op switch
+    {
+        AssignmentOperatorKind.Assign => "=",
+        AssignmentOperatorKind.PlusAssign => "+=",
+        AssignmentOperatorKind.MinusAssign => "-=",
+        AssignmentOperatorKind.StarAssign => "*=",
+        AssignmentOperatorKind.SlashAssign => "/=",
+        AssignmentOperatorKind.PercentAssign => "%=",
+        _ => "=",
+    };
+
+    /// <summary>
+    /// Konvertierungskosten: 0 = exakt, 1 = implizit möglich, -1 = nicht möglich.
+    /// </summary>
+    private int ConversionCost(TypeSymbol from, TypeSymbol to)
+    {
+        if (from.FullName == to.FullName) return 0;
+        if (to.Primitive == HelixPrimitiveKind.Object && from.Primitive != HelixPrimitiveKind.Void) return 1;
+        if (from.IsClass && to.IsClass && from.DerivesFrom(to)) return 1;
+        if (from.IsArray && to.Primitive == HelixPrimitiveKind.Object) return 1;
+        return -1;
+    }
+
+    private bool IsConvertible(TypeSymbol from, TypeSymbol to) => ConversionCost(from, to) >= 0;
+
+    /// <summary>Prüft eine implizite Umwandlung (mit Null-Literal-Sonderfall).</summary>
+    private void RequireConvertible(TypeSymbol from, TypeSymbol to, ExpressionSyntax expr, BindingContext ctx, string message)
+    {
+        if (from.FullName == to.FullName) return;
+        if (ConversionCost(from, to) >= 0) return;
+
+        // null darf jeder Referenz-Typ sein (Klassen, Arrays, string).
+        if (IsNullLiteral(expr) && (to.IsClass || to.IsArray || to.Primitive == HelixPrimitiveKind.String)) return;
+
+        _diag.Add(DiagnosticSeverity.Error, "HX2125", message, expr.Span);
+    }
+
+    private static bool IsNullLiteral(ExpressionSyntax expr)
+        => expr is LiteralExpressionSyntax literal && literal.Kind == LiteralKind.Null;
+
+    private bool IsComparable(TypeSymbol left, TypeSymbol right)
+    {
+        // == / != : int/int, bool/bool, string/string, Objekte untereinander (Referenz).
+        if (left.Primitive == HelixPrimitiveKind.Int && right.Primitive == HelixPrimitiveKind.Int) return true;
+        if (left.Primitive == HelixPrimitiveKind.Bool && right.Primitive == HelixPrimitiveKind.Bool) return true;
+        if (left.Primitive == HelixPrimitiveKind.String && right.Primitive == HelixPrimitiveKind.String) return true;
+        if (left.Primitive != HelixPrimitiveKind.Int && left.Primitive != HelixPrimitiveKind.Bool &&
+            right.Primitive != HelixPrimitiveKind.Int && right.Primitive != HelixPrimitiveKind.Bool)
+        {
+            return true; // Klassen/Arrays/String-Mischformen: Laufzeitentscheidung
+        }
+        return false;
+    }
+
+    private bool CheckAccess(Symbol symbol, BindingContext ctx, SourceSpan span)
+    {
+        MemberFlags flags = symbol switch
+        {
+            FieldSymbol f => f.Flags,
+            MethodSymbol m => m.Flags,
+            PropertySymbol p => p.Flags,
+            _ => MemberFlags.Public,
+        };
+        TypeSymbol owner = symbol switch
+        {
+            FieldSymbol f => f.Owner,
+            MethodSymbol m => m.Owner,
+            PropertySymbol p => p.Owner,
+            _ => ctx.CurrentType,
+        };
+
+        if (owner.IsExternal && !flags.HasFlag(MemberFlags.Public))
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2126",
+                $"Der Member '{symbol.Name}' ist in der Bibliothek nicht öffentlich zugreifbar.", span);
+            return false;
+        }
+        if (flags.HasFlag(MemberFlags.Public) || flags.HasFlag(MemberFlags.Internal)) return true;
+        if (flags.HasFlag(MemberFlags.Private)) return owner == ctx.CurrentType;
+        if (flags.HasFlag(MemberFlags.Protected)) return ctx.CurrentType.DerivesFrom(owner);
+        return true;
+    }
+
+    private TypeSymbol ErrorType(ExpressionSyntax expr, string message)
+    {
+        _diag.Add(DiagnosticSeverity.Error, "HX2127", message, expr.Span);
+        return _binder.ObjectType;
+    }
+}

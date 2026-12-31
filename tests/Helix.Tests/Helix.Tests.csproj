@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Helix.Tests: eigener, minimaler Test-Runner (bewusst ohne NuGet-Pakete,
+    damit das Projekt auch offline baut). Kompiliert die BCL und die
+    HCS-Testprogramme in-process und prüft die erwarteten Ausgaben.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Helix.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Helix.Compiler/Helix.Compiler.csproj" />
+    <ProjectReference Include="../../src/Helix.Runtime/Helix.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

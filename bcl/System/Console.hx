@@ -1,0 +1,18 @@
+// Die Konsole: Schreiben und Lesen über Intrinsics der Runtime.
+// Es gibt Überladungen für string und object – der Compiler wählt die
+// passende aus (bei object wird ToString() virtuell aufgerufen).
+namespace System
+{
+    public static class Console
+    {
+        public static extern void WriteLine(string text);
+
+        public static extern void WriteLine(object value);
+
+        public static extern void Write(string text);
+
+        public static extern void Write(object value);
+
+        public static extern string ReadLine();
+    }
+}

@@ -1,0 +1,60 @@
+using System.Text.Json.Serialization;
+
+namespace Helix.Common;
+
+/// <summary>
+/// Flags für Klassendeklarationen. Werden im Compiler geprüft und 1:1 in
+/// die .hxt-Typdatei serialisiert (als u16).
+/// </summary>
+[Flags]
+public enum TypeFlags : ushort
+{
+    None = 0,
+    /// <summary>public – von außen sichtbar.</summary>
+    Public = 1,
+    /// <summary>internal – nur innerhalb desselben Archivs sichtbar (Standard).</summary>
+    Internal = 2,
+    /// <summary>abstract – kann nicht instanziiert werden, darf abstrakte Member haben.</summary>
+    Abstract = 4,
+    /// <summary>sealed – kann nicht als Basisklasse dienen.</summary>
+    Sealed = 8,
+    /// <summary>static – enthält nur statische Member (z. B. System.Console).</summary>
+    Static = 16,
+}
+
+/// <summary>
+/// Flags für Member (Felder, Methoden, Properties). 1:1 in .hxt serialisiert.
+/// </summary>
+[Flags]
+public enum MemberFlags : ushort
+{
+    None = 0,
+    Public = 1,
+    Private = 2,
+    Protected = 4,
+    Internal = 8,
+    Static = 16,
+    Virtual = 32,
+    Abstract = 64,
+    Override = 128,
+    Sealed = 256,
+    ReadOnly = 512,
+    Const = 1024,
+    Extern = 2048,
+}
+
+/// <summary>
+/// Erweiterungsmethoden für die Flags-Enums (z. B. für Fehlermeldungen).
+/// </summary>
+public static class FlagExtensions
+{
+    /// <summary>Menschlich lesbarer Zugriffsmodifikator eines Members.</summary>
+    public static string AccessName(this MemberFlags flags) => flags switch
+    {
+        MemberFlags.Public => "public",
+        MemberFlags.Private => "private",
+        MemberFlags.Protected => "protected",
+        MemberFlags.Internal => "internal",
+        _ => "internal",
+    };
+}

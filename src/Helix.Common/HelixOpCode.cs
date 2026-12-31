@@ -1,0 +1,83 @@
+namespace Helix.Common;
+
+/// <summary>
+/// Die Instruktionen des Helix-Bytecodes.
+///
+/// Der Bytecode ist stapelbasiert (wie die JVM / CLR): Operanden werden auf
+/// einem Auswertungsstapel abgelegt, Instruktionen nehmen ihre Werte von dort.
+/// Die Operanden der Instruktionen selbst (z. B. lokale Variablen-Indizes)
+/// stehen als feste Bytes direkt hinter dem Opcode.
+/// </summary>
+public enum HelixOpCode : byte
+{
+    // ---- Stapelverwaltung -------------------------------------------------
+    Nop = 0,        // tut nichts (Platzhalter)
+    Pop = 1,        // entfernt den obersten Stapelwert
+    Dup = 2,        // dupliziert den obersten Stapelwert
+
+    // ---- Konstanten --------------------------------------------------------
+    LdcI4 = 3,      // lädt eine 32-Bit-Ganzzahl (Operand: int32)
+    LdcStr = 4,     // lädt einen String (Operand: Index in die String-Tabelle)
+    LdcNull = 5,    // lädt die Null-Referenz
+
+    // ---- Lokale Variablen und Parameter -----------------------------------
+    LdLoc = 6,      // lädt eine lokale Variable (Operand: u16 Slot)
+    StLoc = 7,      // speichert in eine lokale Variable (Operand: u16 Slot)
+    LdArg = 8,      // lädt einen Parameter (Operand: u16 Index; bei Instanzmethoden ist 0 = this)
+    StArg = 9,      // überschreibt einen Parameter (Operand: u16 Index)
+
+    // ---- Arithmetik --------------------------------------------------------
+    Add = 10,       // Addition; wenn ein Operand ein String ist: Verkettung
+    Sub = 11,       // Subtraktion
+    Mul = 12,       // Multiplikation
+    Div = 13,       // Division (Division durch 0 -> DivideByZeroException)
+    Mod = 14,       // Restwert (Modulo)
+    Neg = 15,       // Vorzeichenwechsel
+
+    // ---- Vergleiche ---------------------------------------------------------
+    Eq = 16,        // gleich (int/int, bool/bool, string/string nach Wert, sonst Referenz)
+    Ne = 17,        // ungleich
+    Lt = 18,        // kleiner (nur int)
+    Gt = 19,        // größer (nur int)
+    Le = 20,        // kleiner oder gleich (nur int)
+    Ge = 21,        // größer oder gleich (nur int)
+
+    // ---- Steuerfluss ---------------------------------------------------------
+    Br = 22,        // Sprung (Operand: u32 absolutes Ziel im Bytecode)
+    BrTrue = 23,    // Sprung, wenn der oberste Wert true ist (Wert wird gepoppt)
+    BrFalse = 24,   // Sprung, wenn der oberste Wert false ist (Wert wird gepoppt)
+
+    // ---- Objektfelder ---------------------------------------------------------
+    LdFld = 25,     // Feld lesen (poppt Empfänger-Objekt)
+    StFld = 26,     // Feld schreiben (poppt Wert und Empfänger-Objekt)
+    LdSFld = 27,    // statisches Feld lesen
+    StSFld = 28,    // statisches Feld schreiben (poppt Wert)
+
+    // ---- Arrays ---------------------------------------------------------
+    NewArr = 29,    // Array erzeugen (poppt Länge; Operand: Typreferenz des Elementtyps)
+    LdElem = 30,    // Element lesen (poppt Index und Array)
+    StElem = 31,    // Element schreiben (poppt Wert, Index und Array)
+    LdLen = 32,     // Array-Länge lesen (poppt Array)
+
+    // ---- Aufrufe ---------------------------------------------------------
+    NewObj = 33,    // Objekt erzeugen und Konstruktor aufrufen (poppt Konstruktor-Argumente)
+    Call = 34,      // nicht-virtueller Aufruf (statisch, base-Aufruf)
+    CallVirt = 35,  // virtueller Aufruf (poppt Argumente und Empfänger)
+    Ret = 36,       // Rückkehr aus der Methode (bei nicht-void: Wert oben auf dem Stapel)
+
+    // ---- Ausnahmen ---------------------------------------------------------
+    Throw = 37,     // löst die Ausnahme aus, die oben auf dem Stapel liegt
+
+    // ---- Typumwandlungen ---------------------------------------------------------
+    CastClass = 38, // Explizite Umwandlung (T)obj; scheitert -> InvalidCastException
+    IsInst = 39,    // Typprobe "obj is T" -> bool
+
+    // ---- Intrinsics ---------------------------------------------------------
+    CallIntr = 40,  // native Funktion der Runtime aufrufen (Operand: Name in String-Tabelle)
+
+    // ---- Boolsche Konstanten -------------------------------------------------
+    // bool ist in der VM ein echter .NET-Boolean (kein int wie bei Java),
+    // daher gibt es eigene Opcodes für true/false.
+    LdcTrue = 41,
+    LdcFalse = 42,
+}

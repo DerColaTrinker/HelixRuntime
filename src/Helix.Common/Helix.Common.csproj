@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Helix.Common: die geteilte Format-Ebene zwischen Compiler und Runtime.
+    Hier leben die Definitionen des Bytecodes und des Archivformats (.hxa/.hxt)
+    sowie die zugehörigen Reader/Writer. Genau wie bei Java teilen sich Compiler
+    und VM nur das Dateiformat – sonst nichts.
+  -->
+
+  <PropertyGroup>
+    <RootNamespace>Helix.Common</RootNamespace>
+  </PropertyGroup>
+
+</Project>
