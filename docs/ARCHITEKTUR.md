@@ -207,6 +207,13 @@ den Stapel auf die gespeicherte Tiefe, legt die Ausnahme oben ab und
 springt zum Handler. Passt nichts, poppt der Frame – der Vorgänger ist
 dran. Ohne Handler: Exit-Code 1 + Stack Trace.
 
+**Stack Trace am Ausnahme-Objekt:** Beim Werfen erfasst die VM die
+Aufrufkette (alle Frames, innerste zuerst, mit Datei+Zeile aus der
+Zeilentabelle) und schreibt sie beim **ersten** Wurf in das Feld
+`stackTrace` von `System.Exception` – lesbar über die Property
+`Exception.StackTrace`. Erneutes Werfen bewahrt den Ursprungsort
+(.NET: `throw;`-Semantik, auch für `throw e;`).
+
 ### Garbage Collection
 
 Mark-and-Sweep, stop-the-world:

@@ -65,6 +65,22 @@ public sealed class RuntimeType
     /// <summary>Anzahl Instanz-Feld-Slots (größter Slot + 1).</summary>
     public int InstanceFieldCount { get; internal set; }
 
+    /// <summary>
+    /// Sucht ein Instanzfeld per Name in der Vererbungskette (z. B. das
+    /// "stackTrace"-Feld von System.Exception in Unterklassen).
+    /// </summary>
+    public RuntimeField? FindFieldInChain(string name)
+    {
+        for (RuntimeType? t = this; t != null; t = t.Base)
+        {
+            foreach (var f in t.Fields)
+            {
+                if (f.Name == name && !f.Flags.HasFlag(Common.MemberFlags.Static)) return f;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Anzahl statischer Feld-Slots.</summary>
     public int StaticFieldCount { get; internal set; }
 

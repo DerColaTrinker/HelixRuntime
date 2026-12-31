@@ -596,6 +596,22 @@ System.Exception
 ```
 
 - Werfen: `throw new MeineAusnahme("Grund");` – eigene Klassen erben `Exception`.
+- **Stack Trace am Objekt:** Jede Ausnahme trägt ihre Aufrufkette — die
+  Property `StackTrace` liefert sie als Text (`"   bei Typ::Methode in
+  datei:zeile"`, je Zeile eine Frame-Zeile):
+
+  ```hx
+  try { Riskant(); }
+  catch (Exception e)
+  {
+      Console.WriteLine(e.Message);
+      Console.WriteLine(e.StackTrace);    // Ursprungsort der Ausnahme
+  }
+  ```
+
+  Der Trace wird beim **ersten** Werfen vermerkt; erneutes Werfen
+  (`throw e;`) bewahrt den Ursprungsort. Der Fehlerausdruck bei
+  *unbehandelten* Ausnahmen zeigt zusätzlich den Weg bis zum Ende.
 - Die VM hält zu jeder Methode eine Ausnahmetabelle (try-Bereich, Handler,
   Stapeltiefe, catch-Typ) und sucht beim Werfen den kleinsten umschließenden
   passenden Handler.

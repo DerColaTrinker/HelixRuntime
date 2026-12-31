@@ -43,6 +43,7 @@ public static class EndToEndTests
         tests.Add(("BCL-Delegates (Action, Func)", TestBclDelegates));
         tests.Add(("System.Delegate Basisklasse (GetName/GetTarget)", TestSystemDelegateBasisklasse));
         tests.Add(("Reflection (Packages inspizieren)", TestReflection));
+        tests.Add(("Exception.StackTrace (Fangstelle)", TestExceptionStackTrace));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1876,6 +1877,48 @@ public static class EndToEndTests
         {
             File.Delete(pfad);
         }
+    }
+
+
+    private static bool TestExceptionStackTrace()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        try
+                        {
+                            A();
+                        }
+                        catch (Exception e)
+                        {
+                            // Der Trace gehört zum Ausnahme-Objekt:
+                            Console.WriteLine(e.Message);
+                            Console.WriteLine(e.StackTrace.Contains("::C"));
+                            Console.WriteLine(e.StackTrace.Contains("::B"));
+                            Console.WriteLine(e.StackTrace.Contains("::A"));
+                            Console.WriteLine(e.StackTrace.Contains("::Main"));
+                            Console.WriteLine(e.StackTrace.Contains("in src/Main.hx"));
+                        }
+                    }
+
+                    public static void A() { B(); }
+                    public static void B() { C(); }
+                    public static void C() { throw new Exception("boom"); }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "boom\ntrue\ntrue\ntrue\ntrue\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
     private static bool TestAccessError()

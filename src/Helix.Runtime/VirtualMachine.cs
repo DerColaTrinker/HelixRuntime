@@ -838,6 +838,27 @@ public sealed class VirtualMachine
     private void ThrowFromOpcode(HelixInstance exception, Frame frame)
     {
         var trace = CaptureTrace(frame, frame.LastInstrStart);
+
+        // Der Stack Trace wird beim ERSTEN Werfen am Ausnahmeobjekt
+        // vermerkt (wie in .NET): Ein erneutes Werfen ("rethrow") bewahrt
+        // die ursprüngliche Stelle. Der Trace ist über die Property
+        // System.Exception.StackTrace lesbar.
+        var feld = exception.Type.FindFieldInChain("stackTrace");
+        if (feld != null && feld.Slot >= 0 && feld.Slot < exception.Fields.Length)
+        {
+            object? vorhanden = exception.Fields[feld.Slot];
+            if (vorhanden is null or "")
+            {
+                var zeilen = new System.Text.StringBuilder();
+                for (int i = 0; i < trace.Count; i++)
+                {
+                    zeilen.Append(trace[i].Format());
+                    zeilen.Append('\n');
+                }
+                exception.Fields[feld.Slot] = zeilen.ToString();
+            }
+        }
+
         throw new HelixThrowSignal(exception, frame, frame.LastInstrStart, trace);
     }
 
