@@ -144,7 +144,11 @@ public sealed class HelixEmitter
         {
             TypeRefIndex = AddTypeRef(ResolveOwner(method.Owner)),
             Name = method.Name,
-            ParamTypeRefIndices = method.Parameters.Select(p => AddTypeRef(p.Type)).ToArray(),
+            // Typparameter (generische Methoden) als "object" referenzieren –
+            // identisch zur Definition, damit die Laufzeit sie zuordnet.
+            ParamTypeRefIndices = method.Parameters
+                .Select(p => AddTypeRef(p.Type.IsTypeParameter ? _binder.ObjectType : p.Type))
+                .ToArray(),
         });
         return _methodRefs.Count - 1;
     }
@@ -168,9 +172,14 @@ public sealed class HelixEmitter
         var definition = new MethodDefinition
         {
             Name = method.Name,
-            ReturnTypeRef = method.ReturnType.FullName,
+            // Typparameter (generische Methoden) werden als "object"
+            // serialisiert – die VM ist dynamisch getypt.
+            ReturnTypeRef = method.ReturnType.IsTypeParameter ? "object" : method.ReturnType.FullName,
             Flags = method.Flags,
-            ParamTypeRefs = method.ParamTypeRefs,
+            ParamTypeRefs = method.Parameters
+                .Select(p => p.Type.IsTypeParameter ? "object" : p.Type.FullName)
+                .ToList(),
+            TypeParameters = new List<string>(method.TypeParameters),
         };
 
         // Default-Werte optionaler Parameter serialisieren (für Aufrufer
@@ -779,6 +788,13 @@ public sealed class HelixEmitter
 
     private void EmitExpression(ExpressionSyntax expr, CodeBuffer code, Action<SourceSpan> recordLine)
     {
+        // Methodengruppe -> Delegat ("v = Werkzeuge.Max;"): NewDelegate.
+        if (expr.BoundSymbol is DelegateConversionSymbol konvertierung)
+        {
+            EmitDelegateConversion(expr, konvertierung, code, recordLine);
+            return;
+        }
+
         switch (expr)
         {
             case LiteralExpressionSyntax literal:
@@ -1524,6 +1540,30 @@ public sealed class HelixEmitter
         }
     }
 
+    /// <summary>
+    /// Erzeugt einen Delegaten: Bei Instanzmethoden zuerst den Empfänger
+    /// auf den Stapel legen, dann NewDelegate mit der Methodenreferenz.
+    /// </summary>
+    private void EmitDelegateConversion(ExpressionSyntax node, DelegateConversionSymbol konvertierung,
+        CodeBuffer code, Action<SourceSpan> recordLine)
+    {
+        if (!konvertierung.Method.IsStatic)
+        {
+            if (node is MemberAccessExpressionSyntax memberAccess)
+            {
+                EmitExpression(memberAccess.Receiver, code, recordLine);
+            }
+            else
+            {
+                // Unqualifizierte Instanzmethode: implizit this.
+                code.Op(HelixOpCode.LdArg);
+                code.U16(0);
+            }
+        }
+        code.Op(HelixOpCode.NewDelegate);
+        code.U32(AddMethodRef(konvertierung.Method));
+    }
+
     private void EmitInvocation(InvocationExpressionSyntax invocation, CodeBuffer code, Action<SourceSpan> recordLine)
     {
         switch (invocation.BoundSymbol)
@@ -1583,6 +1623,29 @@ public sealed class HelixEmitter
 
     private void EmitMethodCall(MethodSymbol method, InvocationExpressionSyntax invocation, CodeBuffer code, Action<SourceSpan> recordLine)
     {
+        // Delegat-Aufruf: die Signatur kommt vom Delegatentyp (.invoke);
+        // die VM holt sich die echte Methode aus dem Delegaten-Objekt.
+        if (method.Owner.IsDelegateType)
+        {
+            // Stapelreihenfolge: Argumente, dann der Delegat selbst oben.
+            EmitCallArguments(method, invocation.Arguments, code, recordLine);
+            if (invocation.BoundImplicitThisCall)
+            {
+                code.Op(HelixOpCode.LdArg);
+                code.U16(0);
+            }
+            else if (invocation.Receiver is MemberAccessExpressionSyntax memberAccess)
+            {
+                EmitExpression(memberAccess.Receiver, code, recordLine);
+            }
+            else
+            {
+                EmitExpression(invocation.Receiver, code, recordLine);
+            }
+            code.Op(HelixOpCode.CallDelegate);
+            return;
+        }
+
         if (method.IsStatic)
         {
             EmitCallArguments(method, invocation.Arguments, code, recordLine);

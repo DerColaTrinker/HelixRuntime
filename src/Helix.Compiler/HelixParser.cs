@@ -54,6 +54,38 @@ public sealed class HelixParser
         return unit;
     }
 
+    /// <summary>
+    /// Prüft per Lookahead, ob hier eine Typargumentliste steht:
+    /// "&lt; Typ (, Typ)* &gt; (" – z. B. "Max&lt;int&gt;(1, 2)".
+    /// Unterscheidet damit Aufrufe von Vergleichen ("a &lt; b").
+    /// </summary>
+    private bool IstTypArgumentListe()
+    {
+        int gesichert = _index;
+        int diagAnzahl = _diagnostics.Items.Count;
+        try
+        {
+            Advance(); // <
+            if (Current.Kind != HelixTokenKind.Identifier && !Current.IsPrimitiveTypeKeyword) return false;
+            ParseTypeSyntax();
+            while (Current.Kind == HelixTokenKind.Comma)
+            {
+                Advance();
+                if (Current.Kind != HelixTokenKind.Identifier && !Current.IsPrimitiveTypeKeyword) return false;
+                ParseTypeSyntax();
+            }
+            if (Current.Kind != HelixTokenKind.Gt) return false;
+            Advance();
+            return Current.Kind == HelixTokenKind.LParen;
+        }
+        finally
+        {
+            _index = gesichert; // Backtracking: Parserstand restaurieren
+            // Beim Scheitern erzeugte Diagnosen verwerfen (Lookahead darf nichts melden).
+            if (_diagnostics.Items.Count > diagAnzahl) _diagnostics.RemoveFrom(diagAnzahl);
+        }
+    }
+
     /// <summary>Parst einen einzelnen Ausdruck (für den Debugger-"print").</summary>
     public ExpressionSyntax ParseExpressionForDebug()
     {
@@ -161,7 +193,58 @@ public sealed class HelixParser
             unit.Enums.Add(ParseEnum());
             return;
         }
+        if (IstInterfaceDeklaration())
+        {
+            unit.Interfaces.Add(ParseInterface());
+            return;
+        }
+        if (IstStructDeklaration())
+        {
+            unit.Classes.Add(ParseStruct());
+            return;
+        }
+        if (IstDelegateDeklaration())
+        {
+            unit.Classes.Add(ParseDelegate());
+            return;
+        }
         unit.Classes.Add(ParseClass());
+    }
+
+    /// <summary>Steht hier eine delegate-Deklaration?</summary>
+    private bool IstDelegateDeklaration()
+    {
+        int offset = 0;
+        while (IsModifier(Peek(offset).Kind)) offset++;
+        return Peek(offset).Kind == HelixTokenKind.DelegateKw;
+    }
+
+    /// <summary>
+    /// Parst eine delegate-Deklaration und bildet sie als Klasse mit einer
+    /// einzigen Signatur-Methode ".invoke" ab:
+    ///   "delegate int Vergleich(int a, int b)"
+    ///   -> Klasse "Vergleich" (TypeFlags.Delegate) mit Methode ".invoke".
+    /// </summary>
+    private ClassDeclarationSyntax ParseDelegate()
+    {
+        var start = Current;
+        var decl = new ClassDeclarationSyntax();
+        decl.Span = Span(start);
+        var modifiers = new List<HelixToken>();
+        ParseModifiers(modifiers);
+
+        Expect(HelixTokenKind.DelegateKw);
+        var returnType = ParseTypeSyntax();
+        string name = ExpectIdentifier("Delegatname").Text;
+        decl.Name = name;
+        decl.IsDelegate = true;
+
+        var invoke = new MethodDeclarationSyntax(returnType, ".invoke", null, Span(start));
+        ParseParameters(invoke.Parameters);
+        Expect(HelixTokenKind.Semicolon);
+
+        decl.Members.Add(invoke);
+        return decl;
     }
 
     /// <summary>Steht hier eine interface-Deklaration?</summary>
@@ -327,6 +410,11 @@ public sealed class HelixParser
             ns.Classes.Add(ParseStruct());
             return;
         }
+        if (IstDelegateDeklaration())
+        {
+            ns.Classes.Add(ParseDelegate());
+            return;
+        }
         if (IstInterfaceDeklaration())
         {
             ns.Interfaces.Add(ParseInterface());
@@ -453,10 +541,10 @@ public sealed class HelixParser
             return;
         }
 
-        if (Current.Kind == HelixTokenKind.LParen)
+        if (Current.Kind == HelixTokenKind.LParen || Current.Kind == HelixTokenKind.Lt)
         {
-            // Methode oder Konstruktor
-            if (nameToken.Text == classDecl.Name)
+            // Methode (auch generisch: "T Max<T>(...)") oder Konstruktor
+            if (Current.Kind == HelixTokenKind.LParen && nameToken.Text == classDecl.Name)
             {
                 var ctor = ParseConstructor(nameToken, start);
                 ctor.Modifiers.AddRange(modifiers);
@@ -573,6 +661,20 @@ public sealed class HelixParser
     private MethodDeclarationSyntax ParseMethodRest(TypeSyntax returnType, HelixToken nameToken, HelixToken start)
     {
         var method = new MethodDeclarationSyntax(returnType, nameToken.Text, null, Span(start));
+
+        // Generische Methode: "T Max<T>(T a, T b)" – Typparameter nach dem Namen.
+        if (Current.Kind == HelixTokenKind.Lt)
+        {
+            Advance();
+            while (true)
+            {
+                method.TypeParameters.Add(ExpectIdentifier("Typparametername").Text);
+                if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                break;
+            }
+            Expect(HelixTokenKind.Gt);
+        }
+
         ParseParameters(method.Parameters);
 
         if (Current.Kind == HelixTokenKind.Semicolon)
@@ -1044,6 +1146,7 @@ public sealed class HelixParser
     private ExpressionSyntax ParsePostfix()
     {
         var expr = ParsePrimary();
+        var invocationTypArgs = new List<TypeSyntax>();
         while (true)
         {
             switch (Current.Kind)
@@ -1055,11 +1158,26 @@ public sealed class HelixParser
                         expr = new MemberAccessExpressionSyntax(expr, member.Text, expr.Span);
                         break;
                     }
+                case HelixTokenKind.Lt when IstTypArgumentListe():
+                    {
+                        // Explizite Typargumente: "Max<int>(1, 2)".
+                        Advance();
+                        while (true)
+                        {
+                            invocationTypArgs.Add(ParseTypeSyntax());
+                            if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                            break;
+                        }
+                        Expect(HelixTokenKind.Gt);
+                        break;
+                    }
                 case HelixTokenKind.LParen:
                     {
                         Advance();
                         var invocation = new InvocationExpressionSyntax(expr, expr.Span);
                         foreach (var arg in ParseArguments()) invocation.Arguments.Add(arg);
+                        invocation.TypeArguments.AddRange(invocationTypArgs);
+                        invocationTypArgs = new List<TypeSyntax>();
                         expr = invocation;
                         break;
                     }

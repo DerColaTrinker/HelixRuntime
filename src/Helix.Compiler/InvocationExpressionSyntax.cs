@@ -10,6 +10,12 @@ public sealed class InvocationExpressionSyntax : ExpressionSyntax
     public List<ExpressionSyntax> Arguments { get; } = new();
 
     /// <summary>
+    /// Explizite Typargumente ("Max<int>(1, 2)" -> [int]). Vom Binder
+    /// ausgewertet, um die Typparameter der Methode zu ersetzen.
+    /// </summary>
+    public List<TypeSyntax> TypeArguments { get; } = new();
+
+    /// <summary>
     /// Vom Binder gesetzt: true, wenn der Aufruf über "base." erfolgt
     /// (dann nicht-virtuell, d. h. die Basisklassen-Implementierung).
     /// </summary>

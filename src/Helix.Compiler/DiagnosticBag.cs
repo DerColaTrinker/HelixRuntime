@@ -38,6 +38,9 @@ public sealed class DiagnosticBag
 {
     private readonly List<HelixDiagnostic> _items = new();
 
+    /// <summary>Entfernt Diagnosen ab einem Index (für Parser-Backtracking).</summary>
+    public void RemoveFrom(int index) => _items.RemoveRange(index, _items.Count - index);
+
     /// <summary>Alle gesammelten Meldungen.</summary>
     public IReadOnlyList<HelixDiagnostic> Items => _items;
 

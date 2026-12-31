@@ -107,6 +107,10 @@ sind absolute Offsets bzw. Indizes in die Tabellen der Typdatei.
 | `IsInst` | 39 | u32 | Typprobe `is` → bool |
 | `CallIntr` | 40 | u32 | Runtime-Intrinsic über Namen aus String-Tabelle |
 | `LdcTrue`/`LdcFalse` | 41–42 | – | bool-Konstanten |
+| `Dup2` | 45 | – | oberste zwei Werte duplizieren (compound Indexer) |
+| `LdcI8` | 46 | int64 | 64-Bit-Ganzzahl (long) laden |
+| `NewDelegate` | 47 | u32 | Delegat erzeugen (poppt Empfänger bei Instanzmethoden) |
+| `CallDelegate` | 48 | – | Delegat aufrufen (poppt Delegat + Argumente) |
 
 ### Methoden-Dispatch
 

@@ -289,9 +289,45 @@ int → byte  (implizit, ohne Bereichsprüfung in v1)
 long → int  (explizit, Cast)
 ```
 
+## 10e. Phase E: Sprach-Features (✅)
+
+**String-Interpolation** (`$"Hallo {name}!"`):
+- Lexer liest `$"..."` in Parts (Text + Ausdrucks-Löcher)
+- Parser desugart zu Verkettung (`"Hallo " + name + ...`) — keine VM-Änderung
+- `{{ }}` = literale Klammern, `\n` etc. wie in normalen Strings
+
+**Generische Methoden** (`T Max<T>(T a, T b)`):
+- Typparameter in Methodendeklaration + explizite Typargumente am Aufruf
+  (`Max<int>(1, 2)`) mit Backtracking-Lookahead (abgrenzen von `<`-Vergleich)
+- Typ-Inferenz aus den Argumenten; widersprüchliche/fehlende Ableitung → Fehler
+- Rumpf wird EINMAL kompiliert — die VM ist dynamisch getypt; Typparameter
+  werden in Signaturen als "object" serialisiert
+- Auf T-Werten: arithmetische/vergleichende Operatoren (dynamisch) und
+  `System.Object`-Member (ToString/Equals/GetType — Dispatch über Brückenklasse
+  bei Primitives). Nicht erlaubt: `new T()`, `(T)x`, `is T`
+- FormatVersion 3 (MethodDefinition.TypeParameters)
+
+**Delegates** (ohne Events — die kommen später über die BCL):
+- `delegate int Rechner(int a, int b);` — abgebildet als Typ mit
+  TypeFlags.Delegate + Signatur-Methode `.invoke` (wiederverwendet die
+  komplette Typ-Serialisierung; externe Archive lesen die Signatur)
+- Methodengruppen-Konvertierung (`Rechner r = Werkzeuge.Addiere;`) mit
+  Signaturprüfung (Parameter kontravariant, Rückgabe kovariant, wie in C#)
+- Delegates als Parameter (Callbacks), Felder, Locals, Array-Elemente
+- Instanzmethoden: Empfänger wird im Delegaten festgehalten (Closure über this)
+- VM: `HelixDelegate`-Objekt (Target + Method), Opcodes `NewDelegate` (47),
+  `CallDelegate` (48); GC verfolgt das Target
+- Primitive Empfänger dispatchen über ihre Brückenklasse
+  (`42.ToString()` → `System.Int32::ToString`)
+
+**Bugfix:** Klassen-Arrays mit einfachen Namen in Namespaces
+(`Ding[] x = ...` in `namespace Arr`) wurden nicht aufgelöst — jetzt
+resolviert ResolveWrittenName den Elementtyp im Namespace-Kontext.
+
 Bewusst weiter zurückgestellt:
-- Delegates & Events, Pointer/unsafe
-- Generische Methoden (`T Max<T>(a, b)`)
+- Events (über die BCL: Delegate-Felder + add/remove-Muster)
+- Pointer/unsafe
+- Constraints für Typparameter (`where T : IComparable`)
+- `new T()`, `(T)x`, `is T` in generischen Methoden
 - `using`-Blöcke (Protokoll-Ansatz definiert, Implementierung offen)
 - Threading
-- `String.Format` (braucht params + composite formatting)

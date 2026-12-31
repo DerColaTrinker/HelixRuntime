@@ -26,6 +26,7 @@ public enum HelixTokenKind
     ReturnKw, BreakKw, ContinueKw,
     ThrowKw, TryKw, CatchKw, FinallyKw, IsKw,
     VoidKw, IntKw, LongKw, FloatKw, ByteKw, DoubleKw, CharKw, BoolKw, StringKw, ObjectKw,
+    DelegateKw,
     TrueKw, FalseKw, NullKw,
 
     // Satzzeichen und Operatoren

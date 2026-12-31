@@ -87,6 +87,10 @@ public sealed class Heap
             {
                 foreach (var element in array.Data) Mark(element, worklist);
             }
+            else if (current is HelixDelegate delegat)
+            {
+                Mark(delegat.Target, worklist); // Empfänger am Leben halten
+            }
         }
 
         // ---- Sweep-Phase ----

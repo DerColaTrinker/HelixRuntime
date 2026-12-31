@@ -493,7 +493,28 @@ public sealed class ExpressionBinder
             return staticProp.Type;
         }
 
-        // 5) Typname (für statische Zugriffe).
+        // 5) Methodengruppe (für Delegat-Konvertierung: "v = Methode;").
+        // Der Aufruf bleibt unverändert ("Methode()" wird in BindInvocation
+        // behandelt, bevor diese Stelle erreicht wird).
+        if (ctx.HasThis)
+        {
+            var instanzMethode = ctx.CurrentType.GetMethodCandidates(identifier.Name)
+                .FirstOrDefault(m => !m.IsStatic && CheckAccess(m, ctx, identifier.Span));
+            if (instanzMethode != null)
+            {
+                identifier.BoundSymbol = instanzMethode;
+                return instanzMethode.ReturnType;
+            }
+        }
+        var eigeneStatisch = ctx.CurrentType.GetMethodCandidates(identifier.Name)
+            .FirstOrDefault(m => m.IsStatic && CheckAccess(m, ctx, identifier.Span));
+        if (eigeneStatisch != null)
+        {
+            identifier.BoundSymbol = eigeneStatisch;
+            return eigeneStatisch.ReturnType;
+        }
+
+        // 6) Typname (für statische Zugriffe).
         var (ns, usings) = _binder.GetFileScopeForContext(ctx);
         var type = _binder.ResolveWrittenName(identifier.Name, ns, usings);
         if (type != null)
@@ -599,9 +620,19 @@ public sealed class ExpressionBinder
             case BinaryOperatorKind.Le:
             case BinaryOperatorKind.Ge:
                 if (IsNumeric(left) && IsNumeric(right)) return _binder.BoolType;
+                // Typparameter: dynamischer Vergleich (int/long/double/String).
+                if (left.IsTypeParameter || right.IsTypeParameter) return _binder.BoolType;
                 return LoeseOperator(binary, left, right, ctx, OpName(binary.Op) == "+" ? "<" : OpName(binary.Op));
 
             case BinaryOperatorKind.Add:
+                // Typparameter: dynamische Semantik – die VM entscheidet zur
+                // Laufzeit zwischen Arithmetik und Verkettung.
+                if (left.IsTypeParameter || right.IsTypeParameter)
+                {
+                    if (left.Primitive == HelixPrimitiveKind.String || right.Primitive == HelixPrimitiveKind.String)
+                        return _binder.StringType;
+                    return left.IsTypeParameter ? left : right;
+                }
                 // String-Verkettung: wenn ein Operand ein String ist.
                 if (left.Primitive == HelixPrimitiveKind.String || right.Primitive == HelixPrimitiveKind.String)
                 {
@@ -616,6 +647,9 @@ public sealed class ExpressionBinder
             case BinaryOperatorKind.Mul:
             case BinaryOperatorKind.Div:
             case BinaryOperatorKind.Mod:
+                // Typparameter: dynamische Arithmetik (die VM wählt int/long/double).
+                if (left.IsTypeParameter || right.IsTypeParameter)
+                    return left.IsTypeParameter ? left : right;
                 if (IsNumeric(left) && IsNumeric(right)) return NumericResult(left, right, OpName(binary.Op), binary.Span);
                 return LoeseOperator(binary, left, right, ctx, OpName(binary.Op));
         }
@@ -936,7 +970,7 @@ public sealed class ExpressionBinder
                 if (staticMethod != null)
                 {
                     ResolveOverloadAndSet(invocation, staticMethod, ctx);
-                    return invocation.BoundType = staticMethod.ReturnType;
+                    return invocation.BoundType; // bereits substituiert
                 }
                 _diag.Add(DiagnosticSeverity.Error, "HX2092",
                     $"'{typeFromDotted.FullName}' enthält keine passende statische Methode '{memberAccess.MemberName}'.",
@@ -947,7 +981,7 @@ public sealed class ExpressionBinder
             if (memberAccess.BoundSymbol is MethodSymbol method)
             {
                 ResolveOverloadAndSet(invocation, method, ctx);
-                return invocation.BoundType = method.ReturnType;
+                return invocation.BoundType; // bereits substituiert
             }
             if (memberAccess.BoundSymbol is BuiltinMemberSymbol builtin)
             {
@@ -974,9 +1008,33 @@ public sealed class ExpressionBinder
             // Erst als lokale Variable probieren (dann ist es kein Aufruf-Ziel).
             if (ctx.Locals.TryGetValue(identifier.Name, out var local))
             {
+                // Delegat-Lokale: "v(3, 7)" ruft den Delegaten auf.
+                if (local.Type.IsDelegateType)
+                {
+                    var invokeLokal = FindeInvokeSignatur(local.Type);
+                    if (invokeLokal != null)
+                    {
+                        identifier.BoundSymbol = local;
+                        ResolveOverloadAndSet(invocation, invokeLokal, ctx);
+                        return invocation.BoundType;
+                    }
+                }
                 _diag.Add(DiagnosticSeverity.Error, "HX2091",
                     $"'{identifier.Name}' ist keine Methode und kann nicht aufgerufen werden.", invocation.Span);
                 return local.Type;
+            }
+
+            // Delegat-Feld: "callback(x)" (implizit this).
+            var delegatFeld = ctx.CurrentType.FindField(identifier.Name);
+            if (delegatFeld != null && delegatFeld.Type.IsDelegateType && CheckAccess(delegatFeld, ctx, invocation.Span))
+            {
+                var invokeFeld = FindeInvokeSignatur(delegatFeld.Type);
+                if (invokeFeld != null)
+                {
+                    identifier.BoundSymbol = delegatFeld;
+                    ResolveOverloadAndSet(invocation, invokeFeld, ctx);
+                    return invocation.BoundType;
+                }
             }
 
             var (ns, usings) = _binder.GetFileScopeForContext(ctx);
@@ -997,7 +1055,7 @@ public sealed class ExpressionBinder
                 if (staticMethod != null)
                 {
                     ResolveOverloadAndSet(invocation, staticMethod, ctx);
-                    return invocation.BoundType = staticMethod.ReturnType;
+                    return invocation.BoundType; // bereits substituiert
                 }
                 _diag.Add(DiagnosticSeverity.Error, "HX2092",
                     $"'{lookupType.FullName}' enthält keine passende statische Methode '{identifier.Name}'.", invocation.Span);
@@ -1014,7 +1072,7 @@ public sealed class ExpressionBinder
                 {
                     ResolveOverloadAndSet(invocation, instanceMethod, ctx);
                     invocation.BoundImplicitThisCall = true;
-                    return invocation.BoundType = instanceMethod.ReturnType;
+                    return invocation.BoundType; // bereits substituiert
                 }
             }
             var ownStatic = ctx.CurrentType.GetMethodCandidates(identifier.Name)
@@ -1022,13 +1080,24 @@ public sealed class ExpressionBinder
             if (ownStatic != null)
             {
                 ResolveOverloadAndSet(invocation, ownStatic, ctx);
-                return invocation.BoundType = ownStatic.ReturnType;
+                return invocation.BoundType; // bereits substituiert
             }
         }
 
-        // Fall C: Direkter Aufruf eines Ausdrucks ist nicht möglich (keine Delegates).
+        // Fall C: Delegat-Aufruf über einen Ausdruck ("liste[0](7, 1)").
+        var empfangsTyp = BindExpression(receiver, ctx);
+        if (empfangsTyp.IsDelegateType)
+        {
+            var invokeAusdruck = FindeInvokeSignatur(empfangsTyp);
+            if (invokeAusdruck != null)
+            {
+                ResolveOverloadAndSet(invocation, invokeAusdruck, ctx);
+                return invocation.BoundType;
+            }
+        }
+
         _diag.Add(DiagnosticSeverity.Error, "HX2093",
-            "Dieser Ausdruck kann nicht aufgerufen werden (Delegates gibt es in dieser Version nicht).", invocation.Span);
+            "Dieser Ausdruck kann nicht aufgerufen werden.", invocation.Span);
         return _binder.ObjectType;
     }
 
@@ -1042,12 +1111,49 @@ public sealed class ExpressionBinder
 
         var argTypes = invocation.Arguments.Select(a => BindExpression(a, ctx)).ToList();
 
+        // Generische Methoden: Typparameter festlegen (explizit oder per
+        // Inferenz), dann die Kandidaten instanziert prüfen.
+        Dictionary<string, TypeSymbol>? substitution = null;
+        if (candidates.Any(m => m.IsGenericMethod))
+        {
+            var generisch = candidates.First(m => m.IsGenericMethod);
+            substitution = BestimmeTypargumente(invocation, generisch, argTypes, ctx);
+            if (substitution != null)
+            {
+                candidates = candidates
+                    .Select(m => m.IsGenericMethod ? InstanziiereGenerischeMethode(m, substitution) : m)
+                    .ToList();
+            }
+        }
+
+        // Methodengruppen an Delegat-Parametern konvertieren – VOR der
+        // Überladungsprüfung, damit die Kostenrechnung Delegattypen sieht
+        // ("Anwenden(Werkzeuge.Max, 6, 7)" -> NewDelegate).
+        foreach (var kandidat in candidates)
+        {
+            for (int i = 0; i < Math.Min(kandidat.Parameters.Count, invocation.Arguments.Count); i++)
+            {
+                var param = kandidat.Parameters[i];
+                var arg = invocation.Arguments[i];
+                if (param.Type.IsDelegateType && arg.BoundSymbol is MethodSymbol gruppe)
+                {
+                    KonvertiereMethodengruppe(arg, gruppe, param.Type);
+                }
+            }
+        }
+
+        // Argumenttypen neu lesen (Konvertierungen können BoundType geändert haben).
+        argTypes = invocation.Arguments.Select(a => a.BoundType ?? _binder.ObjectType).ToList();
+
         var best = ResolveMethodOverload(candidates, argTypes, invocation.Span, primary.Name);
         if (best != null)
         {
             invocation.BoundSymbol = best;
             invocation.BoundIsBaseCall = ContainsBaseReceiver(invocation.Receiver);
-            invocation.BoundType = best.ReturnType;
+            // Rückgabetyp substituieren: "T" -> konkretes Typargument.
+            invocation.BoundType = substitution != null
+                ? TypeSymbol.SubstituteType(best.ReturnType, substitution)
+                : best.ReturnType;
         }
         else
         {
@@ -1055,6 +1161,90 @@ public sealed class ExpressionBinder
                 $"Keine Methode '{primary.Name}' mit {argTypes.Count} passende(n) Argument(en) gefunden.", invocation.Span);
             invocation.BoundType = primary.ReturnType;
         }
+    }
+
+    /// <summary>
+    /// Bestimmt die Typargumente einer generischen Methode: entweder explizit
+    /// ("Max&lt;int&gt;(1, 2)") oder per Inferenz aus den Argumenttypen
+    /// (ein Parameter vom Typ T und ein int-Argument -> T = int).
+    /// </summary>
+    private Dictionary<string, TypeSymbol>? BestimmeTypargumente(
+        InvocationExpressionSyntax invocation, MethodSymbol methode, List<TypeSymbol> argTypes, BindingContext ctx)
+    {
+        var map = new Dictionary<string, TypeSymbol>();
+        var typparams = methode.TypeParameters;
+
+        // 1) Explizite Typargumente.
+        if (invocation.TypeArguments.Count > 0)
+        {
+            if (invocation.TypeArguments.Count != typparams.Count)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2153",
+                    $"Die generische Methode '{methode.Name}' erwartet {typparams.Count} Typargument(e), aber {invocation.TypeArguments.Count} wurden angegeben.",
+                    invocation.Span);
+                return null;
+            }
+            var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+            for (int i = 0; i < typparams.Count; i++)
+            {
+                var typ = _binder.ResolveTypeSyntax(invocation.TypeArguments[i], ns, usings, invocation.Span);
+                if (typ is null) return null;
+                map[typparams[i]] = typ;
+            }
+            return map;
+        }
+
+        // 2) Inferenz: Parameter vom Typ T übernehmen den Typ des Arguments.
+        int n = Math.Min(methode.Parameters.Count, argTypes.Count);
+        for (int i = 0; i < n; i++)
+        {
+            var paramTyp = methode.Parameters[i].Type;
+            if (!paramTyp.IsTypeParameter) continue;
+            var argTyp = argTypes[i];
+            if (argTyp.IsTypeParameter) continue; // T bleibt unbestimmt
+            if (map.TryGetValue(paramTyp.FullName, out var vorhanden) && vorhanden.FullName != argTyp.FullName)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2154",
+                    $"Das Typargument '{paramTyp.FullName}' ist widersprüchlich: '{vorhanden.FullName}' und '{argTyp.FullName}'.",
+                    invocation.Span);
+                return null;
+            }
+            map[paramTyp.FullName] = argTyp;
+        }
+
+        // 3) Unbestimmte Typparameter: Fehler (v1 kennt keine Constraints).
+        foreach (string tp in typparams)
+        {
+            if (!map.ContainsKey(tp))
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2155",
+                    $"Das Typargument '{tp}' der generischen Methode '{methode.Name}' konnte nicht abgeleitet werden – bitte explizit angeben: {methode.Name}<{string.Join(", ", typparams)}>(...).",
+                    invocation.Span);
+                return null;
+            }
+        }
+        return map;
+    }
+
+    /// <summary>
+    /// Erzeugt eine instanzierte Kopie einer generischen Methode (Typparameter
+    /// durch konkrete Typen ersetzt). Der Rumpf wird GETEILT – die VM ist
+    /// dynamisch getypt, daher genügt ein einziger kompilierter Rumpf.
+    /// </summary>
+    private MethodSymbol InstanziiereGenerischeMethode(MethodSymbol definition, Dictionary<string, TypeSymbol> map)
+    {
+        var instanz = new MethodSymbol(definition.Name,
+            TypeSymbol.SubstituteType(definition.ReturnType, map), definition.Flags, definition.Owner, definition.Body);
+        foreach (var param in definition.Parameters)
+        {
+            instanz.Parameters.Add(new ParameterSymbol(param.Name, TypeSymbol.SubstituteType(param.Type, map))
+            {
+                Slot = param.Slot,
+                DefaultValue = param.DefaultValue,
+            });
+        }
+        instanz.IsParams = definition.IsParams;
+        return instanz;
     }
 
     /// <summary>
@@ -1196,6 +1386,48 @@ public sealed class ExpressionBinder
         // 2) Instanz-Zugriff: Empfänger auswerten.
         var valueType = BindExpression(receiver, ctx);
         node.Receiver.BoundType = valueType;
+
+        // Typparameter-Empfänger (generische Methode): Es sind nur Member
+        // von System.Object erlaubt (ToString, Equals, GetType) – die VM
+        // löst sie zur Laufzeit dynamisch auf (virtueller Dispatch).
+        if (valueType.IsTypeParameter)
+        {
+            if (!allowMethod)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2156",
+                    $"Auf Werten des Typparameters '{valueType.FullName}' sind nur Methodenaufrufe möglich (v1: ToString, Equals, GetType).",
+                    node.Span);
+                return _binder.ObjectType;
+            }
+            var objektTyp = _binder.ResolveWrittenName("System.Object", "", new List<string>());
+            if (objektTyp != null)
+            {
+                var objektMember = objektTyp.GetMethodCandidates(node.MemberName)
+                    .FirstOrDefault(m => !m.IsStatic && CheckAccess(m, ctx, node.Span));
+                if (objektMember != null)
+                {
+                    node.BoundSymbol = objektMember;
+                    node.BoundType = objektMember.ReturnType;
+                    return objektMember.ReturnType;
+                }
+            }
+            _diag.Add(DiagnosticSeverity.Error, "HX2156",
+                $"Auf Werten des Typparameters '{valueType.FullName}' sind nur System.Object-Member möglich (v1: ToString, Equals, GetType) – nicht '{node.MemberName}'.",
+                node.Span);
+            return _binder.ObjectType;
+        }
+
+        // Delegat-Empfänger: der Aufruf "v(x)" läuft über die .invoke-Signatur.
+        if (valueType.IsDelegateType && allowMethod)
+        {
+            var invoke = FindeInvokeSignatur(valueType);
+            if (invoke != null)
+            {
+                node.BoundSymbol = invoke;
+                node.BoundType = invoke.ReturnType;
+                return invoke.ReturnType;
+            }
+        }
 
         if (valueType.IsArray)
         {
@@ -1676,6 +1908,9 @@ public sealed class ExpressionBinder
     private int ConversionCost(TypeSymbol from, TypeSymbol to)
     {
         if (from.FullName == to.FullName) return 0;
+        // Typparameter (generische Methoden): die VM ist dynamisch getypt,
+        // daher passt ein Wert vom Typ T zu jedem Zieltyp (Kosten 1).
+        if (from.IsTypeParameter || to.IsTypeParameter) return 1;
         if (to.IsInterface && from.IsClass)
         {
             _ = from.DerivesFrom(to);
@@ -1707,12 +1942,84 @@ public sealed class ExpressionBinder
         if (from.FullName == to.FullName) return;
         if (ConversionCost(from, to) >= 0) return;
 
+        // Methodengruppe -> Delegat: "Vergleich v = Werkzeuge.Max;".
+        // Die Signatur der Methode muss zum Delegatentyp passen.
+        if (to.IsDelegateType && expr.BoundSymbol is MethodSymbol gruppe)
+        {
+            KonvertiereMethodengruppe(expr, gruppe, to);
+            return;
+        }
+
         // null darf nur Referenz-Typen zugewiesen werden — Wertetypen
         // (int, double, char, bool, enum) können nicht null sein.
         if (IsNullLiteral(expr) && !to.IsValueType) return;
 
         _diag.Add(DiagnosticSeverity.Error, "HX2125", message, expr.Span);
     }
+
+    /// <summary>
+    /// Prüft, ob die Methodensignatur zum Delegatentyp passt, und markiert
+    /// den Ausdruck als Delegatkonvertierung (der Emitter erzeugt dann
+    /// NewDelegate). Regeln wie in C#: Parameter kontravariant, Rückgabe
+    /// kovariant.
+    /// </summary>
+    private void KonvertiereMethodengruppe(ExpressionSyntax expr, MethodSymbol gruppe, TypeSymbol delegatTyp)
+    {
+        var invoke = FindeInvokeSignatur(delegatTyp);
+        if (invoke == null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2157",
+                $"Der Typ '{delegatTyp.FullName}' ist kein Delegat.", expr.Span);
+            return;
+        }
+
+        if (gruppe.Parameters.Count != invoke.Parameters.Count)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2157",
+                $"Die Methode '{gruppe.Name}' hat {gruppe.Parameters.Count} Parameter, der Delegat '{delegatTyp.FullName}' erwartet {invoke.Parameters.Count}.",
+                expr.Span);
+            return;
+        }
+
+        // Parameter: der Delegat übergibt Werte an die Methode -> die
+        // Delegat-Parametertypen müssen an die Methodenparameter passen.
+        for (int i = 0; i < invoke.Parameters.Count; i++)
+        {
+            if (ConversionCost(invoke.Parameters[i].Type, gruppe.Parameters[i].Type) < 0)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2157",
+                    $"Parameter {i + 1}: '{invoke.Parameters[i].Type.FullName}' passt nicht zu '{gruppe.Parameters[i].Type.FullName}' (Delegat '{delegatTyp.FullName}').",
+                    expr.Span);
+                return;
+            }
+        }
+
+        // Rückgabe: die Methode liefert an den Delegat -> muss passend sein.
+        if (invoke.ReturnType.Primitive != HelixPrimitiveKind.Void
+            && gruppe.ReturnType.Primitive == HelixPrimitiveKind.Void)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2157",
+                $"Die Methode '{gruppe.Name}' liefert kein Ergebnis, der Delegat '{delegatTyp.FullName}' erwartet '{invoke.ReturnType.FullName}'.",
+                expr.Span);
+            return;
+        }
+        if (invoke.ReturnType.Primitive != HelixPrimitiveKind.Void
+            && ConversionCost(gruppe.ReturnType, invoke.ReturnType) < 0)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2157",
+                $"Die Rückgabe '{gruppe.ReturnType.FullName}' passt nicht zu '{invoke.ReturnType.FullName}' (Delegat '{delegatTyp.FullName}').",
+                expr.Span);
+            return;
+        }
+
+        bool implizitThis = expr is IdentifierExpressionSyntax && !gruppe.IsStatic;
+        expr.BoundSymbol = new DelegateConversionSymbol(gruppe, delegatTyp, implizitThis);
+        expr.BoundType = delegatTyp; // für Kostenrechnung/Überladungsprüfung
+    }
+
+    /// <summary>Liefert die .invoke-Signatur eines Delegatentyps (oder null).</summary>
+    private static MethodSymbol? FindeInvokeSignatur(TypeSymbol typ)
+        => typ.GetMethodCandidates(".invoke").FirstOrDefault();
 
     private static bool IsNullLiteral(ExpressionSyntax expr)
         => expr is LiteralExpressionSyntax literal && literal.Kind == LiteralKind.Null;
@@ -1721,6 +2028,8 @@ public sealed class ExpressionBinder
     {
         // == / != : Zahlen untereinander, bool/bool, string/string,
         // Objekte untereinander (Referenz).
+        // Typparameter: dynamischer Vergleich (die VM entscheidet zur Laufzeit).
+        if (left.IsTypeParameter || right.IsTypeParameter) return true;
         if (IsNumeric(left) && IsNumeric(right)) return true;
         if (left.Primitive == HelixPrimitiveKind.Bool && right.Primitive == HelixPrimitiveKind.Bool) return true;
         if (left.Primitive == HelixPrimitiveKind.String && right.Primitive == HelixPrimitiveKind.String) return true;

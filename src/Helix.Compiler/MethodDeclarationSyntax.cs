@@ -18,6 +18,9 @@ public sealed class MethodDeclarationSyntax : MemberDeclarationSyntax
     /// <summary>Methodenrumpf; null bei abstract/extern.</summary>
     public BlockSyntax? Body { get; set; }
 
+    /// <summary>Typparameter ("T Max<T>(...)" -> ["T"]). Leer bei nicht-generischen Methoden.</summary>
+    public List<string> TypeParameters { get; } = new();
+
     public MethodDeclarationSyntax(TypeSyntax returnType, string name, BlockSyntax? body, SourceSpan span)
     {
         ReturnType = returnType;

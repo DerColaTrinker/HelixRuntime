@@ -31,16 +31,43 @@ namespace Demo                   // Namensraum (auch dateiweit: "namespace Demo;
 
 | Typ | Beschreibung |
 |---|---|
+| `byte` | 8-Bit-Unsigned (0–255), wird in Arithmetik zu `int` befördert |
 | `int` | 32-Bit-Ganzzahl (Überlauf unchecked) |
+| `long` | 64-Bit-Ganzzahl, Literale mit `L`-Suffix (`9000000000L`) |
+| `float` | Alias für `double` (v1: 64-Bit) |
+| `double` | 64-Bit-Gleitpunkt (IEEE 754) |
+| `char` | Einzelnes Unicode-Zeichen (`'a'`, `'\\n'`) |
 | `bool` | `true` / `false` |
 | `string` | Unveränderliche Unicode-Zeichenkette |
-| `object` | Basistyp aller Werte (Klassen, Arrays, int, bool, string) |
+| `object` | Basistyp aller Werte (Klassen, Arrays, Primitives) |
 | `void` | Kein Wert (nur als Methodenrückgabetyp) |
 | `T[]` | 1-dimensionales Array, z. B. `int[]`, `string[]`, `Tier[]` |
 
-`int`, `bool` und `string` sind implizit zu `object` konvertierbar; Klassen
-implizit zu ihrer Basisklasse. Zurück braucht es einen Cast: `(int)obj`,
+Implizite Umwandlungen: `byte → int → long → double`, `char → int`,
+Primitives/Klassen zu `object`. Zurück braucht es einen Cast: `(int)obj`,
 `(Katze)obj` (bricht mit `InvalidCastException`) oder die Probe `obj is Typ`.
+
+### struct — unveränderliche Wertetypen
+
+```hx
+public struct Punkt
+{
+    public int X { get; }        // nur get – kein set (immutable)
+    public Punkt(int x, int y) { this.X = x; this.Y = y; }
+}
+```
+
+Structs sind unveränderlich (`null` nicht möglich, implizit `sealed`,
+Felder implizit `readonly`) und erben von `System.ValueType`. Wert-Gleichheit
+kommt über überladene Operatoren (`==`/`!=`).
+
+### enum und generische Klassen
+
+```hx
+public enum Farbe { Rot, Grün, Blau }
+List<int> zahlen = new List<int>();            // reifizierte Generics
+Dictionary<string, int> alter = new Dictionary<string, int>();
+```
 
 ## Klassen und Modifier
 
@@ -122,6 +149,53 @@ try { ... } catch (Typ name) { ... } catch { ... }   // finally: später
 
 Objekterzeugung: `new Hund("Bello")`, `new int[10]`, `new int[] { 1, 2, 3 }`.
 
+## Delegates — Methoden als Werte
+
+```hx
+public delegate int Rechner(int a, int b);     // Signatur-Typ
+
+Rechner add = Werkzeuge.Addiere;               // Methodengruppe -> Delegat
+int r = add(2, 3);                             // Aufruf
+Rechner sub = instanz.Subtrahiere;             // Instanzmethode: Empfänger wird festgehalten
+Rechner leer = null;
+if (leer == null) { ... }
+```
+
+Delegates sind Referenztypen; sie können als Parameter übergeben werden
+(Callbacks) und in Arrays/Listen abgelegt werden. `NewDelegate` erzeugt,
+`CallDelegate` ruft auf (Dispatch zur Laufzeit über die echte Methode).
+
+## Generische Methoden
+
+```hx
+public static T Max<T>(T a, T b)
+{
+    return a > b ? a : b;                      // dynamisch: int/long/double/string
+}
+
+Max(3, 7)          // Inferenz: T = int
+Max<double>(1, 2)  // explizite Typargumente
+```
+
+Der Rumpf wird **einmal** kompiliert; die VM ist dynamisch getypt, daher
+entscheidet der Laufzeitwert über Arithmetik/Vergleich. Auf Typparameter-
+Werten sind nur `System.Object`-Member möglich (v1: `ToString`, `Equals`,
+`GetType`). `new T()`, `(T)x` und `is T` sind nicht erlaubt.
+
+## String-Interpolation
+
+```hx
+string name = "Welt";
+int alter = 42;
+Console.WriteLine($"Hallo {name}, du bist {alter} Jahre alt");
+Console.WriteLine($"Summe: {1 + 2 + 3}");       // beliebige Ausdrücke
+Console.WriteLine($"Klammern: {{name}}");        // {{ }} -> literale Klammern
+```
+
+`$"..."` wird zur Kompilierzeit in Verkettung übersetzt
+(`"Hallo " + name + ...`); die Konvertierung nicht-stringlicher Werte
+übernimmt die Laufzeit (wie bei `+`).
+
 ## Eingebaute Member
 
 **string** (Empfänger): `Length`, `Substring(i)`, `Substring(i, l)`,
@@ -147,7 +221,7 @@ statisch: `String.IsNullOrEmpty(s)`.
 
 ## Bewusst nicht in v1
 
-Delegates, Pointer/unsafe, Generics, Interfaces, structs, Enums,
-Operator-Overloading, `finally`, `using`-Blöcke, `switch`, `do/while`,
-`long`/`double`/`char`, Datei-IO, Threading. Die Roadmap steht in
+Pointer/unsafe, Events (kommen später über die BCL), generische
+Typparameter mit Constraints, `new T()` / `(T)x` / `is T` in generischen
+Methoden, `using`-Blöcke/`IDisposable`, Threading. Die Roadmap steht in
 [PLAN.md](PLAN.md).

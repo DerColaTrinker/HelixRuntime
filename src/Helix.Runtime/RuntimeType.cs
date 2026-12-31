@@ -55,6 +55,9 @@ public sealed class RuntimeType
     /// <summary>Structs: immutable Wertetypen (Zuweisung kopiert via Copy-Semantik).</summary>
     public bool IsStruct => Flags.HasFlag(TypeFlags.Struct);
 
+    /// <summary>Delegat-Typen ("delegate int Vergleich(...)") – Signaturträger.</summary>
+    public bool IsDelegate => Flags.HasFlag(TypeFlags.Delegate);
+
     /// <summary>Wertetypen werden bei Zuweisung kopiert und können nicht null sein.</summary>
     public bool IsValueType => IsEnum || IsStruct
         || (FullName is "int" or "long" or "float" or "byte" or "double" or "char" or "bool");

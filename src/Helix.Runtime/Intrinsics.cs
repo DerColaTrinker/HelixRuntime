@@ -142,12 +142,28 @@ public static class BuiltinIntrinsics
         // ---- System.Object ------------------------------------------------
         registry.Register("System.Object::GetType", 1, (machine, args) =>
         {
-            if (args[0] is not HelixInstance instance)
+            if (args[0] is HelixInstance instance)
             {
-                throw machine.CreateIntrinsicThrow("System.NullReferenceException",
-                    "GetType kann nicht auf null aufgerufen werden.");
+                return machine.CreateTypeInstance(instance.Type);
             }
-            return machine.CreateTypeInstance(instance.Type);
+
+            // Primitive Empfänger (int, long, …): der Laufzeit-Typ ergibt
+            // sich aus dem Boxed-Wert (Brückenklasse der BCL).
+            string bridgeName = args[0] switch
+            {
+                int => "System.Int32",
+                long => "System.Int64",
+                byte => "System.Byte",
+                double => "System.Double",
+                char => "System.Char",
+                bool => "System.Boolean",
+                string => "System.String",
+                _ => "System.Object",
+            };
+            var brücke = machine.Archives.FindType(bridgeName)
+                ?? throw machine.CreateIntrinsicThrow("System.InvalidOperationException",
+                    $"Keine Brückenklasse '{bridgeName}' gefunden (BCL fehlt?).");
+            return machine.CreateTypeInstance(brücke);
         });
 
         // ---- System.Int32 ------------------------------------------------

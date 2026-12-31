@@ -61,6 +61,8 @@ public static class TypeFileWriter
             w.Write((ushort)m.Flags);
             w.Write(m.ParamTypeRefs.Count);
             foreach (string p in m.ParamTypeRefs) w.Write(p);
+            w.Write(m.TypeParameters.Count);
+            foreach (string tp in m.TypeParameters) w.Write(tp);
             w.Write((ushort)m.LocalCount);
             w.Write((ushort)m.MaxStack);
 

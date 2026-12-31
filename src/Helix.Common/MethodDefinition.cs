@@ -15,6 +15,13 @@ public sealed class MethodDefinition
     /// <summary>Typverweise der Parameter, in Deklarationsreihenfolge.</summary>
     public List<string> ParamTypeRefs { get; set; } = new();
 
+    /// <summary>
+    /// Typparameter einer generischen Methode ("T Max&lt;T&gt;(...)" -> ["T"]).
+    /// Leer bei nicht-generischen Methoden. In den ParamTypeRefs stehen für
+    /// Typparameter die Ersatzangabe "object" (die VM ist dynamisch getypt).
+    /// </summary>
+    public List<string> TypeParameters { get; set; } = new();
+
     /// <summary>Modifier der Methode.</summary>
     public MemberFlags Flags { get; set; }
 

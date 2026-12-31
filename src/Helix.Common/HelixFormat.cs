@@ -11,7 +11,7 @@ public static class HelixFormat
     public static readonly byte[] TypeFileMagic = { (byte)'H', (byte)'X', (byte)'T', (byte)'1' };
 
     /// <summary>Aktuelle Version des Archivformats.</summary>
-    public const int FormatVersion = 2;
+    public const int FormatVersion = 3;
 
     /// <summary>Dateiendung eines Helix-Archivs (Anwendung).</summary>
     public const string AppExtension = ".hxa";

@@ -45,6 +45,15 @@ public sealed class MethodSymbol : Symbol
     /// <summary>"params int[] werte" – letzter Parameter sammelt Rest-Argumente.</summary>
     public bool IsParams { get; set; }
 
+    /// <summary>
+    /// Typparameter einer generischen Methode ("T Max&lt;T&gt;(...)" -> ["T"]).
+    /// Leer bei nicht-generischen Methoden.
+    /// </summary>
+    public List<string> TypeParameters { get; } = new();
+
+    /// <summary>true bei generischen Methoden (mit Typparametern).</summary>
+    public bool IsGenericMethod => TypeParameters.Count > 0;
+
     public MethodSymbol(string name, TypeSymbol returnType, Helix.Common.MemberFlags flags, TypeSymbol owner, BlockSyntax? body)
     {
         Name = name;

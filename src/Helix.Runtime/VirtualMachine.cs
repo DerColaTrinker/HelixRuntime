@@ -535,10 +535,29 @@ public sealed class VirtualMachine
                         }
                         else
                         {
-                            // Primitive Empfänger (int, bool, string) haben keine
-                            // Laufzeitklasse – sie besitzen nur externe Methoden
-                            // (Brückenklasse der BCL), daher genügt die Deklaration.
+                            // Primitive Empfänger (int, bool, string, …) haben
+                            // keine Laufzeitklasse – sie dispatchen über ihre
+                            // Brückenklasse der BCL (dort liegen die echten
+                            // Implementierungen, z. B. Int32::ToString).
+                            // Fallback: die deklarierte Methode (System.Object).
                             method = declared;
+                            string? bridgeName = receiver switch
+                            {
+                                int => "System.Int32",
+                                long => "System.Int64",
+                                byte => "System.Byte",
+                                double => "System.Double",
+                                char => "System.Char",
+                                bool => "System.Boolean",
+                                string => "System.String",
+                                _ => null,
+                            };
+                            if (bridgeName != null)
+                            {
+                                var bridge = Archives.FindType(bridgeName);
+                                var gefunden = bridge?.FindMethodInChain(declared.Name, declared.ParamTypeRefs);
+                                if (gefunden != null) method = gefunden;
+                            }
                         }
 
                         var fullArgs = new object?[args.Length + 1];
@@ -546,6 +565,39 @@ public sealed class VirtualMachine
                         Array.Copy(args, 0, fullArgs, 1, args.Length);
                         object? result = InvokeResolved(method, fullArgs);
                         if (method.ReturnTypeRef != "void") frame.Push(result);
+                        break;
+                    }
+                case HelixOpCode.NewDelegate:
+                    {
+                        // Delegat erzeugen: Methodenreferenz auflösen; bei
+                        // Instanzmethoden liegt der Empfänger oben auf dem Stapel.
+                        var methode = declaringType.ResolveMethodRef(Archives, ReadU32(frame))!;
+                        object? ziel = methode.IsStatic ? null : frame.Pop();
+                        frame.Push(new HelixDelegate(ziel, methode));
+                        break;
+                    }
+                case HelixOpCode.CallDelegate:
+                    {
+                        // Delegat aufrufen: Delegat + Argumente vom Stapel.
+                        // Der Empfänger steckt IM Delegaten (Target), nicht
+                        // auf dem Stapel – daher immer N Argumente poppen.
+                        var delegat = (HelixDelegate)frame.Pop()!;
+                        int anzahl = delegat.Method.ParamTypeRefs.Length;
+                        var argWerte = frame.PopArgs(anzahl);
+
+                        object? ergebnis;
+                        if (delegat.Method.IsStatic)
+                        {
+                            ergebnis = InvokeResolved(delegat.Method, argWerte);
+                        }
+                        else
+                        {
+                            var voll = new object?[argWerte.Length + 1];
+                            voll[0] = delegat.Target;
+                            Array.Copy(argWerte, 0, voll, 1, argWerte.Length);
+                            ergebnis = InvokeResolved(delegat.Method, voll);
+                        }
+                        if (delegat.Method.ReturnTypeRef != "void") frame.Push(ergebnis);
                         break;
                     }
                 case HelixOpCode.CallIntr:
@@ -826,6 +878,8 @@ public sealed class VirtualMachine
     {
         if (left is string ls && right is string rs) return ls == rs;
         if (left is long || right is long) return AsLong(left) == AsLong(right);
+        // Delegaten: Referenzvergleich (gleiche Methode + Empfänger).
+        if (left is HelixDelegate || right is HelixDelegate) return ReferenceEquals(left, right);
         if (IsIntegral(left) && IsIntegral(right)) return AsInt(left) == AsInt(right);
         if (IsFloating(left) || IsFloating(right))
         {
@@ -900,6 +954,10 @@ public sealed class VirtualMachine
             case HelixArray array:
                 if (typeName == "object") return true;
                 return typeName == array.ElementTypeRef + "[]";
+            case HelixDelegate:
+                if (typeName == "object") return true;
+                var delegatTyp = Archives.FindType(typeName);
+                return delegatTyp != null && delegatTyp.IsDelegate;
             case HelixInstance instance:
                 if (typeName == "object") return true;
                 var targetType = Archives.FindType(typeName);
@@ -925,6 +983,7 @@ public sealed class VirtualMachine
         bool => "bool",
         string => "string",
         HelixArray array => array.ElementTypeRef + "[]",
+        HelixDelegate => "delegate",
         HelixInstance instance => instance.Type.FullName,
         _ => value.GetType().Name,
     };

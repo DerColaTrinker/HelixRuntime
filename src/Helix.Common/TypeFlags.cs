@@ -29,6 +29,9 @@ public enum TypeFlags : ushort
 
     /// <summary>struct – Wertetyp mit unveränderlichen Membern (immutable-by-default).</summary>
     Struct = 128,
+
+    /// <summary>delegate – Methodensignatur als Typ (Callback-Typ).</summary>
+    Delegate = 256,
 }
 
 /// <summary>

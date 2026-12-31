@@ -90,4 +90,9 @@ public enum HelixOpCode : byte
 
     // ---- 64-Bit-Ganzzahlen (long) ----
     LdcI8 = 46,     // lädt eine 64-Bit-Ganzzahl (Operand: 8 Bytes)
+
+    // ---- Delegates (Methoden als Werte) ----
+    NewDelegate = 47,   // erzeugt einen Delegaten (Operand: Methodenreferenz;
+                        // bei Instanzmethoden wird der Empfänger vom Stapel genommen)
+    CallDelegate = 48,  // ruft einen Delegaten auf (poppt Delegat + Argumente)
 }

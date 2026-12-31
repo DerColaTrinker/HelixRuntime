@@ -17,6 +17,13 @@ public sealed class ClassDeclarationSyntax : SyntaxNode
     /// <summary>true bei struct-Deklarationen (immutable, kein null, Wert-Semantik).</summary>
     public bool IsStruct { get; set; }
 
+    /// <summary>
+    /// true bei delegate-Deklarationen ("delegate int Vergleich(int a, int b)").
+    /// Der Delegat wird als Typ mit einer einzigen Signatur-Methode ".invoke"
+    /// abgebildet; Instanzen erzeugt die VM (NewDelegate).
+    /// </summary>
+    public bool IsDelegate { get; set; }
+
     /// <summary>Geschriebener Basisklassenname oder null.</summary>
     public string? BaseName { get; set; }
 

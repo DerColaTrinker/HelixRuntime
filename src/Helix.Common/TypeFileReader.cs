@@ -59,6 +59,8 @@ public static class TypeFileReader
             };
             int paramCount = reader.ReadInt32();
             for (int p = 0; p < paramCount; p++) m.ParamTypeRefs.Add(reader.ReadString());
+            int typeParamCount = reader.ReadInt32();
+            for (int tp = 0; tp < typeParamCount; tp++) m.TypeParameters.Add(reader.ReadString());
             m.LocalCount = reader.ReadUInt16();
             m.MaxStack = reader.ReadUInt16();
 

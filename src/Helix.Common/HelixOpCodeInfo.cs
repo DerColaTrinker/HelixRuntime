@@ -28,6 +28,8 @@ public static class HelixOpCodeInfo
         HelixOpCode.CallIntr => 4,                    // u32 String-Index (Intrinsic-Name)
         HelixOpCode.Dup2 => 0,
         HelixOpCode.LdcI8 => 8,                       // int64
+        HelixOpCode.NewDelegate => 4,                 // Methodenreferenz
+        HelixOpCode.CallDelegate => 0,
         _ => 0,
     };
 }

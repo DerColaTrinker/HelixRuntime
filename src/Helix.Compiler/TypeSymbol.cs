@@ -60,6 +60,9 @@ public sealed class TypeSymbol : Symbol
     /// <summary>true bei Interfaces (nur Signaturen).</summary>
     public bool IsInterface => Flags.HasFlag(Helix.Common.TypeFlags.Interface);
 
+    /// <summary>true bei Delegat-Typen ("delegate int Vergleich(...)").</summary>
+    public bool IsDelegateType => Flags.HasFlag(Helix.Common.TypeFlags.Delegate);
+
     /// <summary>true bei der generischen Definition ("class List<T>").</summary>
     public bool IsGenericDefinition => GenericParameters.Count > 0;
 

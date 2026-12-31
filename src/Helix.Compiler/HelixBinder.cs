@@ -288,6 +288,10 @@ public sealed class HelixBinder
                 var returnType = LeseTyp(methodDef.ReturnTypeRef);
                 if (returnType is null) continue;
                 var method = new MethodSymbol(methodDef.Name, returnType, methodDef.Flags, type, body: null);
+                foreach (string typparam in methodDef.TypeParameters)
+                {
+                    method.TypeParameters.Add(typparam);
+                }
                 for (int pi = 0; pi < methodDef.ParamTypeRefs.Count; pi++)
                 {
                     var paramType = LeseTyp(methodDef.ParamTypeRefs[pi]);
@@ -546,6 +550,31 @@ public sealed class HelixBinder
         var type = TypeSymbol.InternalClass(fullName, ns, classDecl);
         type.Flags = flags;
 
+        // Delegat: Typ mit einer einzigen Signatur-Methode ".invoke".
+        // Die VM erzeugt Instanzen (NewDelegate); die Klasse selbst hat
+        // weder Felder noch einen Konstruktor.
+        if (classDecl.IsDelegate)
+        {
+            flags |= TypeFlags.Delegate | TypeFlags.Sealed;
+            type.Flags = flags;
+            foreach (var member in classDecl.Members)
+            {
+                if (member is MethodDeclarationSyntax signatur)
+                {
+                    var rückgabe = ResolveTypeSyntax(signatur.ReturnType, ns, usings, signatur.Span);
+                    if (rückgabe is null) return;
+                    var methode = new MethodSymbol(".invoke", rückgabe,
+                        MemberFlags.Public | MemberFlags.Extern, type, body: null);
+                    if (!BindParameters(methode, signatur.Parameters, ns, usings, signatur.Span)) return;
+                    type.Methods.Add(methode);
+                }
+            }
+            _internalByName[type.FullName] = type;
+            _internalTypes.Add(type);
+            _classFile[classDecl] = (ns, usings);
+            return;
+        }
+
         // Struct: immutable Wertetyp — implizit sealed, BaseType = ValueType.
         if (classDecl.IsStruct)
         {
@@ -741,9 +770,10 @@ public sealed class HelixBinder
 
     private void DeclareMembersOfType(TypeSymbol type)
     {
-        // Enums (const-Felder beim Deklarieren) und Interfaces (Member beim
-        // Deklarieren) brauchen keine weitere Member-Deklaration.
-        if (type.IsEnum || type.IsInterface) return;
+        // Enums (const-Felder beim Deklarieren), Interfaces (Member beim
+        // Deklarieren) und Delegaten (.invoke bereits angelegt) brauchen
+        // keine weitere Member-Deklaration.
+        if (type.IsEnum || type.IsInterface || type.IsDelegateType) return;
         _currentGenericOwner = type.IsGenericDefinition ? type : null;
         var decl = type.Declaration!;
         var (ns, usings) = _classFile[decl];
@@ -924,13 +954,32 @@ public sealed class HelixBinder
 
     private void DeclareMethod(TypeSymbol type, MethodDeclarationSyntax decl, string ns, List<string> usings)
     {
+        // Typparameter der Methode VOR Rückgabetyp/Parametern registrieren –
+        // auch Rückgabetyp und Parameter dürfen sie verwenden (wie in C#).
+        _currentMethodTypeParams = new Dictionary<string, TypeSymbol>();
+        foreach (string typparam in decl.TypeParameters)
+        {
+            _currentMethodTypeParams[typparam] = TypeSymbol.TypeParameter(typparam);
+        }
+
         var flags = MemberFlagsFromSyntax(decl.Modifiers, isField: false);
         var returnType = ResolveTypeSyntax(decl.ReturnType, ns, usings, decl.Span);
-        if (returnType is null) return;
+        if (returnType is null) { _currentMethodTypeParams = null; return; }
 
         var method = new MethodSymbol(decl.Name, returnType, flags, type, decl.Body);
 
-        if (!BindParameters(method, decl.Parameters, ns, usings, decl.Span)) return;
+        // Generische Methode: Typparameter übernehmen ("T Max<T>(...)" -> ["T"]).
+        foreach (string typparam in decl.TypeParameters)
+        {
+            method.TypeParameters.Add(typparam);
+        }
+
+        if (!BindParameters(method, decl.Parameters, ns, usings, decl.Span))
+        {
+            _currentMethodTypeParams = null;
+            return;
+        }
+        _currentMethodTypeParams = null; // Scope endet mit der Signatur
         ValidateMethodModifiers(type, method, decl.Span, hasBody: decl.Body != null);
 
         // Operator-Überladungen: besondere Regeln (wie in C#).
@@ -1387,6 +1436,14 @@ public sealed class HelixBinder
 
     private void BindMethodBody(TypeSymbol type, MethodSymbol method)
     {
+        // Typparameter dieser Methode als Typen registrieren ("T" -> Typsymbol),
+        // damit Rumpf-Typangaben wie "T x = ..." sie auflösen können.
+        _currentMethodTypeParams = new Dictionary<string, TypeSymbol>();
+        foreach (string typparam in method.TypeParameters)
+        {
+            _currentMethodTypeParams[typparam] = TypeSymbol.TypeParameter(typparam);
+        }
+
         var ctx = new BindingContext
         {
             CurrentType = type,
@@ -1442,6 +1499,9 @@ public sealed class HelixBinder
             _diag.Add(DiagnosticSeverity.Error, "HX2128",
                 "Nicht alle Codepfade geben einen Wert zurück.", method.Body.Span);
         }
+
+        // Typparameter-Scope der Methode schließen.
+        _currentMethodTypeParams = null;
     }
 
     /// <summary>
@@ -1679,6 +1739,9 @@ public sealed class HelixBinder
     }
 
     /// <summary>Löst einen geschriebenen Namen im Kontext von Namespace/usings auf.</summary>
+    /// <summary>Typparameter der gerade gebundenen generischen Methode (Name -> Typsymbol).</summary>
+    private Dictionary<string, TypeSymbol>? _currentMethodTypeParams;
+
     public TypeSymbol? ResolveWrittenName(string written, string ns, List<string> usings)
     {
         // Generische Instanz: "List<int>" -> Definition + Typargumente.
@@ -1686,6 +1749,16 @@ public sealed class HelixBinder
         {
             var instanz = ResolveGenericInstance(written, ns, usings);
             if (instanz != null) return instanz;
+        }
+
+        // Typparameter der gerade gebundenen generischen Methode ("T", "T[]").
+        if (_currentMethodTypeParams != null)
+        {
+            string kern = written.EndsWith("[]") ? written[..^2] : written;
+            if (_currentMethodTypeParams.TryGetValue(kern, out var methodeTp))
+            {
+                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, methodeTp) : methodeTp;
+            }
         }
 
         // Typparameter der gerade verarbeiteten generischen Klasse.
@@ -1697,6 +1770,20 @@ public sealed class HelixBinder
             {
                 return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, tp) : tp;
             }
+        }
+
+        // Arrays mit Klassennamen: "Ding[]" -> Elementtyp im Namespace-Kontext
+        // auflösen (Primitives/qualifizierte Namen erledigt TryResolveTypeName).
+        if (written.EndsWith("[]", StringComparison.Ordinal))
+        {
+            var elem = ResolveWrittenName(written[..^2], ns, usings);
+            if (elem != null && elem.Primitive != HelixPrimitiveKind.Void)
+            {
+                // FullName des Elements (wie bei der Array-Erzeugung), damit
+                // Zuweisungen ("Ding[] x = new Ding[] {...}") typgleich sind.
+                return TypeSymbol.ArrayType(elem.FullName + "[]", elem);
+            }
+            return null;
         }
 
         var direct = TryResolveTypeName(written);
@@ -1729,6 +1816,16 @@ public sealed class HelixBinder
     public TypeSymbol? ResolveTypeSyntax(TypeSyntax type, string ns, List<string> usings, SourceSpan span)
     {
         string written = type.WrittenName;
+
+        // Typparameter der gerade gebundenen generischen Methode ("T", "T[]").
+        if (_currentMethodTypeParams != null)
+        {
+            string kern = written.EndsWith("[]") ? written[..^2] : written;
+            if (_currentMethodTypeParams.TryGetValue(kern, out var methodeTp))
+            {
+                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, methodeTp) : methodeTp;
+            }
+        }
 
         // Typparameter der gerade deklarierten generischen Klasse ("T", "T[]").
         if (_currentGenericOwner?.IsGenericDefinition == true)

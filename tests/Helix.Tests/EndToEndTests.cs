@@ -37,6 +37,9 @@ public static class EndToEndTests
         tests.Add(("Wertetypen vs. Referenztypen + Array-Operationen", TestValueAndReferenceTypes));
         tests.Add(("Struct (immutable, Wert-Semantik)", TestStruct));
         tests.Add(("long, float, byte, DateTime", TestNewPrimitives));
+        tests.Add(("String-Interpolation ($\"...\")", TestStringInterpolation));
+        tests.Add(("Generische Methoden (Inferenz + explizit)", TestGenerischeMethoden));
+        tests.Add(("Delegates (Methoden als Werte)", TestDelegates));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1458,6 +1461,175 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "9000000001\ntrue\n42\n100\n3.14\ntrue\ntrue\ntrue\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestStringInterpolation()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        string name = "Welt";
+                        int alter = 42;
+                        double pi = 3.14;
+
+                        // Einfache Interpolation
+                        Console.WriteLine($"Hallo {name}!");
+
+                        // Mehrere Löcher
+                        Console.WriteLine($"{name} ist {alter}");
+
+                        // Ausdrücke in Löchern
+                        Console.WriteLine($"Summe: {1 + 2 + 3}");
+
+                        // Methodenaufrufe
+                        Console.WriteLine($"Groß: {name.ToUpper()}");
+
+                        // Escapes: {{ }} und \n
+                        Console.WriteLine($"Klammern: {{name}}");
+                        Console.WriteLine($"Zeile1\nZeile2: {alter}");
+
+                        // bool und char
+                        bool aktiv = true;
+                        char zeichen = 'X';
+                        Console.WriteLine($"Aktiv: {aktiv}, Zeichen: {zeichen}");
+
+                        // Leerer interpolierter String
+                        Console.WriteLine($"Leer: [{$""}]");
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "Hallo Welt!\nWelt ist 42\nSumme: 6\nGroß: WELT\nKlammern: {name}\nZeile1\nZeile2: 42\nAktiv: true, Zeichen: X\nLeer: []\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestGenerischeMethoden()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Werkzeuge
+                {
+                    // Inferenz: T wird aus den Argumenten abgeleitet.
+                    public static T Max<T>(T a, T b)
+                    {
+                        return a > b ? a : b;
+                    }
+
+                    // Mehrere Typparameter.
+                    public static string Paar<T, U>(T a, U b)
+                    {
+                        return "(" + a + ", " + b + ")";
+                    }
+
+                    // T in lokaler Variable + ToString (dynamisch).
+                    public static string Text<T>(T wert)
+                    {
+                        string s = wert.ToString();
+                        return s;
+                    }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Inferenz: int, double, string
+                        Console.WriteLine(Werkzeuge.Max(3, 7));
+                        Console.WriteLine(Werkzeuge.Max(2.5, 1.5));
+                        Console.WriteLine(Werkzeuge.Max("Apfel", "Banane"));
+
+                        // Explizite Typargumente
+                        Console.WriteLine(Werkzeuge.Max<int>(10, 20));
+
+                        // Mehrere Typparameter
+                        Console.WriteLine(Werkzeuge.Paar(1, "zwei"));
+
+                        // ToString auf Typparameter-Wert
+                        Console.WriteLine(Werkzeuge.Text(99));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "7\n2.5\nBanane\n20\n(1, zwei)\n99\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestDelegates()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public delegate int Rechner(int a, int b);
+
+                public class Werkzeuge
+                {
+                    public static int Addiere(int a, int b) { return a + b; }
+                    public static int Multipliziere(int a, int b) { return a * b; }
+                    public int Subtrahiere(int a, int b) { return a - b; }
+                }
+
+                public class Program
+                {
+                    // Delegat als Parameter (Callback).
+                    public static int Anwenden(Rechner r, int a, int b)
+                    {
+                        return r(a, b);
+                    }
+
+                    public static void Main()
+                    {
+                        // Methodengruppe -> Delegat (statisch)
+                        Rechner add = Werkzeuge.Addiere;
+                        Console.WriteLine(add(2, 3));
+
+                        // Delegat als Argument (Callback)
+                        Console.WriteLine(Anwenden(add, 10, 20));
+                        Console.WriteLine(Anwenden(Werkzeuge.Multipliziere, 6, 7));
+
+                        // Instanzmethode als Delegat (Empfänger wird festgehalten)
+                        Werkzeuge w = new Werkzeuge();
+                        Rechner sub = w.Subtrahiere;
+                        Console.WriteLine(sub(10, 4));
+
+                        // null-Prüfung
+                        Rechner leer = null;
+                        Console.WriteLine(leer == null);
+
+                        // Delegat im Array
+                        Rechner[] liste = new Rechner[] { Werkzeuge.Addiere, Werkzeuge.Multipliziere };
+                        Console.WriteLine(liste[0](7, 1));
+                        Console.WriteLine(liste[1](7, 1));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "5\n30\n42\n6\ntrue\n8\n7\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
