@@ -3,7 +3,7 @@ namespace Helix.Compiler;
 /// <summary>Ein Feld einer Klasse.</summary>
 public sealed class FieldSymbol : Symbol
 {
-    public override string Name { get; }
+    public override string Name { get; set; }
     public override string KindName => "Feld";
 
     /// <summary>Typ des Feldes.</summary>

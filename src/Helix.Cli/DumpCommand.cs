@@ -44,6 +44,8 @@ public static class DumpCommand
             string flags = DescribeFlags(type.Flags);
             Console.WriteLine($"Klasse {type.FullName}{(flags.Length > 0 ? " [" + flags + "]" : "")}");
             if (type.BaseTypeRef.Length > 0) Console.WriteLine($"  basiert auf {type.BaseTypeRef}");
+            if (type.InterfaceRefs.Count > 0)
+                Console.WriteLine($"  implementiert {string.Join(", ", type.InterfaceRefs)}");
 
             foreach (var field in type.Fields)
             {

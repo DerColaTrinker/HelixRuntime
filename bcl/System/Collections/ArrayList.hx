@@ -1,8 +1,9 @@
 // Eine einfache dynamische Liste (wie die nicht-generische ArrayList aus
-// .NET 1.0). Zeigt in HCS: Felder, Arrays, Properties, Indexer, Schleifen.
+// .NET 1.0). Zeigt in HCS: Felder, Arrays, Properties, Indexer, Schleifen
+// und Interface-Implementierung (foreach funktioniert damit).
 namespace System.Collections
 {
-    public class ArrayList
+    public class ArrayList : IEnumerable
     {
         private object[] items;
         private int count;
@@ -90,6 +91,12 @@ namespace System.Collections
             }
             this.count = this.count - 1;
             this.items[this.count] = null;
+        }
+
+        // Für foreach: liefert einen Enumerator über die Liste.
+        public IEnumerator GetEnumerator()
+        {
+            return new ArrayListEnumerator(this);
         }
     }
 }

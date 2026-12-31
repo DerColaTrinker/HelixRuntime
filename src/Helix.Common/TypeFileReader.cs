@@ -25,6 +25,8 @@ public static class TypeFileReader
             Flags = (TypeFlags)reader.ReadUInt16(),
             BaseTypeRef = reader.ReadString(),
         };
+        int interfaceCount = reader.ReadInt32();
+        for (int i = 0; i < interfaceCount; i++) type.InterfaceRefs.Add(reader.ReadString());
 
         int fieldCount = reader.ReadInt32();
         for (int i = 0; i < fieldCount; i++)
@@ -103,6 +105,18 @@ public static class TypeFileReader
 
             int fileCount = reader.ReadInt32();
             for (int f = 0; f < fileCount; f++) m.SourceFiles.Add(reader.ReadString());
+
+            int defaultCount = reader.ReadInt32();
+            for (int d = 0; d < defaultCount; d++)
+            {
+                m.ParamDefaults.Add(new ParameterDefaultValue
+                {
+                    Kind = reader.ReadByte(),
+                    IntValue = reader.ReadInt32(),
+                    DoubleValue = reader.ReadDouble(),
+                    StringValue = reader.ReadString(),
+                });
+            }
 
             type.Methods.Add(m);
         }

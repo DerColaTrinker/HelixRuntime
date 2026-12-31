@@ -6,6 +6,8 @@ namespace Helix.Compiler;
 public enum LiteralKind
 {
     Int,
+    Double,
+    Char,
     String,
     True,
     False,

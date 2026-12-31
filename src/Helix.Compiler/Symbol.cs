@@ -8,7 +8,7 @@ namespace Helix.Compiler;
 public abstract class Symbol
 {
     /// <summary>Name des Symbols, wie er im Quellcode steht.</summary>
-    public abstract string Name { get; }
+    public abstract string Name { get; set; }
 
     /// <summary>Beschreibung für Fehlermeldungen, z. B. "Feld" oder "Methode".</summary>
     public abstract string KindName { get; }

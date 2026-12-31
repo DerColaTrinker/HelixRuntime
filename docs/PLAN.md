@@ -161,12 +161,29 @@ und Fehlersuchen.
 - **Automatisierte Debugger-Tests** (3 skriptgesteuerte Szenarien über injiziertes
   Ein-/Ausgabe – REPL ohne Konsole testbar).
 
-## 10. Bewusst zurückgestellt (Roadmap)
+## 10. Status der Sprachfeatures (nach B1–B6)
 
-- Delegates & Events (ausdrücklich erstmal weggelassen)
-- Pointer/unsafe (ausdrücklich weggelassen)
-- Generics (Ziel: reified, wie .NET)
-- Interfaces, structs, Enums, Operatoren-Overloading
-- `finally`, `using`, `switch`, `do/while`, ternäre Details
-- Mehr Primitive (long, double, char), mehr Collections (Hashtable), Datei-IO, Threading
+Umgesetzt in Phase B (alle mit End-to-End-Tests):
+
+- ✅ `finally` (auf allen Pfaden: normal, return, throw, break, Rethrow)
+- ✅ `double` (Gleitkomma mit LdcR8, Math.Sqrt/Pow/Floor/Ceiling/Round)
+- ✅ `char` (Zeichenliterale, String-Indexer `s[i]`, char-Arithmetik)
+- ✅ `do/while`, `switch` (int/char/double/string/enum, kein Fallthrough)
+- ✅ `enum` (benannte int-Konstanten, casts, switch-Unterstützung)
+- ✅ Operator-Überladung (`op_Addition` etc., statisch, wie in C#)
+- ✅ `params`-Arrays und optionale Parameter (mit Literal-Defaults, cross-Archiv)
+- ✅ Compound-Zuweisung auf Array-Elemente und Indexer (`liste[0] += x`, Dup2-Opcode)
+- ✅ Interfaces (Vererbung, Implementierungsprüfung, virtuelle Aufrufe, `is`)
+- ✅ `foreach` (über Arrays und IEnumerable)
+- ✅ **Generics (reifiziert)**: `List<T>`, `Dictionary<K, V>` – Typparameter-Substitution
+  zur Compilezeit (Copies mit substituierten Signaturen, geteilte Bodies) und
+  zur Laufzeit (String-Substitution in den Typ-Refs der .hxt-Definition)
+- ✅ **Generische Interfaces**: `IEnumerable<T>` / `IEnumerator<T>` in der BCL,
+  `List<T>` implementiert sie; Zuweisung (`IEnumerable<int> x = liste`), virtueller
+  Aufruf über das Interface, als Parametertyp, und `foreach` nutzen sie automatisch
+
+Bewusst weiter zurückgestellt:
+- Delegates & Events, Pointer/unsafe
+- Generische Methoden (`T Max<T>(a, b)`)
+- structs, `using`-Blöcke, Threading, Datei-IO
 - Transitiver Referenz-Resolver und Versionierung der Bibliotheken

@@ -12,6 +12,8 @@ public sealed class ArchiveSet : IDisposable
 {
     private readonly List<ArchiveReader> _archives = new();
     private readonly Dictionary<string, RuntimeType> _types = new(StringComparer.Ordinal);
+    // Generische Definitionen (Basisname -> Definition) für Laufzeit-Instanziierung.
+    private readonly Dictionary<string, TypeDefinition> _genericDefinitions = new(StringComparer.Ordinal);
 
     /// <summary>Fehler aus dem Aufbau (z. B. doppelte Typnamen).</summary>
     public List<string> Errors { get; } = new();
@@ -33,6 +35,13 @@ public sealed class ArchiveSet : IDisposable
             set._archives.Add(archive);
             foreach (string typeName in archive.TypeNames)
             {
+                // Generische Definitionen ("Demo.List<T>") für die Laufzeit-
+                // Instanziierung unter dem Basisnamen registrieren.
+                int lt = typeName.IndexOf('<');
+                if (lt > 0)
+                {
+                    set._genericDefinitions[typeName[..lt]] = null!; // Platzhalter; die Definition wird lazy geladen
+                }
                 if (typeNameOwners.TryGetValue(typeName, out string? firstOwner))
                 {
                     set.Errors.Add(
@@ -52,6 +61,14 @@ public sealed class ArchiveSet : IDisposable
     {
         if (_types.TryGetValue(fullName, out var cached)) return cached;
 
+        // Generische Instanz: "System.Collections.List<int>" -> Definition
+        // "System.Collections.List<T>" laden und Typ-Refs substituieren.
+        int lt = fullName.IndexOf('<');
+        if (lt > 0)
+        {
+            return ResolveRuntimeGeneric(fullName);
+        }
+
         foreach (var archive in _archives)
         {
             var definition = archive.TryReadType(fullName);
@@ -59,9 +76,175 @@ public sealed class ArchiveSet : IDisposable
 
             var type = BuildType(definition);
             _types[fullName] = type;
+
+            // Generische Definitionen für spätere Instanziierung merken.
+            if (definition.FullName.Contains('<'))
+            {
+                string basisName = definition.FullName[..definition.FullName.IndexOf('<')];
+                _genericDefinitions[basisName] = definition;
+            }
+
             return type;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Instanziiert eine generische Definition zur Laufzeit: Die Typ-Refs der
+    /// Definition ("T", "T[]") werden durch die Argument-Namen ("int", "int[]")
+    /// ersetzt – ein reiner String-Austausch in der Typ-Refs-Tabelle, alle
+    /// Methoden-/Feld-Referenzen (Indizes) bleiben gültig.
+    /// </summary>
+    private RuntimeType? ResolveRuntimeGeneric(string fullName)
+    {
+        // Bereits instanziiert?
+        // (Der _types-Cache wird am Ende gefüllt.)
+
+        int lt = fullName.IndexOf('<');
+        string baseName = fullName[..lt];
+        string argsText = fullName[(lt + 1)..^1];
+
+        // Definition in allen Archiven suchen: Der Platzhalter im
+        // _genericDefinitions-Cache sagt uns, dass es eine Definition gibt;
+        // wir suchen den .hxt-Eintrag über die Archiv-Typnamen.
+        TypeDefinition? definition = null;
+        foreach (var archive in _archives)
+        {
+            foreach (string typeName in archive.TypeNames)
+            {
+                int defLt2 = typeName.IndexOf('<');
+                if (defLt2 <= 0) continue;
+                if (typeName[..defLt2] != baseName) continue;
+                definition = archive.TryReadType(typeName);
+                if (definition != null) break;
+            }
+            if (definition != null) break;
+        }
+        if (definition == null) return null;
+
+        // Generische Definition im Cache merken.
+        string defBasis = definition.FullName[..definition.FullName.IndexOf('<')];
+        _genericDefinitions[defBasis] = definition;
+
+        // Argumente auflösen (String-Liste, rekursiv für verschachtelte Generics).
+        var argStrings = SplitGenericArgs(argsText);
+        // Typparameter-Namen aus dem Definitions-Namen lesen.
+        int defLt = definition.FullName.IndexOf('<');
+        string paramText = definition.FullName[(defLt + 1)..^1];
+        var paramNames = SplitGenericArgs(paramText).Select(p => p.Trim()).ToList();
+        if (argStrings.Count != paramNames.Count) return null;
+
+        // Substitutions-Map: "T" -> "int", "K" -> "string" etc.
+        var map = new Dictionary<string, string>();
+        for (int i = 0; i < paramNames.Count; i++)
+        {
+            map[paramNames[i]] = argStrings[i].Trim();
+        }
+
+        // Kopie der Definition mit substituierten Strings erzeugen.
+        var instanzDef = new TypeDefinition
+        {
+            FullName = fullName,
+            Flags = definition.Flags & ~TypeFlags.Enum,
+            BaseTypeRef = SubstituteStringRef(definition.BaseTypeRef, map),
+        };
+        foreach (string iface in definition.InterfaceRefs)
+        {
+            instanzDef.InterfaceRefs.Add(SubstituteStringRef(iface, map));
+        }
+        foreach (var field in definition.Fields)
+        {
+            instanzDef.Fields.Add(new FieldDefinition
+            {
+                Name = field.Name,
+                TypeRef = SubstituteStringRef(field.TypeRef, map),
+                Flags = field.Flags,
+                Constant = field.Constant,
+            });
+        }
+        foreach (var method in definition.Methods)
+        {
+            instanzDef.Methods.Add(new MethodDefinition
+            {
+                Name = method.Name,
+                ReturnTypeRef = SubstituteStringRef(method.ReturnTypeRef, map),
+                ParamTypeRefs = method.ParamTypeRefs.Select(p => SubstituteStringRef(p, map)).ToList(),
+                Flags = method.Flags,
+                LocalCount = method.LocalCount,
+                MaxStack = method.MaxStack,
+                Code = method.Code,
+                Exceptions = method.Exceptions,
+                Lines = method.Lines,
+                LocalNames = method.LocalNames,
+                SourceFiles = method.SourceFiles,
+                ParamDefaults = method.ParamDefaults,
+            });
+        }
+        foreach (var prop in definition.Properties)
+        {
+            instanzDef.Properties.Add(new PropertyDefinition
+            {
+                Name = prop.Name,
+                TypeRef = SubstituteStringRef(prop.TypeRef, map),
+                Flags = prop.Flags,
+                GetterName = prop.GetterName,
+                SetterName = prop.SetterName,
+            });
+        }
+
+        // Typ-Refs substituieren (die Indizes in den Ref-Tabellen bleiben gültig).
+        instanzDef.TypeRefs = definition.TypeRefs
+            .Select(r => SubstituteStringRef(r, map))
+            .ToList();
+        instanzDef.Strings = definition.Strings;
+
+        // MethodRefs/FeldRefs: TypeRef-Indizes bleiben, aber die Tabelle
+        // dahinter wurde substituiert ✓.
+        instanzDef.MethodRefs = definition.MethodRefs;
+        instanzDef.FieldRefs = definition.FieldRefs;
+
+        var type = BuildType(instanzDef);
+        _types[fullName] = type;
+        return type;
+    }
+
+    /// <summary>Ersetzt Typparameter-Namen in einem Typ-Verweis-String.</summary>
+    private static string SubstituteStringRef(string typeRef, Dictionary<string, string> map)
+    {
+        if (map.TryGetValue(typeRef, out var direct)) return direct;
+        if (typeRef.EndsWith("[]"))
+        {
+            string elem = typeRef[..^2];
+            if (map.TryGetValue(elem, out var elemArg)) return elemArg + "[]";
+        }
+        // Generische Verschachtelung: "List<T>" -> "List<int>".
+        int lt = typeRef.IndexOf('<');
+        if (lt > 0 && typeRef.EndsWith(">"))
+        {
+            string basis = typeRef[..lt];
+            string inner = typeRef[(lt + 1)..^1];
+            var innerArgs = SplitGenericArgs(inner).Select(a => SubstituteStringRef(a.Trim(), map)).ToList();
+            return basis + "<" + string.Join(", ", innerArgs) + ">";
+        }
+        return typeRef;
+    }
+
+    private static List<string> SplitGenericArgs(string text)
+    {
+        var parts = new List<string>();
+        int tiefe = 0, start = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '<') tiefe++;
+            else if (text[i] == '>') tiefe--;
+            else if (text[i] == ',' && tiefe == 0)
+            {
+                parts.Add(text[start..i]);
+                start = i + 1;
+            }
+        }
+        parts.Add(text[start..]);
+        return parts;
     }
 
     /// <summary>Lädt einen Typ oder wirft eine Runtime-Ausnahme.</summary>
@@ -102,6 +285,11 @@ public sealed class ArchiveSet : IDisposable
         if (definition.BaseTypeRef.Length > 0)
         {
             type.Base = FindType(definition.BaseTypeRef);
+        }
+        foreach (string ifaceRef in definition.InterfaceRefs)
+        {
+            var iface = FindType(ifaceRef);
+            if (iface != null) type.Interfaces.Add(iface);
         }
 
         int instanceSlot = type.Base?.InstanceFieldCount ?? 0;

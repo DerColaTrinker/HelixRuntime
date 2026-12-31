@@ -80,4 +80,11 @@ public enum HelixOpCode : byte
     // daher gibt es eigene Opcodes für true/false.
     LdcTrue = 41,
     LdcFalse = 42,
+
+    // ---- double/char (B2) -------------------------------------------------
+    LdcR8 = 43,     // lädt eine 64-Bit-Gleitkommazahl (Operand: 8 Bytes IEEE)
+    LdcChar = 44,   // lädt ein Zeichen (Operand: u16 Codepunkt)
+
+    // ---- Stapelverdopplung (B6) -------------------------------------------------
+    Dup2 = 45,      // dupliziert die obersten zwei Stapelwerte
 }

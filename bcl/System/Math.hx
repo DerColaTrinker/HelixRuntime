@@ -1,5 +1,6 @@
-// Mathematische Hilfsfunktionen – komplett in HCS implementiert,
-// keine VM-Unterstützung nötig.
+// Mathematische Hilfsfunktionen.
+// Die Ganzzahl-Varianten (Abs, Min, Max für int) sind in HCS implementiert;
+// die Gleitkomma-Funktionen brauchen echte Mathematik und bleiben Intrinsics.
 namespace System
 {
     public static class Math
@@ -18,5 +19,17 @@ namespace System
         {
             return a > b ? a : b;
         }
+
+        public static extern double Abs(double value);
+
+        public static extern double Sqrt(double value);
+
+        public static extern double Pow(double x, double y);
+
+        public static extern double Floor(double value);
+
+        public static extern double Ceiling(double value);
+
+        public static extern double Round(double value);
     }
 }

@@ -11,8 +11,14 @@ public sealed class ClassDeclarationSyntax : SyntaxNode
     /// <summary>Klassenname.</summary>
     public string Name { get; set; } = "";
 
+    /// <summary>Typparameter-Namen ("class List<T>" -> ["T"]).</summary>
+    public List<string> TypeParameters { get; } = new();
+
     /// <summary>Geschriebener Basisklassenname oder null.</summary>
     public string? BaseName { get; set; }
+
+    /// <summary>Geschriebene Interface-Namen ("class X : Base, I1, I2").</summary>
+    public List<string> InterfaceNames { get; } = new();
 
     /// <summary>Alle Member (Felder, Methoden, Konstruktoren, Properties).</summary>
     public List<MemberDeclarationSyntax> Members { get; } = new();

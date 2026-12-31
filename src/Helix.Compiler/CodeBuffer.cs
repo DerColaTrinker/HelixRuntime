@@ -41,6 +41,15 @@ public sealed class CodeBuffer
         _code.Add((byte)(value >> 8));
     }
 
+    /// <summary>Hängt eine 64-Bit-Ganzzahl an (für IEEE-doubles via LdcR8).</summary>
+    public void I8(long value)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            _code.Add((byte)(value >> (i * 8)));
+        }
+    }
+
     /// <summary>Hängt einen 32-Bit-Wert an.</summary>
     public void U32(int value) => I4(value);
 

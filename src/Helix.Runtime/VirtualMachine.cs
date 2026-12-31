@@ -247,10 +247,21 @@ public sealed class VirtualMachine
                 case HelixOpCode.Dup:
                     frame.Push(frame.Stack[frame.Sp - 1]);
                     break;
+                case HelixOpCode.Dup2:
+                    // Oberste zwei Werte duplizieren: [a, b] -> [a, b, a, b]
+                    frame.Push(frame.Stack[frame.Sp - 2]);
+                    frame.Push(frame.Stack[frame.Sp - 2]);
+                    break;
 
                 // ---- Konstanten ----
                 case HelixOpCode.LdcI4:
                     frame.Push(ReadI4(frame));
+                    break;
+                case HelixOpCode.LdcR8:
+                    frame.Push(ReadR8(frame));
+                    break;
+                case HelixOpCode.LdcChar:
+                    frame.Push((char)ReadU16(frame));
                     break;
                 case HelixOpCode.LdcStr:
                     frame.Push(declaringType.Strings[ReadU32(frame)]);
@@ -295,9 +306,13 @@ public sealed class VirtualMachine
                         {
                             frame.Push(ValueToStringForConcat(l) + ValueToStringForConcat(r));
                         }
-                        else if (l is int li && r is int ri)
+                        else if (IsFloating(l) || IsFloating(r))
                         {
-                            frame.Push(unchecked(li + ri));
+                            frame.Push(AsDouble(l) + AsDouble(r));
+                        }
+                        else if (IsIntegral(l) && IsIntegral(r))
+                        {
+                            frame.Push(unchecked(AsInt(l) + AsInt(r)));
                         }
                         else
                         {
@@ -311,20 +326,38 @@ public sealed class VirtualMachine
                 case HelixOpCode.Div:
                 case HelixOpCode.Mod:
                     {
-                        int r = RequireInt(frame, frame.Pop(), op);
-                        int l = RequireInt(frame, frame.Pop(), op);
-                        frame.Push(op switch
+                        if (IsFloating(frame.Stack[frame.Sp - 1]) || IsFloating(frame.Stack[frame.Sp - 2]))
                         {
-                            HelixOpCode.Sub => unchecked(l - r),
-                            HelixOpCode.Mul => unchecked(l * r),
-                            HelixOpCode.Div => l == int.MinValue && r == -1 ? l : (r == 0 ? ThrowDivideByZero(frame) : l / r),
-                            _ => r == 0 ? ThrowDivideByZero(frame) : l % r,
-                        });
+                            double r = AsDouble(frame.Pop()), l = AsDouble(frame.Pop());
+                            frame.Push(op switch
+                            {
+                                HelixOpCode.Sub => l - r,
+                                HelixOpCode.Mul => l * r,
+                                HelixOpCode.Div => l / r,   // IEEE: x/0 -> Unendlich, kein Fehler
+                                _ => l % r,
+                            });
+                        }
+                        else
+                        {
+                            int r = RequireInt(frame, frame.Pop(), op);
+                            int l = RequireInt(frame, frame.Pop(), op);
+                            frame.Push(op switch
+                            {
+                                HelixOpCode.Sub => unchecked(l - r),
+                                HelixOpCode.Mul => unchecked(l * r),
+                                HelixOpCode.Div => l == int.MinValue && r == -1 ? l : (r == 0 ? ThrowDivideByZero(frame) : l / r),
+                                _ => r == 0 ? ThrowDivideByZero(frame) : l % r,
+                            });
+                        }
                         break;
                     }
                 case HelixOpCode.Neg:
-                    frame.Push(-RequireInt(frame, frame.Pop(), op));
-                    break;
+                    {
+                        object? v = frame.Pop();
+                        if (v is double d) frame.Push(-d);
+                        else frame.Push(-RequireInt(frame, v, op)); // char promoted zu int
+                        break;
+                    }
 
                 // ---- Vergleiche ----
                 case HelixOpCode.Eq:
@@ -344,8 +377,8 @@ public sealed class VirtualMachine
                 case HelixOpCode.Le:
                 case HelixOpCode.Ge:
                     {
-                        int r = RequireInt(frame, frame.Pop(), op);
-                        int l = RequireInt(frame, frame.Pop(), op);
+                        double r = AsDouble(frame.Pop());
+                        double l = AsDouble(frame.Pop());
                         frame.Push(op switch
                         {
                             HelixOpCode.Lt => l < r,
@@ -452,7 +485,9 @@ public sealed class VirtualMachine
                 // ---- Aufrufe ----
                 case HelixOpCode.NewObj:
                     {
-                        var ctor = declaringType.ResolveMethodRef(Archives, ReadU32(frame))!;
+                        var ctor = declaringType.ResolveMethodRef(Archives, ReadU32(frame))
+                            ?? throw new HelixRuntimeException(
+                                $"Der Konstruktor wurde nicht gefunden (Typ: {declaringType.FullName}).");
                         ctor.DeclaringType.EnsureInitialized(this);
                         var ctorArgs = frame.PopArgs(ctor.ParamTypeRefs.Length);
                         var instance = Heap.Allocate(ctor.DeclaringType);
@@ -546,6 +581,14 @@ public sealed class VirtualMachine
                     {
                         string targetName = declaringType.TypeRefName(ReadU32(frame));
                         object? value = frame.Pop();
+
+                        // Numerische Umwandlungen (explizite Casts wie (int)d):
+                        if (targetName == "double" && value is int or char) { frame.Push(AsDouble(value)); break; }
+                        if (targetName == "int" && value is double d2) { frame.Push((int)d2); break; }
+                        if (targetName == "int" && value is char c3) { frame.Push((int)c3); break; }
+                        if (targetName == "char" && value is int i2) { frame.Push((char)i2); break; }
+                        if (targetName == "char" && value is double d3) { frame.Push((char)d3); break; }
+
                         if (MatchesType(value, targetName))
                         {
                             frame.Push(value);
@@ -590,6 +633,41 @@ public sealed class VirtualMachine
     // Hilfsfunktionen für Opcodes
     // ==================================================================
 
+    /// <summary>Liest einen 8-Byte-IEEE-double.</summary>
+    private static double ReadR8(Frame frame)
+    {
+        var code = frame.Method.Code!;
+        int pc = frame.Pc;
+        long bits = code[pc] | (code[pc + 1] << 8) | ((long)code[pc + 2] << 16) | ((long)code[pc + 3] << 24)
+                    | ((long)code[pc + 4] << 32) | ((long)code[pc + 5] << 40) | ((long)code[pc + 6] << 48)
+                    | ((long)code[pc + 7] << 56);
+        frame.Pc = pc + 8;
+        return BitConverter.Int64BitsToDouble(bits);
+    }
+
+    /// <summary>Gehört der Wert zu den Gleitkommazahlen?</summary>
+    private static bool IsFloating(object? value) => value is double;
+
+    /// <summary>Gehört der Wert zu den Ganzzahlen (int/char)?</summary>
+    private static bool IsIntegral(object? value) => value is int or char;
+
+    /// <summary>Promotiert int/char zu double (char wie in C# über int).</summary>
+    private static double AsDouble(object? value) => value switch
+    {
+        double d => d,
+        char c => c,
+        int i => i,
+        _ => 0,
+    };
+
+    /// <summary>Promotiert char zu int (C#: char-Arithmetik ergibt int).</summary>
+    private static int AsInt(object? value) => value switch
+    {
+        char c => c,
+        int i => i,
+        _ => 0,
+    };
+
     private static int ReadI4(Frame frame)
     {
         var code = frame.Method.Code!;
@@ -613,6 +691,7 @@ public sealed class VirtualMachine
     private int RequireInt(Frame frame, object? value, HelixOpCode op)
     {
         if (value is int i) return i;
+        if (value is char c) return c; // char promoted zu int (C#-Semantik)
         ThrowRuntime(frame, "System.InvalidOperationException",
             $"Die Instruktion '{op}' braucht einen int-Wert (gefunden: {TypeNameOf(value)}).");
         return 0; // unerreichbar
@@ -712,7 +791,12 @@ public sealed class VirtualMachine
     public bool ValuesEqual(object? left, object? right)
     {
         if (left is string ls && right is string rs) return ls == rs;
-        if (left is int li && right is int ri) return li == ri;
+        if (IsIntegral(left) && IsIntegral(right)) return AsInt(left) == AsInt(right);
+        if (IsFloating(left) || IsFloating(right))
+        {
+            if (IsIntegral(left) || IsIntegral(right) || IsFloating(right))
+                return AsDouble(left) == AsDouble(right);
+        }
         if (left is bool lb && right is bool rb) return lb == rb;
         return ReferenceEquals(left, right);
     }
@@ -725,6 +809,8 @@ public sealed class VirtualMachine
             case null: return "";
             case string s: return s;
             case int i: return i.ToString(CultureInfo.InvariantCulture);
+            case double d: return d.ToString(CultureInfo.InvariantCulture);
+            case char c: return c.ToString();
             case bool b: return b ? "true" : "false";
             case HelixArray array: return array.ElementTypeRef + "[]";
             case HelixInstance instance: return InvokeToString(instance);
@@ -765,6 +851,8 @@ public sealed class VirtualMachine
         {
             case null: return false;
             case int when typeName == "int" || typeName == "object": return true;
+            case double when typeName == "double" || typeName == "object": return true;
+            case char when typeName == "char" || typeName == "object": return true;
             case bool when typeName == "bool" || typeName == "object": return true;
             case string when typeName == "string" || typeName == "object": return true;
             case HelixArray array:
@@ -775,6 +863,12 @@ public sealed class VirtualMachine
                 var targetType = Archives.FindType(typeName);
                 return targetType != null && targetType.IsAssignableFrom(instance.Type);
             default:
+                // enum-Werte sind zur Laufzeit ints – ein int passt in jeden enum-Typ.
+                if (value is int)
+                {
+                    var enumType = Archives.FindType(typeName);
+                    return enumType != null && enumType.IsEnum;
+                }
                 return typeName == "object";
         }
     }
@@ -783,6 +877,8 @@ public sealed class VirtualMachine
     {
         null => "null",
         int => "int",
+        double => "double",
+        char => "char",
         bool => "bool",
         string => "string",
         HelixArray array => array.ElementTypeRef + "[]",

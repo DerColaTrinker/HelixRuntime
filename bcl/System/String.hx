@@ -16,6 +16,12 @@ namespace System
         // Rohe VM-Operationen (extern):
         public extern int Length { get; }
 
+        // Zeichenweiser Zugriff: s[i] -> char.
+        public extern char this[int index]
+        {
+            get;
+        }
+
         public extern string Substring(int start);
 
         public extern string Substring(int start, int length);

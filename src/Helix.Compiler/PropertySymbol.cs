@@ -6,7 +6,7 @@ namespace Helix.Compiler;
 /// </summary>
 public sealed class PropertySymbol : Symbol
 {
-    public override string Name { get; }
+    public override string Name { get; set; }
     public override string KindName => "Property";
 
     public TypeSymbol Type { get; }

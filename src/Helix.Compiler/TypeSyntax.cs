@@ -10,12 +10,33 @@ public sealed class TypeSyntax : SyntaxNode
     public string Name { get; }
 
     /// <summary>true, wenn "[]" angehängt wurde (1-dimensionales Array).</summary>
-    public bool IsArray { get; }
+    public bool IsArray { get; set; }
+
+    /// <summary>Ist der Name ein Primitive-Schlüsselwort?</summary>
+    public bool IsPrimitive => Name is "int" or "double" or "char" or "bool" or "string" or "object" or "void";
+
+    /// <summary>Typargumente bei generischen Typen ("List<int>" -> [int]).</summary>
+    public List<TypeSyntax> GenericArguments { get; } = new();
 
     public TypeSyntax(string name, bool isArray, SourceSpan span)
     {
         Name = name;
         IsArray = isArray;
         Span = span;
+    }
+
+    /// <summary>Der vollständige geschriebene Name inkl. Typargumenten und Array-Suffix.</summary>
+    public string WrittenName
+    {
+        get
+        {
+            string name = Name;
+            if (GenericArguments.Count > 0)
+            {
+                name += "<" + string.Join(", ", GenericArguments.Select(a => a.WrittenName)) + ">";
+            }
+            if (IsArray) name += "[]";
+            return name;
+        }
     }
 }

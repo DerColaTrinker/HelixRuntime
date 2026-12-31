@@ -18,6 +18,9 @@ public sealed class RuntimeType
     public List<RuntimeMethod> Methods { get; } = new();
     public List<RuntimeProperty> Properties { get; } = new();
 
+    /// <summary>Die direkt implementierten bzw. geerbten Interfaces.</summary>
+    public List<RuntimeType> Interfaces { get; } = new();
+
     /// <summary>String-Tabelle der Typdatei (für LdcStr und CallIntr-Namen).</summary>
     public string[] Strings { get; internal set; } = Array.Empty<string>();
 
@@ -47,6 +50,7 @@ public sealed class RuntimeType
 
     public bool IsStaticClass => Flags.HasFlag(TypeFlags.Static);
     public bool IsAbstractClass => Flags.HasFlag(TypeFlags.Abstract);
+    public bool IsEnum => Flags.HasFlag(TypeFlags.Enum);
 
     /// <summary>Anzahl Instanz-Feld-Slots (größter Slot + 1).</summary>
     public int InstanceFieldCount { get; internal set; }
@@ -88,12 +92,31 @@ public sealed class RuntimeType
         return null;
     }
 
-    /// <summary>Prüft, ob "other" von diesem Typ erbt (oder identisch ist).</summary>
+    /// <summary>
+    /// Prüft, ob "other" von diesem Typ erbt (oder identisch ist) ODER das
+    /// Interface "this" implementiert (auch über Basisklassen hinweg).
+    /// </summary>
     public bool IsAssignableFrom(RuntimeType? other)
     {
+        var besucht = new HashSet<RuntimeType>();
         for (RuntimeType? t = other; t != null; t = t.Base)
         {
             if (ReferenceEquals(t, this)) return true;
+            foreach (var iface in t.Interfaces)
+            {
+                if (InterfaceErbt(iface, this, besucht)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool InterfaceErbt(RuntimeType iface, RuntimeType target, HashSet<RuntimeType> besucht)
+    {
+        if (!besucht.Add(iface)) return false;
+        if (ReferenceEquals(iface, target) || iface.FullName == target.FullName) return true;
+        foreach (var b in iface.Interfaces)
+        {
+            if (InterfaceErbt(b, target, besucht)) return true;
         }
         return false;
     }

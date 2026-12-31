@@ -13,6 +13,8 @@ namespace Helix.Common;
 public static class HelixTypeNames
 {
     public const string Int = "int";
+    public const string Double = "double";
+    public const string Char = "char";
     public const string Bool = "bool";
     public const string String = "string";
     public const string Object = "object";
@@ -20,7 +22,7 @@ public static class HelixTypeNames
 
     /// <summary>Ist der Verweis einer der eingebauten Primitiv-Typen?</summary>
     public static bool IsPrimitive(string typeRef)
-        => typeRef is Int or Bool or String or Object or Void;
+        => typeRef is Int or Double or Char or Bool or String or Object or Void;
 
     /// <summary>Ist der Verweis ein Array-Typ ("...[]")?</summary>
     public static bool IsArray(string typeRef)

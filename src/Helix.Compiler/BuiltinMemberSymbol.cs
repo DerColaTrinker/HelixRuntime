@@ -8,7 +8,7 @@ namespace Helix.Compiler;
 /// </summary>
 public sealed class BuiltinMemberSymbol : Symbol
 {
-    public override string Name { get; }
+    public override string Name { get; set; }
     public override string KindName => "eingebautes Member";
 
     public BuiltinMemberKind Kind { get; }

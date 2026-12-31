@@ -114,11 +114,120 @@ public sealed class HelixParser
             unit.Namespaces.Add(ParseNamespace());
             return;
         }
+        if (IstEnumDeklaration())
+        {
+            unit.Enums.Add(ParseEnum());
+            return;
+        }
         unit.Classes.Add(ParseClass());
+    }
+
+    /// <summary>Steht hier eine interface-Deklaration?</summary>
+    private bool IstInterfaceDeklaration()
+    {
+        int offset = 0;
+        while (IsModifier(Peek(offset).Kind)) offset++;
+        return Peek(offset).Kind == HelixTokenKind.InterfaceKw;
+    }
+
+    private InterfaceDeclarationSyntax ParseInterface()
+    {
+        var start = Current;
+        var decl = new InterfaceDeclarationSyntax(Span(start));
+        var modifier = new List<HelixToken>();
+        ParseModifiers(modifier);
+        decl.IsPublic = modifier.Any(m => m.Kind == HelixTokenKind.PublicKw);
+        Expect(HelixTokenKind.InterfaceKw);
+        decl.Name = ExpectIdentifier("Interfacename").Text;
+
+        // Typparameter: "interface IEnumerable<T>".
+        if (Current.Kind == HelixTokenKind.Lt)
+        {
+            Advance();
+            while (true)
+            {
+                decl.TypeParameters.Add(ExpectIdentifier("Typparametername").Text);
+                if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                break;
+            }
+            Expect(HelixTokenKind.Gt);
+        }
+
+        if (Current.Kind == HelixTokenKind.Colon)
+        {
+            Advance();
+            decl.BaseInterfaceNames.Add(ParseTypeSyntax().WrittenName);
+            while (Current.Kind == HelixTokenKind.Comma)
+            {
+                Advance();
+                decl.BaseInterfaceNames.Add(ParseTypeSyntax().WrittenName);
+            }
+        }
+
+        Expect(HelixTokenKind.LBrace);
+        while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
+        {
+            var memberStart = Current;
+            var modifiers = new List<HelixToken>();
+            ParseModifiers(modifiers);
+            var type = ParseTypeSyntax();
+            var nameToken = ExpectIdentifier("Membername");
+
+            if (Current.Kind == HelixTokenKind.LParen)
+            {
+                var method = ParseMethodRest(type, nameToken, memberStart);
+                if (method.Body != null)
+                {
+                    Error("Interface-Methoden haben keinen Rumpf (nur ';').", method.Body.Span);
+                }
+                method.Modifiers.AddRange(modifiers);
+                decl.Methods.Add(method);
+            }
+            else if (Current.Kind == HelixTokenKind.LBrace)
+            {
+                var prop = ParsePropertyRest(type, nameToken, memberStart);
+                prop.Modifiers.AddRange(modifiers);
+                // Accessoren dürfen keinen Rumpf haben.
+                foreach (var acc in prop.Accessors)
+                {
+                    if (acc.Body != null)
+                        Error("Interface-Properties haben Accessoren ohne Rumpf (nur ';').", acc.Body.Span);
+                }
+                decl.Properties.Add(prop);
+            }
+            else
+            {
+                Error("Interfaces haben nur Methoden und Properties.", Span(memberStart));
+                SkipBalanced();
+            }
+        }
+        Expect(HelixTokenKind.RBrace);
+        return decl;
+    }
+
+    /// <summary>
+    /// Steht hier eine enum-Deklaration? Modifier ("public enum") müssen
+    /// übersprungen werden, bevor das Schlüsselwort sichtbar ist.
+    /// </summary>
+    private bool IstEnumDeklaration()
+    {
+        int offset = 0;
+        while (IsModifier(Peek(offset).Kind)) offset++;
+        return Peek(offset).Kind == HelixTokenKind.EnumKw;
     }
 
     private void ParseTopLevelMember(NamespaceDeclarationSyntax ns)
     {
+        if (IstEnumDeklaration())
+        {
+            ns.Enums.Add(ParseEnum());
+            return;
+        }
+        if (IstInterfaceDeklaration())
+        {
+            ns.Interfaces.Add(ParseInterface());
+            return;
+        }
         if (Current.Kind == HelixTokenKind.NamespaceKw)
         {
             var nested = ParseNamespace();
@@ -145,10 +254,29 @@ public sealed class HelixParser
         Expect(HelixTokenKind.ClassKw);
         classDecl.Name = ExpectIdentifier("Klassenname").Text;
 
+        // Typparameter: "class List<T>" / "class Dict<K, V>".
+        if (Current.Kind == HelixTokenKind.Lt)
+        {
+            Advance();
+            while (true)
+            {
+                classDecl.TypeParameters.Add(ExpectIdentifier("Typparametername").Text);
+                if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                break;
+            }
+            Expect(HelixTokenKind.Gt);
+        }
+
         if (Current.Kind == HelixTokenKind.Colon)
         {
             Advance();
-            classDecl.BaseName = ParseDottedName("Basisklassenname");
+            classDecl.BaseName = ParseTypeSyntax().WrittenName;
+            // Weitere Basistypen: Interfaces (der Binder sortiert).
+            while (Current.Kind == HelixTokenKind.Comma)
+            {
+                Advance();
+                classDecl.InterfaceNames.Add(ParseTypeSyntax().WrittenName);
+            }
         }
 
         Expect(HelixTokenKind.LBrace);
@@ -208,6 +336,18 @@ public sealed class HelixParser
         }
 
         var nameToken = ExpectIdentifier("Membername");
+
+        // Operator-Überladung: "public static Vector operator +(Vector a, Vector b)"
+        if (nameToken.Text == "operator" && IstOperatorToken(Current.Kind) && Current.Kind != HelixTokenKind.LParen)
+        {
+            var opToken = Advance();
+            string opName = OperatorMethodName(opToken.Kind)
+                ?? throw new InvalidOperationException("unbekannter Operator");
+            var method = ParseMethodRest(type, new HelixToken(HelixTokenKind.Identifier, opName, 0, "", nameToken.Span), start);
+            method.Modifiers.AddRange(modifiers);
+            classDecl.Members.Add(method);
+            return;
+        }
 
         if (Current.Kind == HelixTokenKind.LParen)
         {
@@ -358,9 +498,19 @@ public sealed class HelixParser
             while (true)
             {
                 var start = Current;
+                bool isParams = Current.Kind == HelixTokenKind.ParamsKw;
+                if (isParams) Advance();
                 var type = ParseTypeSyntax();
                 string name = ExpectIdentifier("Parametername").Text;
-                parameters.Add(new ParameterSyntax(type, name, Span(start)));
+                var param = new ParameterSyntax(type, name, Span(start)) { IsParams = isParams };
+
+                // Optionaler Parameter: "= Literal" (Konstanten in v1).
+                if (Current.Kind == HelixTokenKind.Assign)
+                {
+                    Advance();
+                    param.DefaultValue = ParseExpression();
+                }
+                parameters.Add(param);
                 if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
                 break;
             }
@@ -435,6 +585,34 @@ public sealed class HelixParser
                 Expect(HelixTokenKind.RParen);
                 var whileBody = ParseStatement() ?? new BlockSyntax();
                 return new WhileStatementSyntax(whileCond, whileBody, Span(start));
+
+            case HelixTokenKind.DoKw:
+                {
+                    Advance(); // do
+                    var doBody = ParseStatement() ?? new BlockSyntax();
+                    Expect(HelixTokenKind.WhileKw);
+                    Expect(HelixTokenKind.LParen);
+                    var doCond = ParseExpression();
+                    Expect(HelixTokenKind.RParen);
+                    Expect(HelixTokenKind.Semicolon);
+                    return new DoWhileStatementSyntax(doBody, doCond, Span(start));
+                }
+
+            case HelixTokenKind.SwitchKw:
+                return ParseSwitch(start);
+
+            case HelixTokenKind.ForeachKw:
+                {
+                    Advance(); // foreach
+                    Expect(HelixTokenKind.LParen);
+                    var varType = ParseTypeSyntax();
+                    string varName = ExpectIdentifier("Schleifenvariablenname").Text;
+                    Expect(HelixTokenKind.InKw);
+                    var collection = ParseExpression();
+                    Expect(HelixTokenKind.RParen);
+                    var body = ParseStatement() ?? new BlockSyntax();
+                    return new ForEachStatementSyntax(varType, varName, collection, body, Span(start));
+                }
 
             case HelixTokenKind.ForKw:
                 return ParseFor(start);
@@ -527,9 +705,85 @@ public sealed class HelixParser
         return new ForStatementSyntax(initializer, condition, update, body, Span(start));
     }
 
-    private StatementSyntax ParseTry(HelixToken start)
+    private EnumDeclarationSyntax ParseEnum()
     {
-        Advance(); // try
+        var start = Current;
+        var decl = new EnumDeclarationSyntax(Span(start));
+        var modifier = new List<HelixToken>();
+        ParseModifiers(modifier);
+        decl.IsPublic = modifier.Any(m => m.Kind == HelixTokenKind.PublicKw);
+        Expect(HelixTokenKind.EnumKw);
+        decl.Name = ExpectIdentifier("Enumname").Text;
+        Expect(HelixTokenKind.LBrace);
+
+        while (Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
+        {
+            var memberStart = Current;
+            string name = ExpectIdentifier("Enum-Membername").Text;
+            ExpressionSyntax? value = null;
+            if (Current.Kind == HelixTokenKind.Assign)
+            {
+                Advance();
+                value = ParseExpression();
+            }
+            decl.Members.Add(new EnumMemberSyntax(name, value, Span(memberStart)));
+            if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+            break;
+        }
+        Expect(HelixTokenKind.RBrace);
+        return decl;
+    }
+
+    /// <summary>
+    /// "switch (ausdruck) { case 1: ... default: ... }" – case-Labels sind
+    /// Konstantenausdrücke (Literal, const-Feld, enum-Konstante). Mehrere
+    /// Labels dürfen eine Sektion teilen. Kein Fallthrough: Nach jeder
+    /// Sektion wird automatisch zum Ende gesprungen.
+    /// </summary>
+    private StatementSyntax ParseSwitch(HelixToken start)
+    {
+        Advance(); // switch
+        Expect(HelixTokenKind.LParen);
+        var condition = ParseExpression();
+        Expect(HelixTokenKind.RParen);
+        Expect(HelixTokenKind.LBrace);
+
+        var switchStmt = new SwitchStatementSyntax(condition, Span(start));
+        while (Current.Kind is HelixTokenKind.CaseKw or HelixTokenKind.DefaultKw)
+        {
+            var section = new SwitchSectionSyntax { Span = Span(Current) };
+            while (Current.Kind is HelixTokenKind.CaseKw or HelixTokenKind.DefaultKw)
+            {
+                var labelStart = Current;
+                if (Current.Kind == HelixTokenKind.CaseKw)
+                {
+                    Advance();
+                    var value = ParseExpression();
+                    section.Labels.Add(new SwitchLabelSyntax(value, Span(labelStart)));
+                }
+                else
+                {
+                    Advance(); // default
+                    section.Labels.Add(new SwitchLabelSyntax(null, Span(labelStart)));
+                }
+                Expect(HelixTokenKind.Colon);
+            }
+
+            // Anweisungen bis zum nächsten case/default oder zur schließenden Klammer.
+            while (Current.Kind != HelixTokenKind.CaseKw && Current.Kind != HelixTokenKind.DefaultKw
+                   && Current.Kind != HelixTokenKind.RBrace && Current.Kind != HelixTokenKind.EndOfFile)
+            {
+                var stmt = ParseStatement();
+                if (stmt != null) section.Statements.Add(stmt);
+            }
+            switchStmt.Sections.Add(section);
+        }
+        Expect(HelixTokenKind.RBrace);
+        return switchStmt;
+    }
+
+    private StatementSyntax ParseTry(HelixToken start)
+    {        Advance(); // try
         var tryStmt = new TryStatementSyntax(ParseBlock(), Span(start));
 
         while (Current.Kind == HelixTokenKind.CatchKw)
@@ -551,9 +805,16 @@ public sealed class HelixParser
             tryStmt.Catches.Add(new CatchClauseSyntax(catchType, variableName, body, Span(catchStart)));
         }
 
-        if (tryStmt.Catches.Count == 0)
+        // Optionaler finally-Block.
+        if (Current.Kind == HelixTokenKind.FinallyKw)
         {
-            Error("try erwartet mindestens eine catch-Klausel (finally wird in dieser Version nicht unterstützt).", Span(start));
+            Advance();
+            tryStmt.Finally = ParseBlock();
+        }
+
+        if (tryStmt.Catches.Count == 0 && tryStmt.Finally == null)
+        {
+            Error("try erwartet mindestens eine catch-Klausel oder einen finally-Block.", Span(start));
         }
         return tryStmt;
     }
@@ -731,23 +992,31 @@ public sealed class HelixParser
         {
             case HelixTokenKind.IntLiteral:
                 Advance();
-                return new LiteralExpressionSyntax(LiteralKind.Int, CurrentAt(start).IntValue, "", Span(start));
+                return new LiteralExpressionSyntax(LiteralKind.Int, CurrentAt(start).IntValue, 0, '\0', "", Span(start));
+
+            case HelixTokenKind.DoubleLiteral:
+                Advance();
+                return new LiteralExpressionSyntax(LiteralKind.Double, 0, CurrentAt(start).DoubleValue, '\0', "", Span(start));
+
+            case HelixTokenKind.CharLiteral:
+                Advance();
+                return new LiteralExpressionSyntax(LiteralKind.Char, 0, 0, (char)CurrentAt(start).IntValue, "", Span(start));
 
             case HelixTokenKind.StringLiteral:
                 Advance();
-                return new LiteralExpressionSyntax(LiteralKind.String, 0, CurrentAt(start).StringValue, Span(start));
+                return new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', CurrentAt(start).StringValue, Span(start));
 
             case HelixTokenKind.TrueKw:
                 Advance();
-                return new LiteralExpressionSyntax(LiteralKind.True, 0, "", Span(start));
+                return new LiteralExpressionSyntax(LiteralKind.True, 0, 0, '\0', "", Span(start));
 
             case HelixTokenKind.FalseKw:
                 Advance();
-                return new LiteralExpressionSyntax(LiteralKind.False, 0, "", Span(start));
+                return new LiteralExpressionSyntax(LiteralKind.False, 0, 0, '\0', "", Span(start));
 
             case HelixTokenKind.NullKw:
                 Advance();
-                return new LiteralExpressionSyntax(LiteralKind.Null, 0, "", Span(start));
+                return new LiteralExpressionSyntax(LiteralKind.Null, 0, 0, '\0', "", Span(start));
 
             case HelixTokenKind.ThisKw:
                 Advance();
@@ -785,6 +1054,8 @@ public sealed class HelixParser
             // "String.IsNullOrEmpty"): wie ein Bezeichner behandeln; der Binder
             // löst sie über die Brückenklassen der BCL auf.
             case HelixTokenKind.IntKw:
+            case HelixTokenKind.DoubleKw:
+            case HelixTokenKind.CharKw:
             case HelixTokenKind.BoolKw:
             case HelixTokenKind.StringKw:
             case HelixTokenKind.ObjectKw:
@@ -794,7 +1065,7 @@ public sealed class HelixParser
             default:
                 Error($"Ausdruck erwartet, aber '{Current.Text}' gefunden.", Current.Span);
                 Advance(); // über das fehlerhafte Token hinweglesen
-                return new LiteralExpressionSyntax(LiteralKind.Int, 0, "", Span(start));
+                return new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", Span(start));
         }
     }
 
@@ -813,6 +1084,21 @@ public sealed class HelixParser
         else
         {
             typeName = ParseDottedName("Typname nach 'new'");
+        }
+
+        // Typargumente für generische Typen: "new List<int>()".
+        if (Current.Kind == HelixTokenKind.Lt)
+        {
+            Advance();
+            var args = new List<string>();
+            while (true)
+            {
+                args.Add(ParseTypeSyntax().WrittenName);
+                if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                break;
+            }
+            Expect(HelixTokenKind.Gt);
+            typeName += "<" + string.Join(", ", args) + ">";
         }
 
         if (Current.Kind == HelixTokenKind.LParen)
@@ -851,7 +1137,7 @@ public sealed class HelixParser
         }
 
         Error("'(' oder '[' nach 'new' erwartet.", Span(start));
-        return new LiteralExpressionSyntax(LiteralKind.Null, 0, "", Span(start));
+        return new LiteralExpressionSyntax(LiteralKind.Null, 0, 0, '\0', "", Span(start));
     }
 
     // ------------------------------------------------------------------
@@ -872,13 +1158,29 @@ public sealed class HelixParser
             name = ParseDottedName("Typname");
         }
 
+        var type = new TypeSyntax(name, false, Span(start));
+
+        // Typargumente: "List<int>", "Dict<string, Person>".
+        if (Current.Kind == HelixTokenKind.Lt && !type.IsPrimitive)
+        {
+            Advance();
+            while (true)
+            {
+                type.GenericArguments.Add(ParseTypeSyntax());
+                if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+                break;
+            }
+            Expect(HelixTokenKind.Gt);
+        }
+
         bool isArray = false;
         if (Current.Kind == HelixTokenKind.LBracket && Peek(1).Kind == HelixTokenKind.RBracket)
         {
             Advance(); Advance();
             isArray = true;
         }
-        return new TypeSyntax(name, isArray, Span(start));
+        type.IsArray = isArray;
+        return type;
     }
 
     private string ParseDottedName(string what)
@@ -911,16 +1213,49 @@ public sealed class HelixParser
     /// <summary>Steht hier der Anfang einer lokalen Variablendeklaration?</summary>
     private bool IsLocalDeclarationStart()
     {
-        if (Current.Kind is HelixTokenKind.IntKw or HelixTokenKind.BoolKw or HelixTokenKind.StringKw or HelixTokenKind.ObjectKw)
+        if (Current.Kind is HelixTokenKind.IntKw or HelixTokenKind.DoubleKw or HelixTokenKind.CharKw
+            or HelixTokenKind.BoolKw or HelixTokenKind.StringKw or HelixTokenKind.ObjectKw)
             return true;
-        if (Current.Kind == HelixTokenKind.Identifier)
+
+        // Punktierte Typnamen: "System.Collections.ArrayList liste" – die
+        // Kette aus Bezeichnern wird durchlaufen; folgt am Ende ein
+        // Bezeichner (der Variablenname), ist es eine Deklaration.
+        if (Current.Kind != HelixTokenKind.Identifier) return false;
+        int offset = 0;
+        if (Peek(offset).Kind != HelixTokenKind.Identifier) return false;
+        offset++;
+        while (Peek(offset).Kind == HelixTokenKind.Dot
+               && Peek(offset + 1).Kind == HelixTokenKind.Identifier)
         {
-            var next = Peek(1);
-            if (next.Kind == HelixTokenKind.Identifier) return true;
-            if (next.Kind == HelixTokenKind.LBracket && Peek(2).Kind == HelixTokenKind.RBracket && Peek(3).Kind == HelixTokenKind.Identifier)
-                return true;
+            offset += 2;
         }
-        return false;
+        // Optional generische Argumente "<...>".
+        offset = UeberspringeGenerics(offset);
+        // Optionaler Array-Suffix "[]".
+        if (Peek(offset).Kind == HelixTokenKind.LBracket && Peek(offset + 1).Kind == HelixTokenKind.RBracket)
+        {
+            offset += 2;
+        }
+        return Peek(offset).Kind == HelixTokenKind.Identifier;
+    }
+
+    /// <summary>Überspringt eine generische Argumentliste "&lt;...&gt;" im Tokenstrom (Lookahead).</summary>
+    private int UeberspringeGenerics(int offset)
+    {
+        if (Peek(offset).Kind != HelixTokenKind.Lt) return offset;
+        int tiefe = 0;
+        while (Peek(offset).Kind != HelixTokenKind.EndOfFile)
+        {
+            var kind = Peek(offset).Kind;
+            if (kind == HelixTokenKind.Lt) tiefe++;
+            else if (kind == HelixTokenKind.Gt)
+            {
+                tiefe--;
+                if (tiefe == 0) return offset + 1;
+            }
+            offset++;
+        }
+        return offset;
     }
 
     /// <summary>Erkennt "(Typ) ausdruck" gegen "(ausdruck)" per Zwei-Token-Blick.</summary>
@@ -967,6 +1302,31 @@ public sealed class HelixParser
         Error($"'{TokenText(kind)}' erwartet, aber '{Current.Text}' gefunden.", Current.Span);
         return Advance();
     }
+
+    /// <summary>Ist das Token ein überladbarer Operator?</summary>
+    private static bool IstOperatorToken(HelixTokenKind kind) => kind is
+        HelixTokenKind.Plus or HelixTokenKind.Minus or HelixTokenKind.Star or HelixTokenKind.Slash
+        or HelixTokenKind.Percent or HelixTokenKind.Eq or HelixTokenKind.Ne
+        or HelixTokenKind.Lt or HelixTokenKind.Gt or HelixTokenKind.Le or HelixTokenKind.Ge
+        or HelixTokenKind.Not;
+
+    /// <summary>C#-ähnliche Metadatennamen für Operatoren (op_Addition, ...).</summary>
+    private static string? OperatorMethodName(HelixTokenKind kind) => kind switch
+    {
+        HelixTokenKind.Plus => "op_Addition",
+        HelixTokenKind.Minus => "op_Subtraction",     // 1 Parameter -> op_UnaryNegation (Binder)
+        HelixTokenKind.Star => "op_Multiply",
+        HelixTokenKind.Slash => "op_Division",
+        HelixTokenKind.Percent => "op_Modulus",
+        HelixTokenKind.Eq => "op_Equality",
+        HelixTokenKind.Ne => "op_Inequality",
+        HelixTokenKind.Lt => "op_LessThan",
+        HelixTokenKind.Gt => "op_GreaterThan",
+        HelixTokenKind.Le => "op_LessThanOrEqual",
+        HelixTokenKind.Ge => "op_GreaterThanOrEqual",
+        HelixTokenKind.Not => "op_LogicalNot",
+        _ => null,
+    };
 
     private HelixToken ExpectIdentifier(string what)
     {

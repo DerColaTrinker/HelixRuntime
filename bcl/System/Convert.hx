@@ -1,6 +1,6 @@
-// Konvertierungen zwischen den Grundtypen – beide in HCS implementiert:
-// int -> string über die externe Int32.ToString(), string -> int über
-// die in HCS geschriebene Int32.Parse-Methode.
+// Konvertierungen zwischen den Grundtypen – die ganzzahligen Varianten
+// sind in HCS implementiert (über Int32.Parse/ToString); die
+// Gleitkomma-Varianten nutzen die rohen VM-Fähigkeiten von double.
 namespace System
 {
     public static class Convert
@@ -13,6 +13,16 @@ namespace System
         public static int ToInt32(string text)
         {
             return int.Parse(text);
+        }
+
+        public static string ToString(double value)
+        {
+            return value.ToString();
+        }
+
+        public static double ToDouble(string text)
+        {
+            return double.Parse(text);
         }
     }
 }

@@ -38,4 +38,21 @@ public sealed class MethodDefinition
 
     /// <summary>Quelldateien, auf die sich die Zeilentabelle bezieht (Relativpfade).</summary>
     public List<string> SourceFiles { get; set; } = new();
+
+    /// <summary>
+    /// Default-Werte optionaler Parameter (für Aufrufer aus anderen Archiven).
+    /// Die Liste ist so lang wie die Parameter; Einträge mit Kind = None
+    /// bedeuten "kein Default" (Pflichtparameter).
+    /// </summary>
+    public List<ParameterDefaultValue> ParamDefaults { get; set; } = new();
 }
+
+/// <summary>Ein serialisierter Default-Wert eines Parameters.</summary>
+public sealed class ParameterDefaultValue
+{
+    public byte Kind { get; set; }   // 0=kein, 1=int, 2=double, 3=char, 4=string, 5=true, 6=false, 7=null
+    public int IntValue { get; set; }
+    public double DoubleValue { get; set; }
+    public string StringValue { get; set; } = "";
+}
+

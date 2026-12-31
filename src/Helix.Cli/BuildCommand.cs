@@ -47,12 +47,18 @@ public static class BuildCommand
 
         string appDirectoryForBcl = asLibrary ? null : null; // BCL-Suche nicht projektabhängig
         string? bclPath = BclLocator.Find(args.Option("bcl"), null);
-        if (bclPath != null) references.Add(bclPath);
-        if (bclPath == null)
+
+        if (args.HasFlag("no-bcl"))
+        {
+            // Bootstrapping: Beim Bauen der BCL selbst gibt es noch keine BCL.
+            bclPath = null;
+        }
+        else if (bclPath == null)
         {
             Console.Error.WriteLine("Fehler: Basisklassenbibliothek (libs/core.lib.hxa) wurde nicht gefunden – bitte publish.sh/publish.cmd ausführen, --bcl angeben oder HELIX_BCL setzen.");
             return 1;
         }
+        if (bclPath != null) references.Add(bclPath);
 
         // Duplikate entfernen (Reihenfolge bleibt erhalten).
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

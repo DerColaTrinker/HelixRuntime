@@ -14,6 +14,10 @@ public sealed class NamespaceDeclarationSyntax : SyntaxNode
     /// <summary>Direkt im Namespace enthaltene Klassen.</summary>
     public List<ClassDeclarationSyntax> Classes { get; } = new();
 
+    /// <summary>Direkt im Namespace enthaltene enums.</summary>
+    public List<EnumDeclarationSyntax> Enums { get; } = new();
+    public List<InterfaceDeclarationSyntax> Interfaces { get; } = new();
+
     /// <summary>Verschachtelte Namespaces (z. B. "namespace A { namespace B { ... } }").</summary>
     public List<NamespaceDeclarationSyntax> Nested { get; } = new();
 

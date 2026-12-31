@@ -29,11 +29,22 @@ public sealed class HelixBinder
     private readonly Dictionary<string, TypeSymbol> _externalByName = new();
     private readonly List<TypeSymbol> _internalTypes = new();
 
+    // Generische Definitionen (Basisname ohne Typparameter -> Definition).
+    private readonly Dictionary<string, TypeSymbol> _genericDefinitions = new(StringComparer.Ordinal);
+    // Bereits erzeugte generische Instanzen (vollständiger Name -> Instanz).
+    private readonly Dictionary<string, TypeSymbol> _genericInstances = new(StringComparer.Ordinal);
+
+    /// <summary>Alle erzeugten INTERNEN generischen Instanzen (für die Emission).</summary>
+    public IReadOnlyList<TypeSymbol> GenericInstances
+        => _genericInstances.Values.Where(i => !i.GenericDefinition?.IsExternal == true).ToList();
+
     // Für jede Klasse: ihr Namespace und die usings ihrer Datei.
     private readonly Dictionary<ClassDeclarationSyntax, (string Namespace, List<string> Usings)> _classFile = new();
 
     // Primitive (je Binder-Instanz einmalig erzeugt):
     private readonly TypeSymbol _intType;
+    private readonly TypeSymbol _doubleType;
+    private readonly TypeSymbol _charType;
     private readonly TypeSymbol _boolType;
     private readonly TypeSymbol _stringType;
     private readonly TypeSymbol _objectType;
@@ -53,6 +64,8 @@ public sealed class HelixBinder
 
     // Primitive-Typen für den ExpressionBinder (einmalig erzeugt):
     public TypeSymbol IntType => _intType;
+    public TypeSymbol DoubleType => _doubleType;
+    public TypeSymbol CharType => _charType;
     public TypeSymbol BoolType => _boolType;
     public TypeSymbol StringType => _stringType;
     public TypeSymbol ObjectType => _objectType;
@@ -65,6 +78,8 @@ public sealed class HelixBinder
         _diag = diagnostics;
 
         _intType = TypeSymbol.CreatePrimitive("int", HelixPrimitiveKind.Int);
+        _doubleType = TypeSymbol.CreatePrimitive("double", HelixPrimitiveKind.Double);
+        _charType = TypeSymbol.CreatePrimitive("char", HelixPrimitiveKind.Char);
         _boolType = TypeSymbol.CreatePrimitive("bool", HelixPrimitiveKind.Bool);
         _stringType = TypeSymbol.CreatePrimitive("string", HelixPrimitiveKind.String);
         _objectType = TypeSymbol.CreatePrimitive("object", HelixPrimitiveKind.Object);
@@ -85,6 +100,7 @@ public sealed class HelixBinder
         SystemObjectClass = TryResolveTypeName("System.Object");
         ExceptionClass = TryResolveTypeName("System.Exception");
 
+        ResolveInterfaceMembers();
         ResolveBaseTypes();
         ImportExternalMembers();
         DeclareMembers();
@@ -99,6 +115,8 @@ public sealed class HelixBinder
         switch (written)
         {
             case "int": return _intType;
+            case "double": return _doubleType;
+            case "char": return _charType;
             case "bool": return _boolType;
             case "string": return _stringType;
             case "object": return _objectType;
@@ -110,6 +128,12 @@ public sealed class HelixBinder
             var elem = TryResolveTypeName(written[..^2]);
             if (elem is null || elem.Primitive == HelixPrimitiveKind.Void) return null;
             return TypeSymbol.ArrayType(written, elem);
+        }
+
+        if (written.Contains('<'))
+        {
+            var instanz = ResolveGenericInstance(written, "", new List<string>());
+            if (instanz != null) return instanz;
         }
 
         if (_internalByName.TryGetValue(written, out var internalType)) return internalType;
@@ -135,11 +159,96 @@ public sealed class HelixBinder
                         $"Der Typ '{typeName}' ist in mehreren referenzierten Bibliotheken vorhanden.", SourceSpan.None);
                     continue;
                 }
-                _externalByName[typeName] = TypeSymbol.ExternalClass(definition);
+                var symbol = TypeSymbol.ExternalClass(definition);
+
+                // Generische Definitionen (Name enthält "<Typparameter>"): in
+                // die Generics-Registry unter dem Basisnamen eintragen.
+                int lt = typeName.IndexOf('<');
+                if (lt > 0)
+                {
+                    string basisName = typeName[..lt];
+                    _genericDefinitions[basisName] = symbol;
+                    // Typparameter als Symbole rekonstruieren.
+                    string paramsText = typeName[(lt + 1)..^1];
+                    foreach (string param in SplitGenericArgs(paramsText))
+                    {
+                        symbol.GenericParameters.Add(TypeSymbol.TypeParameter(param.Trim()));
+                    }
+                }
+                _externalByName[typeName] = symbol;
             }
         }
 
         // SystemObjectClass/ExceptionClass werden nach DeclareInternalTypes gesetzt.
+    }
+
+    /// <summary>
+    /// Löst einen Typ-Verweis aus einem externen Archiv auf – inklusive
+    /// Typparametern der umgebenden generischen Definition ("IEnumerator<T>").
+    /// </summary>
+    private TypeSymbol? LeseExternenTyp(string typeRef, Dictionary<string, TypeSymbol> typparameter)
+    {
+        // Typparameter direkt auflösen ("T", "T[]").
+        string kern = typeRef.EndsWith("[]") ? typeRef[..^2] : typeRef;
+        if (typparameter.TryGetValue(kern, out var tp))
+        {
+            return typeRef.EndsWith("[]") ? TypeSymbol.ArrayType(typeRef, tp) : tp;
+        }
+
+        // Typparameter INNERHALB generischer Verweise ("IEnumerator<T>").
+        if (typeRef.Contains('<') && typeRef.EndsWith(">"))
+        {
+            int lt2 = typeRef.IndexOf('<');
+            string baseName = typeRef[..lt2];
+            string innerArgs = typeRef[(lt2 + 1)..^1];
+
+            TypeSymbol? definition = null;
+            foreach (var kv in _externalByName)
+            {
+                int extLt = kv.Key.IndexOf('<');
+                if (extLt <= 0) continue;
+                if (kv.Key[..extLt] == baseName || kv.Key.EndsWith("." + baseName))
+                {
+                    definition = kv.Value;
+                    break;
+                }
+            }
+            if (definition is null || !definition.IsGenericDefinition)
+            {
+                definition = TryResolveTypeName(baseName);
+            }
+            if (definition is null || !definition.IsGenericDefinition) return null;
+
+            var argStrings = SplitGenericArgs(innerArgs);
+            if (argStrings.Count != definition.GenericParameters.Count) return null;
+            var args2 = new List<TypeSymbol>();
+            foreach (string argText in argStrings)
+            {
+                string trimmed = argText.Trim();
+                TypeSymbol? arg;
+                if (typparameter.TryGetValue(trimmed, out var tpArg))
+                {
+                    arg = tpArg;
+                }
+                else
+                {
+                    arg = TryResolveTypeName(trimmed);
+                }
+                if (arg is null) return null;
+                args2.Add(arg);
+            }
+
+            string instanzName = definition.FullName[..definition.FullName.IndexOf('<')]
+                + "<" + string.Join(", ", args2.Select(a => a.FullName)) + ">";
+            if (_genericInstances.TryGetValue(instanzName, out var cachedInst))
+                return cachedInst;
+            var instanz = TypeSymbol.GenericInstance(definition, args2);
+            _genericInstances[instanzName] = instanz;
+            _internalByName[instanzName] = instanz;
+            return instanz;
+        }
+
+        return TryResolveTypeName(typeRef);
     }
 
     /// <summary>Nachdem alle Typen bekannt sind: Member der externen Typen einlesen.</summary>
@@ -148,28 +257,55 @@ public sealed class HelixBinder
         foreach (var type in _externalByName.Values)
         {
             var def = type.ExternalDefinition!;
+
+            // Typparameter für generische Definitionen (T -> TypeParameter-Symbol).
+            var typparameter = new Dictionary<string, TypeSymbol>();
+            foreach (var tp in type.GenericParameters)
+            {
+                typparameter[tp.FullName] = tp;
+            }
+            TypeSymbol? LeseTyp(string typeRef) => LeseExternenTyp(typeRef, typparameter);
             foreach (var fieldDef in def.Fields)
             {
-                var fieldType = TryResolveTypeName(fieldDef.TypeRef);
+                var fieldType = LeseTyp(fieldDef.TypeRef);
                 if (fieldType is null) continue;
                 type.Fields.Add(new FieldSymbol(fieldDef.Name, fieldType, fieldDef.Flags, type));
             }
             foreach (var methodDef in def.Methods)
             {
-                var returnType = TryResolveTypeName(methodDef.ReturnTypeRef);
+                var returnType = LeseTyp(methodDef.ReturnTypeRef);
                 if (returnType is null) continue;
                 var method = new MethodSymbol(methodDef.Name, returnType, methodDef.Flags, type, body: null);
-                foreach (string paramRef in methodDef.ParamTypeRefs)
+                for (int pi = 0; pi < methodDef.ParamTypeRefs.Count; pi++)
                 {
-                    var paramType = TryResolveTypeName(paramRef);
+                    var paramType = LeseTyp(methodDef.ParamTypeRefs[pi]);
                     if (paramType is null) { method = null!; break; }
-                    method.Parameters.Add(new ParameterSymbol("p" + method.Parameters.Count, paramType));
+                    var parameter = new ParameterSymbol("p" + pi, paramType);
+
+                    // Default-Werte aus dem Archiv zurück in Literale übersetzen.
+                    if (pi < methodDef.ParamDefaults.Count)
+                    {
+                        var d = methodDef.ParamDefaults[pi];
+                        var span = SourceSpan.None;
+                        parameter.DefaultValue = d.Kind switch
+                        {
+                            1 => new LiteralExpressionSyntax(LiteralKind.Int, d.IntValue, 0, '\0', "", span),
+                            2 => new LiteralExpressionSyntax(LiteralKind.Double, 0, d.DoubleValue, '\0', "", span),
+                            3 => new LiteralExpressionSyntax(LiteralKind.Char, 0, 0, (char)d.IntValue, "", span),
+                            4 => new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', d.StringValue, span),
+                            5 => new LiteralExpressionSyntax(LiteralKind.True, 0, 0, '\0', "", span),
+                            6 => new LiteralExpressionSyntax(LiteralKind.False, 0, 0, '\0', "", span),
+                            7 => new LiteralExpressionSyntax(LiteralKind.Null, 0, 0, '\0', "", span),
+                            _ => null,
+                        };
+                    }
+                    method.Parameters.Add(parameter);
                 }
                 if (method != null) type.Methods.Add(method);
             }
             foreach (var propDef in def.Properties)
             {
-                var propType = TryResolveTypeName(propDef.TypeRef);
+                var propType = LeseTyp(propDef.TypeRef);
                 if (propType is null) continue;
                 // Indexer erkennen: Sie heißen intern immer "Item"; den
                 // Indextyp lesen wir aus dem Parameter des getters.
@@ -190,8 +326,24 @@ public sealed class HelixBinder
         foreach (var type in _externalByName.Values)
         {
             string baseRef = type.ExternalDefinition!.BaseTypeRef;
-            if (baseRef.Length == 0) continue;
-            type.BaseType = TryResolveTypeName(baseRef);
+            if (baseRef.Length > 0)
+            {
+                type.BaseType = TryResolveTypeName(baseRef);
+            }
+
+            // Interface-Refs importieren (für Zuweisungen, is, foreach).
+            // Bei generischen Definitionen werden Typparameter aufgelöst
+            // ("IEnumerable<T>" mit T als Typparameter von List<T>).
+            var typparameterFuerIfaces = new Dictionary<string, TypeSymbol>();
+            foreach (var tp in type.GenericParameters)
+            {
+                typparameterFuerIfaces[tp.FullName] = tp;
+            }
+            foreach (string ifaceRef in type.ExternalDefinition!.InterfaceRefs)
+            {
+                TypeSymbol? iface = LeseExternenTyp(ifaceRef, typparameterFuerIfaces);
+                if (iface != null) type.Interfaces.Add(iface);
+            }
         }
     }
 
@@ -214,13 +366,156 @@ public sealed class HelixBinder
             {
                 DeclareClass(classDecl, "", usingNames);
             }
+            foreach (var enumDecl in unit.Enums)
+            {
+                DeclareEnum(enumDecl, "", usingNames);
+            }
+            foreach (var ifaceDecl in unit.Interfaces)
+            {
+                DeclareInterface(ifaceDecl, "", usingNames);
+            }
         }
+    }
+
+    /// <summary>
+    /// Deklariert ein Interface: ein Typ mit Interface-Flag, dessen Methoden
+    /// abstrakte Signaturen ohne Rumpf sind.
+    /// </summary>
+    private void DeclareInterface(InterfaceDeclarationSyntax decl, string ns, List<string> usings)
+    {
+        string fullName = ns.Length == 0 ? decl.Name : ns + "." + decl.Name;
+        if (_internalByName.ContainsKey(fullName))
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2002",
+                $"Der Typ '{fullName}' ist bereits deklariert.", decl.Span);
+            return;
+        }
+
+        var synthetisch = new ClassDeclarationSyntax { Name = decl.Name };
+        var type = TypeSymbol.InternalClass(fullName, ns, synthetisch);
+        type.InterfaceDeclaration = decl;
+        type.InterfaceFileScope = (ns, usings);
+        type.Flags = TypeFlags.Interface | (decl.IsPublic ? TypeFlags.Public : TypeFlags.Internal);
+
+        // Typparameter: "interface IEnumerable<T>" -> FullName mit <T>-Suffix.
+        if (decl.TypeParameters.Count > 0)
+        {
+            string argsText = string.Join(", ", decl.TypeParameters);
+            type.FullName = fullName + "<" + argsText + ">";
+            foreach (string paramName in decl.TypeParameters)
+            {
+                type.GenericParameters.Add(TypeSymbol.TypeParameter(paramName));
+            }
+            _genericDefinitions[fullName] = type;
+        }
+
+        _internalByName[type.FullName] = type;
+        _internalTypes.Add(type);
+    }
+
+    /// <summary>
+    /// Löst die Member-Typen der Interfaces auf – NACH allen Deklarationen,
+    /// damit Interfaces sich gegenseitig referenzieren können.
+    /// </summary>
+    private void ResolveInterfaceMembers()
+    {
+        foreach (var type in _internalTypes)
+        {
+            if (!type.IsInterface) continue;
+            _currentGenericOwner = type.IsGenericDefinition ? type : null;
+            var decl = type.InterfaceDeclaration!;
+            var (ns, usings) = type.InterfaceFileScope;
+
+            foreach (var methodDecl in decl.Methods)
+            {
+                var returnType = ResolveTypeSyntax(methodDecl.ReturnType, ns, usings, methodDecl.Span);
+                if (returnType is null) continue;
+                var method = new MethodSymbol(methodDecl.Name, returnType,
+                    MemberFlags.Public | MemberFlags.Abstract, type, body: null);
+                foreach (var paramSyntax in methodDecl.Parameters)
+                {
+                    var paramType = ResolveTypeSyntax(paramSyntax.Type, ns, usings, paramSyntax.Span);
+                    if (paramType is null) continue;
+                    method.Parameters.Add(new ParameterSymbol(paramSyntax.Name, paramType));
+                }
+                type.Methods.Add(method);
+            }
+
+            foreach (var propDecl in decl.Properties)
+            {
+                var propType = ResolveTypeSyntax(propDecl.Type, ns, usings, propDecl.Span);
+                if (propType is null) continue;
+                var prop = new PropertySymbol(propDecl.Name, propType, MemberFlags.Public | MemberFlags.Abstract, type);
+                foreach (var accessor in propDecl.Accessors)
+                {
+                    bool isGet = accessor.Kind == HelixTokenKind.GetKw;
+                    var name = isGet ? prop.GetterName : prop.SetterName;
+                    var method = new MethodSymbol(name, isGet ? propType : _voidType,
+                        MemberFlags.Public | MemberFlags.Abstract, type, body: null);
+                    if (isGet) prop.Getter = method; else prop.Setter = method;
+                    type.Methods.Add(method);
+                }
+                type.Properties.Add(prop);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Deklariert ein enum: ein Typ mit statischen const-int-Feldern. Dadurch
+    /// funktionieren Zugriffe wie "Farbe.Rot" über die bestehende const-Logik,
+    /// und zur Laufzeit sind enum-Werte ganz normale ints.
+    /// </summary>
+    private void DeclareEnum(EnumDeclarationSyntax decl, string ns, List<string> usings)
+    {
+        string fullName = ns.Length == 0 ? decl.Name : ns + "." + decl.Name;
+        if (_internalByName.ContainsKey(fullName))
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2002",
+                $"Der Typ '{fullName}' ist bereits deklariert.", decl.Span);
+            return;
+        }
+
+        var type = TypeSymbol.InternalClass(fullName, ns, new ClassDeclarationSyntax { Name = decl.Name });
+        type.Flags = TypeFlags.Enum | TypeFlags.Sealed | TypeFlags.Public;
+        type.BaseType = SystemObjectClass;
+
+        int naechsterWert = 0;
+        foreach (var member in decl.Members)
+        {
+            int wert = naechsterWert;
+            if (member.Value != null)
+            {
+                if (member.Value is LiteralExpressionSyntax literal && literal.Kind == LiteralKind.Int)
+                {
+                    wert = literal.IntValue;
+                }
+                else
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2134",
+                        "enum-Werte müssen int-Literale sein.", member.Span);
+                }
+            }
+            naechsterWert = wert + 1;
+
+            // Der Feld-Typ ist der enum-Typ selbst – dann hat "Farbe.Rot"
+            // den Typ Farbe (und (int)Farbe.Rot ist der explizite Cast).
+            type.Fields.Add(new FieldSymbol(member.Name, type,
+                MemberFlags.Public | MemberFlags.Static | MemberFlags.Const, type)
+            {
+                ConstValue = wert,
+            });
+        }
+
+        _internalByName[fullName] = type;
+        _internalTypes.Add(type);
     }
 
     private void CollectNamespaceTypes(NamespaceDeclarationSyntax ns, string prefix, List<string> usings)
     {
         string fullName = prefix.Length == 0 ? ns.Name : prefix + "." + ns.Name;
         foreach (var classDecl in ns.Classes) DeclareClass(classDecl, fullName, usings);
+        foreach (var enumDecl in ns.Enums) DeclareEnum(enumDecl, fullName, usings);
+        foreach (var ifaceDecl in ns.Interfaces) DeclareInterface(ifaceDecl, fullName, usings);
         foreach (var nested in ns.Nested) CollectNamespaceTypes(nested, fullName, usings);
     }
 
@@ -238,7 +533,20 @@ public sealed class HelixBinder
         var flags = ClassFlagsFromSyntax(classDecl);
         var type = TypeSymbol.InternalClass(fullName, ns, classDecl);
         type.Flags = flags;
-        _internalByName[fullName] = type;
+
+        // Typparameter: "class List<T>" -> FullName "Demo.List<T>", Typparameter T.
+        if (classDecl.TypeParameters.Count > 0)
+        {
+            string argsText = string.Join(", ", classDecl.TypeParameters);
+            type.FullName = fullName + "<" + argsText + ">";
+            foreach (string paramName in classDecl.TypeParameters)
+            {
+                type.GenericParameters.Add(TypeSymbol.TypeParameter(paramName));
+            }
+            _genericDefinitions[fullName] = type;
+        }
+
+        _internalByName[type.FullName] = type;
         _internalTypes.Add(type);
         _classFile[classDecl] = (ns, usings);
     }
@@ -269,6 +577,27 @@ public sealed class HelixBinder
     {
         foreach (var type in _internalTypes)
         {
+            if (type.IsEnum) continue; // enums erben nicht und haben keine Basisklasse
+            _currentGenericOwner = type.IsGenericDefinition ? type : null;
+
+            // Interfaces: ihre Basis-Interfaces auflösen (interface I2 : I1).
+            if (type.IsInterface)
+            {
+                var ifaceDecl = type.InterfaceDeclaration!;
+                foreach (string baseName in ifaceDecl.BaseInterfaceNames)
+                {
+                    var basis = ResolveWrittenName(baseName, "", new List<string>());
+                    if (basis is null || !basis.IsInterface)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2003",
+                            $"'{baseName}' ist kein Interface.", ifaceDecl.Span);
+                        continue;
+                    }
+                    type.Interfaces.Add(basis);
+                }
+                continue;
+            }
+
             var decl = type.Declaration!;
             var (ns, usings) = _classFile[decl];
 
@@ -293,41 +622,77 @@ public sealed class HelixBinder
                 continue;
             }
 
-            if (!baseType.IsClass)
+            if (baseType.IsInterface)
+            {
+                // "class X : IEnumerable" – keine Basisklasse genannt.
+                type.Interfaces.Add(baseType);
+                type.BaseType = DefaultBase(type);
+                baseType = null;
+            }
+            else if (!baseType.IsClass)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2004",
                     $"Von '{baseType.FullName}' kann nicht geerbt werden (nur Klassen).", decl.Span);
                 continue;
             }
-            if (baseType.IsSealedClass)
+
+            if (baseType != null && !baseType.IsClass)
             {
-                _diag.Add(DiagnosticSeverity.Error, "HX2005",
-                    $"Von der versiegelten Klasse '{baseType.FullName}' kann nicht geerbt werden.", decl.Span);
-                continue;
-            }
-            if (baseType.IsStaticClass)
-            {
-                _diag.Add(DiagnosticSeverity.Error, "HX2006",
-                    $"Von der statischen Klasse '{baseType.FullName}' kann nicht geerbt werden.", decl.Span);
                 continue;
             }
 
-            // Zyklen erkennen (A erbt von B erbt von A).
-            var visited = new HashSet<TypeSymbol>();
-            for (TypeSymbol? walk = baseType; walk != null; walk = walk.BaseType)
+            if (baseType != null && baseType.IsClass)
             {
-                if (!visited.Add(walk)) break;
-                if (ReferenceEquals(walk, type))
+                if (baseType.IsSealedClass)
                 {
-                    _diag.Add(DiagnosticSeverity.Error, "HX2007",
-                        $"Zirkuläre Vererbung: '{type.FullName}' erbt (indirekt) von sich selbst.", decl.Span);
-                    type.BaseType = null;
-                    break;
+                    _diag.Add(DiagnosticSeverity.Error, "HX2005",
+                        $"Von der versiegelten Klasse '{baseType.FullName}' kann nicht geerbt werden.", decl.Span);
+                    continue;
                 }
+                if (baseType.IsStaticClass)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2006",
+                        $"Von der statischen Klasse '{baseType.FullName}' kann nicht geerbt werden.", decl.Span);
+                    continue;
+                }
+
+                // Zyklen erkennen (A erbt von B erbt von A).
+                var visited = new HashSet<TypeSymbol>();
+                for (TypeSymbol? walk = baseType; walk != null; walk = walk.BaseType)
+                {
+                    if (!visited.Add(walk)) break;
+                    if (ReferenceEquals(walk, type))
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2007",
+                            $"Zirkuläre Vererbung: '{type.FullName}' erbt (indirekt) von sich selbst.", decl.Span);
+                        type.BaseType = null;
+                        break;
+                    }
+                }
+
+                type.BaseType = baseType;
             }
 
-            type.BaseType = baseType;
+            // Interfaces auflösen.
+            foreach (string ifaceName in decl.InterfaceNames)
+            {
+                var iface = ResolveWrittenName(ifaceName, ns, usings);
+                if (iface is null)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2003",
+                        $"Das Interface '{ifaceName}' wurde nicht gefunden.", decl.Span);
+                    continue;
+                }
+                if (!iface.IsInterface)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2143",
+                        $"'{ifaceName}' ist kein Interface.", decl.Span);
+                    continue;
+                }
+                type.Interfaces.Add(iface);
+            }
         }
+        _currentGenericOwner = null;
     }
 
     private TypeSymbol? DefaultBase(TypeSymbol type)
@@ -350,6 +715,10 @@ public sealed class HelixBinder
 
     private void DeclareMembersOfType(TypeSymbol type)
     {
+        // Enums (const-Felder beim Deklarieren) und Interfaces (Member beim
+        // Deklarieren) brauchen keine weitere Member-Deklaration.
+        if (type.IsEnum || type.IsInterface) return;
+        _currentGenericOwner = type.IsGenericDefinition ? type : null;
         var decl = type.Declaration!;
         var (ns, usings) = _classFile[decl];
 
@@ -386,6 +755,8 @@ public sealed class HelixBinder
             if (field.IsStatic) field.StaticSlot = staticSlot++;
             else field.Slot = instanceSlot++;
         }
+
+        _currentGenericOwner = null;
 
         // Standard-Konstruktor erzeugen, wenn keiner existiert (nicht bei statischen Klassen).
         if (!type.IsStaticClass && type.Methods.All(m => !m.IsConstructor))
@@ -515,6 +886,36 @@ public sealed class HelixBinder
 
         if (!BindParameters(method, decl.Parameters, ns, usings, decl.Span)) return;
         ValidateMethodModifiers(type, method, decl.Span, hasBody: decl.Body != null);
+
+        // Operator-Überladungen: besondere Regeln (wie in C#).
+        if (method.Name.StartsWith("op_"))
+        {
+            if (method.Name == "op_Subtraction" && method.Parameters.Count == 1)
+            {
+                method.Name = "op_UnaryNegation"; // unäres Minus
+            }
+            if (!method.IsStatic)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2136",
+                    $"Der Operator '{method.Name}' muss static sein.", decl.Span);
+            }
+            if (!method.Flags.HasFlag(MemberFlags.Public))
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2137",
+                    $"Der Operator '{method.Name}' muss public sein.", decl.Span);
+            }
+            if (method.ReturnType.Primitive == HelixPrimitiveKind.Void)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2138",
+                    $"Der Operator '{method.Name}' braucht einen Rückgabetyp.", decl.Span);
+            }
+            int erwartet = method.Name is "op_UnaryNegation" or "op_LogicalNot" ? 1 : 2;
+            if (method.Parameters.Count != erwartet)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2139",
+                    $"Der Operator '{method.Name}' braucht {erwartet} Parameter.", decl.Span);
+            }
+        }
 
         if (type.Methods.Any(m => m.Name == decl.Name && m.ParamTypeRefs.SequenceEqual(method.ParamTypeRefs)))
         {
@@ -664,13 +1065,18 @@ public sealed class HelixBinder
             int paramSlot = method.IsStatic ? 0 : 1; // Instanz: this belegt Slot 0
             if (!isGet)
             {
-                // Setter-Parameter: bei Indexern erst der Index, dann "value".
-                if (isIndexer) { method.Parameters.Add(new ParameterSymbol("index", indexType!) { Slot = paramSlot++ }); }
+                // Setter-Parameter: bei Indexern erst der Index (mit dem
+                // Nutzernamen aus der Deklaration!), dann "value".
+                if (isIndexer)
+                {
+                    method.Parameters.Add(new ParameterSymbol(decl.IndexParameters[0].Name, indexType!) { Slot = paramSlot++ });
+                }
                 method.Parameters.Add(new ParameterSymbol("value", propType) { Slot = paramSlot });
             }
             else if (isIndexer)
             {
-                method.Parameters.Add(new ParameterSymbol("index", indexType!) { Slot = paramSlot });
+                // Der Getter bekommt den Index unter dem Nutzernamen.
+                method.Parameters.Add(new ParameterSymbol(decl.IndexParameters[0].Name, indexType!) { Slot = paramSlot });
             }
             method.TotalLocalSlots = paramSlot + 1;
 
@@ -773,6 +1179,55 @@ public sealed class HelixBinder
     {
         foreach (var type in _internalTypes)
         {
+            if (type.IsEnum || type.IsInterface) continue;
+
+            // Interface-Implementierung prüfen: Alle Member der Interfaces
+            // (inkl. geerbter) müssen in der Klasse oder Basiskette existieren.
+            foreach (var iface in SammleInterfaces(type.Interfaces, new HashSet<TypeSymbol>()))
+            {
+                foreach (var iMethode in iface.Methods)
+                {
+                    bool vorhanden = false;
+                    for (TypeSymbol? t = type; t != null; t = t.BaseType)
+                    {
+                        if (t.Methods.Any(m => m.Name == iMethode.Name
+                            && m.ParamTypeRefs.SequenceEqual(iMethode.ParamTypeRefs)
+                            && m.ReturnType.FullName == iMethode.ReturnType.FullName))
+                        {
+                            vorhanden = true;
+                            break;
+                        }
+                    }
+                    if (!vorhanden)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2144",
+                            $"'{type.FullName}' implementiert '{iface.FullName}::{iMethode.Name}' nicht (Signaturen: {iMethode.ReturnType.FullName} {iMethode.Name}({string.Join(", ", iMethode.ParamTypeRefs)})).",
+                            SourceSpan.None);
+                    }
+                }
+                foreach (var iProp in iface.Properties)
+                {
+                    bool vorhanden = false;
+                    for (TypeSymbol? t = type; t != null; t = t.BaseType)
+                    {
+                        var prop = t.Properties.FirstOrDefault(p => p.Name == iProp.Name);
+                        if (prop != null
+                            && (iProp.Getter == null || prop.Getter != null)
+                            && (iProp.Setter == null || prop.Setter != null))
+                        {
+                            vorhanden = true;
+                            break;
+                        }
+                    }
+                    if (!vorhanden)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2145",
+                            $"'{type.FullName}' implementiert die Property '{iface.FullName}::{iProp.Name}' nicht.",
+                            SourceSpan.None);
+                    }
+                }
+            }
+
             foreach (var method in type.Methods)
             {
                 // Konstruktoren nehmen an der Überschattungsprüfung nicht teil
@@ -800,6 +1255,17 @@ public sealed class HelixBinder
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>Sammelt alle Interfaces inkl. der geerbten (zyklenfest).</summary>
+    private static IEnumerable<TypeSymbol> SammleInterfaces(IEnumerable<TypeSymbol> direkte, HashSet<TypeSymbol> besucht)
+    {
+        foreach (var iface in direkte)
+        {
+            if (!besucht.Add(iface)) continue;
+            yield return iface;
+            foreach (var geerbt in SammleInterfaces(iface.Interfaces, besucht)) yield return geerbt;
         }
     }
 
@@ -1066,9 +1532,125 @@ public sealed class HelixBinder
     // Namens- und Typauflösung
     // ==================================================================
 
+    /// <summary>
+    /// Löst eine generische Instanz wie "List<int>" auf: Basisname im
+    /// Namespace-Walk in _genericDefinitions suchen, Argumente rekursiv
+    /// auflösen, Instanz erzeugen (gecacht).
+    /// </summary>
+    private TypeSymbol? ResolveGenericInstance(string written, string ns, List<string> usings)
+    {
+        int lt = written.IndexOf('<');
+        string baseName = written[..lt];
+        string argsText = written[(lt + 1)..^1];
+
+        // Bereits instanziiert (vollständiger Name mit Namespace)?
+        var parts0 = ns.Length == 0 ? Array.Empty<string>() : ns.Split('.');
+        for (int i = parts0.Length; i >= 0; i--)
+        {
+            string candidate = i == 0 ? written : string.Join(".", parts0.Take(i)) + "." + written;
+            if (_internalByName.TryGetValue(candidate, out var c)) return c;
+        }
+
+        // Definition suchen (intern und extern).
+        TypeSymbol? definition = null;
+        for (int i = parts0.Length; i >= 0; i--)
+        {
+            string candidate = i == 0 ? baseName : string.Join(".", parts0.Take(i)) + "." + baseName;
+            if (_genericDefinitions.TryGetValue(candidate, out var def)) { definition = def; break; }
+        }
+        if (definition == null)
+        {
+            foreach (string u in usings)
+            {
+                if (_genericDefinitions.TryGetValue(u + "." + baseName, out var def)) { definition = def; break; }
+            }
+        }
+        if (definition == null)
+        {
+            // Externe Archive: direkt über _externalByName suchen (das enthält
+            // generische Definitionen unter ihrem vollen Namen mit <T>).
+            foreach (var kv in _externalByName)
+            {
+                int extLt = kv.Key.IndexOf('<');
+                if (extLt <= 0) continue;
+                string extBasis = kv.Key[..extLt];
+                if (extBasis == baseName || extBasis.EndsWith("." + baseName))
+                {
+                    definition = kv.Value;
+                    break;
+                }
+            }
+        }
+        if (definition is null || !definition.IsGenericDefinition) return null;
+
+        // Argumente auflösen (kommagetrennt, Klammer-Tiefe beachten).
+        var argStrings = SplitGenericArgs(argsText);
+        if (argStrings.Count != definition.GenericParameters.Count) return null;
+        var args = new List<TypeSymbol>();
+        foreach (string argText in argStrings)
+        {
+            var arg = ResolveWrittenName(argText.Trim(), ns, usings);
+            if (arg is null) return null;
+            args.Add(arg);
+        }
+
+        // Instanz erzeugen (gecacht) und unter vollem Namen registrieren.
+        string basisOhneSuffix = definition.FullName[..definition.FullName.IndexOf('<')];
+        string instanzName = basisOhneSuffix + "<" + string.Join(", ", args.Select(a => a.FullName)) + ">";
+        if (_genericInstances.TryGetValue(instanzName, out var cached)) return cached;
+        var instanz = TypeSymbol.GenericInstance(definition, args);
+        _genericInstances[instanzName] = instanz;
+        _internalByName[instanzName] = instanz;
+
+        // Externe Instanzen (z. B. List<int> aus der BCL) werden NICHT in das
+        // App-Archiv emittiert – die Runtime instanziiert sie aus der
+        // Definition im BCL-Archiv (String-Substitution der Typ-Refs).
+        if (!definition.IsExternal)
+        {
+            _genericInstances[instanzName] = instanz;
+        }
+        return instanz;
+    }
+
+    private static List<string> SplitGenericArgs(string text)
+    {
+        var parts = new List<string>();
+        int tiefe = 0, start = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '<') tiefe++;
+            else if (text[i] == '>') tiefe--;
+            else if (text[i] == ',' && tiefe == 0)
+            {
+                parts.Add(text[start..i]);
+                start = i + 1;
+            }
+        }
+        parts.Add(text[start..]);
+        return parts;
+    }
+
     /// <summary>Löst einen geschriebenen Namen im Kontext von Namespace/usings auf.</summary>
     public TypeSymbol? ResolveWrittenName(string written, string ns, List<string> usings)
     {
+        // Generische Instanz: "List<int>" -> Definition + Typargumente.
+        if (written.Contains('<'))
+        {
+            var instanz = ResolveGenericInstance(written, ns, usings);
+            if (instanz != null) return instanz;
+        }
+
+        // Typparameter der gerade verarbeiteten generischen Klasse.
+        if (_currentGenericOwner?.IsGenericDefinition == true)
+        {
+            string kern = written.EndsWith("[]") ? written[..^2] : written;
+            var tp = _currentGenericOwner.GenericParameters.FirstOrDefault(p => p.FullName == kern);
+            if (tp != null)
+            {
+                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, tp) : tp;
+            }
+        }
+
         var direct = TryResolveTypeName(written);
         if (direct != null && (!written.Contains('.') || true)) return direct;
 
@@ -1092,10 +1674,24 @@ public sealed class HelixBinder
         return null;
     }
 
+    /// <summary>Aktuell deklarierte generische Klasse (für Typparameter-Auflösung).</summary>
+    private TypeSymbol? _currentGenericOwner;
+
     /// <summary>Löst eine geschriebene Typangabe auf (für den ExpressionBinder öffentlich).</summary>
     public TypeSymbol? ResolveTypeSyntax(TypeSyntax type, string ns, List<string> usings, SourceSpan span)
     {
-        string written = type.Name + (type.IsArray ? "[]" : "");
+        string written = type.WrittenName;
+
+        // Typparameter der gerade deklarierten generischen Klasse ("T", "T[]").
+        if (_currentGenericOwner?.IsGenericDefinition == true)
+        {
+            string kern = written.EndsWith("[]") ? written[..^2] : written;
+            var tp = _currentGenericOwner.GenericParameters.FirstOrDefault(p => p.FullName == kern);
+            if (tp != null)
+            {
+                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, tp) : tp;
+            }
+        }
         var resolved = ResolveWrittenName(written, ns, usings);
         if (resolved is null)
         {
@@ -1150,8 +1746,9 @@ public sealed class HelixBinder
 
     private bool BindParameters(MethodSymbol method, List<ParameterSyntax> parameters, string ns, List<string> usings, SourceSpan span)
     {
-        foreach (var paramSyntax in parameters)
+        for (int i = 0; i < parameters.Count; i++)
         {
+            var paramSyntax = parameters[i];
             var paramType = ResolveTypeSyntax(paramSyntax.Type, ns, usings, paramSyntax.Span);
             if (paramType is null) return false;
             if (paramType.Primitive == HelixPrimitiveKind.Void)
@@ -1160,7 +1757,46 @@ public sealed class HelixBinder
                     $"Parameter können nicht vom Typ 'void' sein.", paramSyntax.Span);
                 return false;
             }
-            method.Parameters.Add(new ParameterSymbol(paramSyntax.Name, paramType));
+
+            var symbol = new ParameterSymbol(paramSyntax.Name, paramType);
+
+            // params: nur der letzte Parameter, Typ muss ein Array sein.
+            if (paramSyntax.IsParams)
+            {
+                if (i != parameters.Count - 1)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2140",
+                        "'params' ist nur beim letzten Parameter erlaubt.", paramSyntax.Span);
+                }
+                else if (!paramType.IsArray)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2141",
+                        "Der params-Parameter muss ein Array-Typ sein (z. B. 'params int[] werte').", paramSyntax.Span);
+                }
+                else
+                {
+                    method.IsParams = true;
+                    method.Flags |= MemberFlags.Params;
+                }
+            }
+
+            // Optionaler Parameter: nur Literale als Default (v1).
+            if (paramSyntax.DefaultValue != null)
+            {
+                if (paramSyntax.DefaultValue is LiteralExpressionSyntax literal
+                    && literal.Kind is LiteralKind.Int or LiteralKind.Double or LiteralKind.Char
+                       or LiteralKind.String or LiteralKind.True or LiteralKind.False or LiteralKind.Null)
+                {
+                    symbol.DefaultValue = literal;
+                }
+                else
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2142",
+                        "Der Default-Wert eines optionalen Parameters muss ein Literal sein.", paramSyntax.Span);
+                }
+            }
+
+            method.Parameters.Add(symbol);
         }
         return true;
     }

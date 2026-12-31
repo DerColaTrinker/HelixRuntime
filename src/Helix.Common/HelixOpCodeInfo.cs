@@ -15,6 +15,8 @@ public static class HelixOpCodeInfo
     public static int OperandSize(HelixOpCode op) => op switch
     {
         HelixOpCode.LdcI4 => 4,                       // int32
+        HelixOpCode.LdcR8 => 8,                       // float64 (IEEE 754)
+        HelixOpCode.LdcChar => 2,                     // u16 Codepunkt
         HelixOpCode.LdcStr => 4,                      // u32 String-Index
         HelixOpCode.LdLoc or HelixOpCode.StLoc
             or HelixOpCode.LdArg or HelixOpCode.StArg => 2,   // u16 Slot
@@ -24,6 +26,7 @@ public static class HelixOpCodeInfo
         HelixOpCode.NewArr or HelixOpCode.CastClass or HelixOpCode.IsInst => 4, // u32 Typ-Referenz
         HelixOpCode.NewObj or HelixOpCode.Call or HelixOpCode.CallVirt => 4,    // u32 Methoden-Referenz
         HelixOpCode.CallIntr => 4,                    // u32 String-Index (Intrinsic-Name)
+        HelixOpCode.Dup2 => 0,
         _ => 0,
     };
 }

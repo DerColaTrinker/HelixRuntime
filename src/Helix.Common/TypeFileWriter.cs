@@ -19,6 +19,8 @@ public static class TypeFileWriter
         writer.Write(type.FullName);
         writer.Write((ushort)type.Flags);
         writer.Write(type.BaseTypeRef);
+        writer.Write(type.InterfaceRefs.Count);
+        foreach (string iface in type.InterfaceRefs) writer.Write(iface);
 
         WriteFields(writer, type.Fields);
         WriteMethods(writer, type.Methods);
@@ -104,6 +106,16 @@ public static class TypeFileWriter
             // Quelldateien der Zeilentabelle
             w.Write(m.SourceFiles.Count);
             foreach (string f in m.SourceFiles) w.Write(f);
+
+            // Default-Werte optionaler Parameter
+            w.Write(m.ParamDefaults.Count);
+            foreach (var d in m.ParamDefaults)
+            {
+                w.Write(d.Kind);
+                w.Write(d.IntValue);
+                w.Write(d.DoubleValue);
+                w.Write(d.StringValue);
+            }
         }
     }
 

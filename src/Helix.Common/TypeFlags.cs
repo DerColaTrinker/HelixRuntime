@@ -20,6 +20,12 @@ public enum TypeFlags : ushort
     Sealed = 8,
     /// <summary>static – enthält nur statische Member (z. B. System.Console).</summary>
     Static = 16,
+
+    /// <summary>enum – benannte int-Konstanten (die Werte sind zur Laufzeit ints).</summary>
+    Enum = 32,
+
+    /// <summary>interface – nur Methoden-/Property-Signaturen.</summary>
+    Interface = 64,
 }
 
 /// <summary>
@@ -41,6 +47,9 @@ public enum MemberFlags : ushort
     ReadOnly = 512,
     Const = 1024,
     Extern = 2048,
+
+    /// <summary>params – letzter Parameter ist ein Variablen-Array.</summary>
+    Params = 4096,
 }
 
 /// <summary>

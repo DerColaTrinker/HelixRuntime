@@ -25,6 +25,14 @@ public static class EndToEndTests
         tests.Add(("Exit-Codes (Main-Rückgabe, Environment.Exit)", TestExitCodes));
         tests.Add(("Indexer", TestIndexer));
         tests.Add(("Get-only Auto-Property ist schreibgeschützt", TestGetOnlyAutoProperty));
+        tests.Add(("double und char", TestDoubleAndChar));
+        tests.Add(("finally auf allen Pfaden", TestFinally));
+        tests.Add(("do/while, switch, enum", TestDoWhileSwitchEnum));
+        tests.Add(("Operator-Überladung", TestOperatorOverloading));
+        tests.Add(("params und optionale Parameter", TestParamsAndOptional));
+        tests.Add(("Interfaces und foreach", TestInterfacesAndForEach));
+        tests.Add(("Generics (List<T>, Dictionary<K,V>)", TestGenerics));
+        tests.Add(("Generische Interfaces (IEnumerable<T>)", TestGenericInterfaces));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -689,6 +697,517 @@ public static class EndToEndTests
         var (exit, outText, errText) = TestHost.Run(archive2!);
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Wert gelesen", outText == "Anna\n", outText);
+    }
+
+    private static bool TestDoubleAndChar()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        double d = 2.5;
+                        double e = d * 2 + 1;
+                        Console.WriteLine(e);
+                        Console.WriteLine(Math.Sqrt(16.0));
+                        Console.WriteLine(Math.Floor(3.7));
+                        Console.WriteLine(Math.Pow(2.0, 10.0));
+                        Console.WriteLine(d < 3.0);
+                        Console.WriteLine(d / 0.0 > 1000000.0);
+
+                        string s = "Helix";
+                        char c = s[0];
+                        Console.WriteLine(c);
+                        Console.WriteLine(c == 'H');
+                        Console.WriteLine(c - 'A');
+                        Console.WriteLine(char.IsDigit('7'));
+                        Console.WriteLine(char.IsDigit('x'));
+
+                        int[] zahlen = new int[] { 3, 1, 2 };
+                        zahlen[0] += 10;
+                        Console.WriteLine(zahlen[0]);
+
+                        double dd = 1.5;
+                        dd++;
+                        Console.WriteLine(dd);
+
+                        int i = 7;
+                        i += 3;
+                        Console.WriteLine(i);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "6\n4\n3\n1024\ntrue\ntrue\nH\ntrue\n7\ntrue\nfalse\n13\n2.5\n10\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestFinally()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Spur
+                {
+                    public static string Text = "";
+                }
+
+                public class Program
+                {
+                    public static void Normal()
+                    {
+                        try { Spur.Text = Spur.Text + "A"; }
+                        finally { Spur.Text = Spur.Text + "B"; }
+                        Spur.Text = Spur.Text + "C";
+                    }
+
+                    public static int MitReturn()
+                    {
+                        try { return 1; }
+                        finally { Spur.Text = Spur.Text + "R"; }
+                    }
+
+                    public static void MitAusnahme()
+                    {
+                        try { throw new Exception("boom"); }
+                        finally { Spur.Text = Spur.Text + "F"; }
+                    }
+
+                    public static void MitBreak()
+                    {
+                        for (int i = 0; i < 3; i++)
+                        {
+                            try { if (i == 1) { break; } }
+                            finally { Spur.Text = Spur.Text + "S" + i; }
+                        }
+                    }
+
+                    public static void Main()
+                    {
+                        Normal();
+                        Console.WriteLine(Spur.Text);
+                        Spur.Text = "";
+                        Console.WriteLine(MitReturn());
+                        Console.WriteLine(Spur.Text);
+                        Spur.Text = "";
+                        try { MitAusnahme(); }
+                        catch (Exception f) { Console.WriteLine(f.Message); }
+                        Console.WriteLine(Spur.Text);
+                        MitBreak();
+                        Console.WriteLine(Spur.Text);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "ABC\n1\nR\nboom\nF\nFS0S1\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestDoWhileSwitchEnum()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public enum Farbe
+                {
+                    Rot,
+                    Gruen = 5,
+                    Blau
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        int n = 0;
+                        do { n++; } while (n < 3);
+                        Console.WriteLine(n);
+
+                        for (int i = 0; i < 4; i++)
+                        {
+                            switch (i)
+                            {
+                                case 0:
+                                    Console.WriteLine("null");
+                                    break;
+                                case 1:
+                                case 2:
+                                    Console.WriteLine("eins oder zwei");
+                                    break;
+                                default:
+                                    Console.WriteLine("viele");
+                                    break;
+                            }
+                        }
+
+                        string s = "hallo";
+                        switch (s)
+                        {
+                            case "tschüss":
+                                Console.WriteLine("nein");
+                                break;
+                            case "hallo":
+                                Console.WriteLine("ja");
+                                break;
+                        }
+
+                        Farbe f = Farbe.Gruen;
+                        Console.WriteLine((int)f);
+                        Console.WriteLine(f == Farbe.Gruen);
+                        f = (Farbe)6;
+                        switch (f)
+                        {
+                            case Farbe.Rot:
+                                Console.WriteLine("rot");
+                                break;
+                            case Farbe.Blau:
+                                Console.WriteLine("blau");
+                                break;
+                        }
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "3\nnull\neins oder zwei\neins oder zwei\nviele\nja\n5\ntrue\nblau\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestOperatorOverloading()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Vektor
+                {
+                    public int X { get; set; }
+                    public int Y { get; set; }
+
+                    public Vektor(int x, int y)
+                    {
+                        this.X = x;
+                        this.Y = y;
+                    }
+
+                    public static Vektor operator +(Vektor a, Vektor b)
+                    {
+                        return new Vektor(a.X + b.X, a.Y + b.Y);
+                    }
+
+                    public static bool operator ==(Vektor a, Vektor b)
+                    {
+                        return a.X == b.X && a.Y == b.Y;
+                    }
+
+                    public static bool operator !=(Vektor a, Vektor b)
+                    {
+                        return !(a == b);
+                    }
+
+                    public override string ToString()
+                    {
+                        return "(" + this.X + ", " + this.Y + ")";
+                    }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Vektor a = new Vektor(1, 2);
+                        Vektor b = new Vektor(10, 20);
+                        Vektor c = a + b;
+                        Console.WriteLine(c);
+                        Console.WriteLine(a == b);
+                        Console.WriteLine(a == new Vektor(1, 2));
+                        Console.WriteLine(a != b);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "(11, 22)\nfalse\ntrue\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestParamsAndOptional()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Rechner
+                {
+                    public static int Summe(params int[] werte)
+                    {
+                        int summe = 0;
+                        for (int i = 0; i < werte.Length; i++)
+                        {
+                            summe = summe + werte[i];
+                        }
+                        return summe;
+                    }
+
+                    public static string Gruss(string name, string gruss = "Hallo", bool ruft = false)
+                    {
+                        string text = gruss + ", " + name + "!";
+                        if (ruft) { text = text + "!!!"; }
+                        return text;
+                    }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Console.WriteLine(Rechner.Summe());
+                        Console.WriteLine(Rechner.Summe(1, 2, 3));
+                        Console.WriteLine(Rechner.Summe(10, 20, 30, 40));
+                        Console.WriteLine(Rechner.Gruss("Anna"));
+                        Console.WriteLine(Rechner.Gruss("Ben", "Hi"));
+                        Console.WriteLine(Rechner.Gruss("Cleo", "Hola", true));
+
+                        System.Collections.ArrayList liste = new System.Collections.ArrayList();
+                        liste.Add(5);
+                        liste[0] += 100;
+                        Console.WriteLine(liste[0]);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "0\n6\n100\nHallo, Anna!\nHi, Ben!\nHola, Cleo!!!!\n105\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestInterfacesAndForEach()
+    {
+        string source = """
+            using System;
+            using System.Collections;
+
+            namespace Demo
+            {
+                public interface IBewegbar
+                {
+                    string Bewege();
+                }
+
+                public class Auto : IBewegbar
+                {
+                    public string Bewege() { return "wrum"; }
+                }
+
+                public class Schiff : IBewegbar
+                {
+                    public string Bewege() { return "tör"; }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        IBewegbar b = new Auto();
+                        Console.WriteLine(b.Bewege());
+                        b = new Schiff();
+                        Console.WriteLine(b.Bewege());
+                        Console.WriteLine(b is IBewegbar);
+                        Console.WriteLine(b is Auto);
+
+                        ArrayList liste = new ArrayList();
+                        liste.Add(new Auto());
+                        liste.Add(new Schiff());
+                        foreach (IBewegbar fahrzeug in liste)
+                        {
+                            Console.WriteLine(fahrzeug.Bewege());
+                        }
+
+                        int[] zahlen = new int[] { 10, 20, 30 };
+                        foreach (int z in zahlen)
+                        {
+                            Console.WriteLine(z);
+                        }
+
+                        foreach (int z in zahlen)
+                        {
+                            if (z == 20) { continue; }
+                            if (z == 30) { break; }
+                            Console.WriteLine("z=" + z);
+                        }
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "wrum\ntör\ntrue\nfalse\nwrum\ntör\n10\n20\n30\nz=10\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestGenerics()
+    {
+        string source = """
+            using System;
+            using System.Collections;
+
+            namespace Demo
+            {
+                public class Person
+                {
+                    public string Name { get; set; }
+                    public Person(string name) { this.Name = name; }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        List<int> zahlen = new List<int>();
+                        zahlen.Add(10);
+                        zahlen.Add(20);
+                        zahlen.Add(30);
+                        Console.WriteLine(zahlen.Count);
+                        Console.WriteLine(zahlen[1]);
+                        zahlen[1] = 25;
+                        Console.WriteLine(zahlen[1]);
+                        Console.WriteLine(zahlen.Contains(30));
+                        foreach (int z in zahlen)
+                        {
+                            Console.WriteLine(z);
+                        }
+
+                        List<string> worte = new List<string>();
+                        worte.Add("Hallo");
+                        worte.Add("Helix");
+                        foreach (string w in worte)
+                        {
+                            Console.WriteLine(w);
+                        }
+
+                        List<Person> leute = new List<Person>();
+                        leute.Add(new Person("Anna"));
+                        leute.Add(new Person("Ben"));
+                        foreach (Person p in leute)
+                        {
+                            Console.WriteLine(p.Name);
+                        }
+
+                        Dictionary<string, int> alter = new Dictionary<string, int>();
+                        alter.Add("Anna", 30);
+                        alter.Add("Ben", 25);
+                        Console.WriteLine(alter.Count);
+                        Console.WriteLine(alter["Anna"]);
+                        alter["Anna"] = 31;
+                        Console.WriteLine(alter["Anna"]);
+                        Console.WriteLine(alter.ContainsKey("Ben"));
+                        Console.WriteLine(alter.ContainsKey("Cleo"));
+                        alter.Remove("Ben");
+                        Console.WriteLine(alter.Count);
+
+                        Dictionary<int, string> vorwahl = new Dictionary<int, string>();
+                        vorwahl.Add(30, "Wien");
+                        vorwahl.Add(89, "München");
+                        Console.WriteLine(vorwahl[89]);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "3\n20\n25\ntrue\n10\n25\n30\nHallo\nHelix\nAnna\nBen\n2\n30\n31\ntrue\nfalse\n1\nMünchen\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestGenericInterfaces()
+    {
+        string source = """
+            using System;
+            using System.Collections;
+            using System.Collections.Generic;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // List<T> implementiert IEnumerable<T>.
+                        List<int> zahlen = new List<int>();
+                        zahlen.Add(1);
+                        zahlen.Add(2);
+                        zahlen.Add(3);
+
+                        // Über das Interface nutzen (virtueller Aufruf).
+                        System.Collections.Generic.IEnumerable<int> aufzaehlbar = zahlen;
+                        System.Collections.Generic.IEnumerator<int> enumerator = aufzaehlbar.GetEnumerator();
+                        while (enumerator.MoveNext())
+                        {
+                            Console.WriteLine(enumerator.Current);
+                        }
+
+                        // foreach nutzt die generische Version automatisch.
+                        foreach (int z in zahlen)
+                        {
+                            Console.WriteLine("f:" + z);
+                        }
+
+                        // Generic interface als Parametertyp.
+                        Console.WriteLine(Counte(zahlen));
+                    }
+
+                    public static int Counte(System.Collections.Generic.IEnumerable<int> quelle)
+                    {
+                        int anzahl = 0;
+                        foreach (int item in quelle)
+                        {
+                            anzahl++;
+                        }
+                        return anzahl;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "1\n2\n3\nf:1\nf:2\nf:3\n3\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
     private static bool TestAccessError()

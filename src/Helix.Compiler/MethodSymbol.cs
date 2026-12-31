@@ -3,7 +3,7 @@ namespace Helix.Compiler;
 /// <summary>Eine Methode (auch Konstruktoren und Property-Accessoren).</summary>
 public sealed class MethodSymbol : Symbol
 {
-    public override string Name { get; }
+    public override string Name { get; set; }
     public override string KindName => "Methode";
 
     /// <summary>Rückgabetyp.</summary>
@@ -41,6 +41,9 @@ public sealed class MethodSymbol : Symbol
 
     /// <summary>Vom Binder aufgelöster Basisklassen-Konstruktor (bei Konstruktoren).</summary>
     public MethodSymbol? ResolvedBaseCtor { get; set; }
+
+    /// <summary>"params int[] werte" – letzter Parameter sammelt Rest-Argumente.</summary>
+    public bool IsParams { get; set; }
 
     public MethodSymbol(string name, TypeSymbol returnType, Helix.Common.MemberFlags flags, TypeSymbol owner, BlockSyntax? body)
     {

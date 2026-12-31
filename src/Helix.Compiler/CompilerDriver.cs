@@ -99,6 +99,10 @@ public static class CompilerDriver
         {
             archive.AddType(emitter.EmitType(type));
         }
+        foreach (var instance in binder.GenericInstances)
+        {
+            archive.AddType(emitter.EmitType(instance));
+        }
 
         // 6) Quelltexte mit ins Archiv (für Debugger und Anzeige).
         if (options.IncludeSource)

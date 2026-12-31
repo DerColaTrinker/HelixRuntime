@@ -34,7 +34,8 @@ dotnet publish "$SCRIPT_DIR/src/Helix.Cli/Helix.Cli.csproj" \
 "$PUBLISH_DIR/helix" build --lib "$SCRIPT_DIR/bcl" \
     --name core \
     --out "$PUBLISH_DIR/libs/core.lib.hxa" \
-    --no-src
+    --no-src \
+    --no-bcl
 
 echo ""
 echo "==> Fertig: $PUBLISH_DIR"

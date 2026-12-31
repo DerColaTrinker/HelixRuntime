@@ -16,6 +16,9 @@ public sealed class TypeDefinition
     /// <summary>Typverweis der Basisklasse; "" für System.Object-artige Wurzeltypen.</summary>
     public string BaseTypeRef { get; set; } = "";
 
+    /// <summary>Typverweise der implementierten Interfaces.</summary>
+    public List<string> InterfaceRefs { get; set; } = new();
+
     /// <summary>Alle Felder (instanz + statisch), in Deklarationsreihenfolge.</summary>
     public List<FieldDefinition> Fields { get; set; } = new();
 

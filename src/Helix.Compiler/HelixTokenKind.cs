@@ -9,19 +9,21 @@ public enum HelixTokenKind
     EndOfFile,
     Identifier,
     IntLiteral,
+    DoubleLiteral,
+    CharLiteral,
     StringLiteral,
 
     // Schlüsselwörter
-    NamespaceKw, UsingKw, ClassKw,
+    NamespaceKw, UsingKw, ClassKw, EnumKw, InterfaceKw,
     PublicKw, PrivateKw, InternalKw, ProtectedKw,
     StaticKw, VirtualKw, OverrideKw, AbstractKw, SealedKw,
-    ReadOnlyKw, ConstKw, ExternKw,
+    ReadOnlyKw, ConstKw, ExternKw, ParamsKw,
     GetKw, SetKw, ValueKw,
     ThisKw, BaseKw, NewKw,
-    IfKw, ElseKw, WhileKw, ForKw,
+    IfKw, ElseKw, WhileKw, DoKw, ForKw, ForeachKw, InKw, SwitchKw, CaseKw, DefaultKw,
     ReturnKw, BreakKw, ContinueKw,
-    ThrowKw, TryKw, CatchKw, IsKw,
-    VoidKw, IntKw, BoolKw, StringKw, ObjectKw,
+    ThrowKw, TryKw, CatchKw, FinallyKw, IsKw,
+    VoidKw, IntKw, DoubleKw, CharKw, BoolKw, StringKw, ObjectKw,
     TrueKw, FalseKw, NullKw,
 
     // Satzzeichen und Operatoren

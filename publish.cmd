@@ -34,7 +34,8 @@ rem    Sie liegt im libs\-Unterordner, wo die Runtime sie findet.
 "%PUBLISH_DIR%\helix.exe" build --lib "%SCRIPT_DIR%bcl" ^
     --name core ^
     --out "%PUBLISH_DIR%\libs\core.lib.hxa" ^
-    --no-src
+    --no-src ^
+    --no-bcl
 if errorlevel 1 goto :error
 
 echo.

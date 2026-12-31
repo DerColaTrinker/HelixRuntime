@@ -15,6 +15,9 @@ public sealed class ArrayCreationExpressionSyntax : ExpressionSyntax
     /// <summary>Initialisierer (bei "new int[] { ... }").</summary>
     public List<ExpressionSyntax>? Initializer { get; }
 
+    /// <summary>Vom Binder aufgelöster Elementtyp (inkl. Typparameter).</summary>
+    public TypeSymbol? BoundElementType { get; set; }
+
     public ArrayCreationExpressionSyntax(string elementType, ExpressionSyntax? size, List<ExpressionSyntax>? initializer, SourceSpan span)
     {
         ElementType = elementType;

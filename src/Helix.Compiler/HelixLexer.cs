@@ -17,6 +17,10 @@ public sealed class HelixLexer
         ["namespace"] = HelixTokenKind.NamespaceKw,
         ["using"] = HelixTokenKind.UsingKw,
         ["class"] = HelixTokenKind.ClassKw,
+        ["enum"] = HelixTokenKind.EnumKw,
+        ["interface"] = HelixTokenKind.InterfaceKw,
+        ["foreach"] = HelixTokenKind.ForeachKw,
+        ["in"] = HelixTokenKind.InKw,
         ["public"] = HelixTokenKind.PublicKw,
         ["private"] = HelixTokenKind.PrivateKw,
         ["internal"] = HelixTokenKind.InternalKw,
@@ -29,6 +33,7 @@ public sealed class HelixLexer
         ["readonly"] = HelixTokenKind.ReadOnlyKw,
         ["const"] = HelixTokenKind.ConstKw,
         ["extern"] = HelixTokenKind.ExternKw,
+        ["params"] = HelixTokenKind.ParamsKw,
         ["get"] = HelixTokenKind.GetKw,
         ["set"] = HelixTokenKind.SetKw,
         // Hinweis: "value" ist bewusst KEIN Schlüsselwort (kontextsensitiv wie
@@ -39,6 +44,10 @@ public sealed class HelixLexer
         ["if"] = HelixTokenKind.IfKw,
         ["else"] = HelixTokenKind.ElseKw,
         ["while"] = HelixTokenKind.WhileKw,
+        ["do"] = HelixTokenKind.DoKw,
+        ["switch"] = HelixTokenKind.SwitchKw,
+        ["case"] = HelixTokenKind.CaseKw,
+        ["default"] = HelixTokenKind.DefaultKw,
         ["for"] = HelixTokenKind.ForKw,
         ["return"] = HelixTokenKind.ReturnKw,
         ["break"] = HelixTokenKind.BreakKw,
@@ -46,9 +55,12 @@ public sealed class HelixLexer
         ["throw"] = HelixTokenKind.ThrowKw,
         ["try"] = HelixTokenKind.TryKw,
         ["catch"] = HelixTokenKind.CatchKw,
+        ["finally"] = HelixTokenKind.FinallyKw,
         ["is"] = HelixTokenKind.IsKw,
         ["void"] = HelixTokenKind.VoidKw,
         ["int"] = HelixTokenKind.IntKw,
+        ["double"] = HelixTokenKind.DoubleKw,
+        ["char"] = HelixTokenKind.CharKw,
         ["bool"] = HelixTokenKind.BoolKw,
         ["string"] = HelixTokenKind.StringKw,
         ["object"] = HelixTokenKind.ObjectKw,
@@ -116,7 +128,40 @@ public sealed class HelixLexer
                 return new HelixToken(HelixTokenKind.IntLiteral, _source.Text[start.._pos], hexValue, "", span);
             }
             while (_pos < _source.Text.Length && char.IsDigit(_source.Text[_pos])) Advance();
+
+            // Gleitkommazahl: "1.5" (Punkt + Ziffer) oder Exponent "1e10"/"1.5e-3".
+            bool isDouble = false;
+            if (_pos < _source.Text.Length && _source.Text[_pos] == '.'
+                && _pos + 1 < _source.Text.Length && char.IsDigit(_source.Text[_pos + 1]))
+            {
+                isDouble = true;
+                Advance(); // Punkt
+                while (_pos < _source.Text.Length && char.IsDigit(_source.Text[_pos])) Advance();
+            }
+            if (_pos < _source.Text.Length && (_source.Text[_pos] == 'e' || _source.Text[_pos] == 'E'))
+            {
+                int save = _pos;
+                Advance();
+                if (_pos < _source.Text.Length && (_source.Text[_pos] == '+' || _source.Text[_pos] == '-')) Advance();
+                if (_pos < _source.Text.Length && char.IsDigit(_source.Text[_pos]))
+                {
+                    isDouble = true;
+                    while (_pos < _source.Text.Length && char.IsDigit(_source.Text[_pos])) Advance();
+                }
+                else
+                {
+                    _pos = save; // kein Exponent – zurücksetzen
+                }
+            }
+
             string num = _source.Text[start.._pos];
+            if (isDouble)
+            {
+                if (!double.TryParse(num, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out double dvalue))
+                    Error($"Zahl '{num}' ist keine gültige Gleitkommazahl.", span);
+                return new HelixToken(HelixTokenKind.DoubleLiteral, num, 0, dvalue, "", span);
+            }
             if (!int.TryParse(num, out int value))
                 Error($"Zahl '{num}' ist zu groß für int (Bereich -2147483648 bis 2147483647).", span);
             return new HelixToken(HelixTokenKind.IntLiteral, num, value, "", span);
@@ -159,6 +204,43 @@ public sealed class HelixLexer
                 Advance();
             }
             return new HelixToken(HelixTokenKind.StringLiteral, _source.Text[start.._pos], 0, sb.ToString(), span);
+        }
+
+        // Zeichenliteral: 'a', '\n', '\''
+        if (c == '\'')
+        {
+            Advance();
+            char zeichen;
+            if (_pos >= _source.Text.Length)
+            {
+                Error("Nicht abgeschlossenes Zeichenliteral (fehlendes ').", span);
+                return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], 0, 0, "", span);
+            }
+            char ch = _source.Text[_pos];
+            if (ch == '\'') { Error("Leeres Zeichenliteral.", span); Advance(); }
+            else if (ch == '\\')
+            {
+                Advance();
+                if (_pos >= _source.Text.Length) { Error("Unvollständige Escape-Sequenz.", span); }
+                else
+                {
+                    char esc = _source.Text[_pos];
+                    zeichen = esc switch { 'n' => '\n', 't' => '\t', 'r' => '\r', '0' => '\0', _ => esc };
+                    Advance();
+                    if (_pos < _source.Text.Length && _source.Text[_pos] == '\'') Advance();
+                    else Error("Nicht abgeschlossenes Zeichenliteral (fehlendes ').", span);
+                    return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], zeichen, 0, "", span);
+                }
+            }
+            else
+            {
+                zeichen = ch;
+                Advance();
+                if (_pos < _source.Text.Length && _source.Text[_pos] == '\'') Advance();
+                else Error("Nicht abgeschlossenes Zeichenliteral (fehlendes ').", span);
+                return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], zeichen, 0, "", span);
+            }
+            return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], 0, 0, "", span);
         }
 
         // Satzzeichen und Operatoren (längste Übereinstimmung zuerst)

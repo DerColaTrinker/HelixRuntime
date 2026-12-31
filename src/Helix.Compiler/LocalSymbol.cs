@@ -3,7 +3,7 @@ namespace Helix.Compiler;
 /// <summary>Eine lokale Variable im Methodenrumpf.</summary>
 public sealed class LocalSymbol : Symbol
 {
-    public override string Name { get; }
+    public override string Name { get; set; }
     public override string KindName => "lokale Variable";
 
     public TypeSymbol Type { get; }

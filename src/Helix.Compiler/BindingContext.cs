@@ -42,6 +42,9 @@ public sealed class BindingContext
     /// <summary>Verschachtelungstiefe von Schleifen (für break/continue).</summary>
     public int LoopDepth { get; set; }
 
+    /// <summary>Verschachtelungstiefe von switch-Blöcken (break verlässt auch diese).</summary>
+    public int SwitchDepth { get; set; }
+
     /// <summary>Nächster freier Slot für lokale Variablen (wächst während des Bindens).</summary>
     public int NextSlot { get; set; }
 

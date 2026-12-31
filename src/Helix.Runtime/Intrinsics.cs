@@ -67,8 +67,47 @@ public static class BuiltinIntrinsics
         registry.Register("System.Int32::ToString", 1, (_, args) =>
             vm.ToDisplayString(args[0]));
 
+        // ---- System.Math (Gleitkomma – rohe VM-Fähigkeiten) --------
+        registry.Register("System.Math::Abs", 1, (_, args) => Math.Abs(AsDoubleArg(args[0])));
+        registry.Register("System.Math::Sqrt", 1, (_, args) => Math.Sqrt(AsDoubleArg(args[0])));
+        registry.Register("System.Math::Pow", 2, (_, args) =>
+            Math.Pow(AsDoubleArg(args[0]), AsDoubleArg(args[1])));
+        registry.Register("System.Math::Floor", 1, (_, args) => Math.Floor(AsDoubleArg(args[0])));
+        registry.Register("System.Math::Ceiling", 1, (_, args) => Math.Ceiling(AsDoubleArg(args[0])));
+        registry.Register("System.Math::Round", 1, (_, args) => Math.Round(AsDoubleArg(args[0])));
+
+        // ---- System.Double (rohe VM-Fähigkeiten) --------
+        registry.Register("System.Double::ToString", 1, (_, args) =>
+            vm.ToDisplayString(args[0]));
+        registry.Register("System.Double::Parse", 1, (machine, args) =>
+        {
+            string text = (string)args[0]!;
+            if (double.TryParse(text, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out double value))
+                return value;
+            throw machine.CreateIntrinsicThrow("System.FormatException",
+                $"Die Zeichenkette '{text}' ist keine gültige Zahl.");
+        });
+
+        // ---- System.Char (Zeichenklassen – rohe VM-Fähigkeiten) --------
+        registry.Register("System.Char::IsDigit", 1, (_, args) => args[0] is char c && char.IsDigit(c));
+        registry.Register("System.Char::IsLetter", 1, (_, args) => args[0] is char c && char.IsLetter(c));
+        registry.Register("System.Char::IsWhiteSpace", 1, (_, args) => args[0] is char c && char.IsWhiteSpace(c));
+
         // ---- System.String (Empfänger ist jeweils das erste Argument) --------
         registry.Register("System.String::get_Length", 1, (_, args) => ((string)args[0]!).Length);
+        registry.Register("System.String::get_Item", 2, (machine, args) =>
+        {
+            // Zeichenweiser Zugriff: s[index] -> char (Indexer-Konvention: get_Item).
+            string text = (string)args[0]!;
+            int index = (int)args[1]!;
+            if (index < 0 || index >= text.Length)
+            {
+                throw machine.CreateIntrinsicThrow("System.IndexOutOfRangeException",
+                    $"Der Index {index} liegt außerhalb der Zeichenkette (0 bis {text.Length - 1}).");
+            }
+            return text[index];
+        });
         registry.Register("System.String::Substring", 2, (machine, args) =>
         {
             string text = (string)args[0]!;
@@ -105,4 +144,13 @@ public static class BuiltinIntrinsics
             return array;
         });
     }
+
+    /// <summary>Promotiert int/char/double zu double (für die Math-Funktionen).</summary>
+    private static double AsDoubleArg(object? value) => value switch
+    {
+        double d => d,
+        int i => i,
+        char c => c,
+        _ => 0,
+    };
 }

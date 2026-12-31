@@ -27,8 +27,23 @@ public sealed class HelixEmitter
     private readonly List<MethodRefEntry> _methodRefs = new();
     private readonly List<FieldRefEntry> _fieldRefs = new();
 
-    // Schleifenkontext für break/continue:
-    private readonly List<(int BreakLabel, int ContinueLabel)> _loopStack = new();
+    // Break-/Continue-Ziele: Schleifen pushen beide, switch nur ein break-Ziel.
+    private readonly List<int> _breakTargets = new();
+    private readonly List<int> _continueTargets = new();
+
+    // finally-Kontext: die aktiven finally-Blöcke (innerster oben). return/
+    // break/continue innerhalb eines try führen sie automatisch aus.
+    private readonly List<BlockSyntax> _finallyStack = new();
+
+    // Zusätzliche lokale Slots pro Methode (über die Binder-Slots hinaus):
+    // für die Ausnahme-Ablage beim Rethrow und den Rückgabewert-Puffer.
+    private int _baseLocalSlots;
+    private int _extraLocalCount;
+    private int _exceptionTempSlot = -1;
+    private int _returnResultSlot = -1;
+
+    /// <summary>Reserviert einen zusätzlichen lokalen Slot für diese Methode.</summary>
+    private int AllocateExtraSlot() => _baseLocalSlots + _extraLocalCount++;
 
     public HelixEmitter(HelixBinder binder)
     {
@@ -44,13 +59,15 @@ public sealed class HelixEmitter
         _strings.Clear();
         _methodRefs.Clear();
         _fieldRefs.Clear();
-        _loopStack.Clear();
+        _breakTargets.Clear();
+        _continueTargets.Clear();
 
         var definition = new TypeDefinition
         {
             FullName = type.FullName,
             Flags = type.Flags,
             BaseTypeRef = type.BaseType?.FullName ?? "",
+            InterfaceRefs = type.Interfaces.Select(i => i.FullName).ToList(),
         };
 
         foreach (var field in type.Fields)
@@ -114,11 +131,18 @@ public sealed class HelixEmitter
         return index;
     }
 
+    /// <summary>
+    /// Löst den Besitzer einer Member-Referenz auf: Bei generischen Instanzen
+    /// zeigen Referenzen auf die Instanz statt auf die generische Definition.
+    /// </summary>
+    private TypeSymbol ResolveOwner(TypeSymbol owner)
+        => owner.IsGenericDefinition && _ownerOverride != null ? _ownerOverride : owner;
+
     private int AddMethodRef(MethodSymbol method)
     {
         _methodRefs.Add(new MethodRefEntry
         {
-            TypeRefIndex = AddTypeRef(method.Owner),
+            TypeRefIndex = AddTypeRef(ResolveOwner(method.Owner)),
             Name = method.Name,
             ParamTypeRefIndices = method.Parameters.Select(p => AddTypeRef(p.Type)).ToArray(),
         });
@@ -129,7 +153,7 @@ public sealed class HelixEmitter
     {
         _fieldRefs.Add(new FieldRefEntry
         {
-            TypeRefIndex = AddTypeRef(field.Owner),
+            TypeRefIndex = AddTypeRef(ResolveOwner(field.Owner)),
             Name = field.Name,
         });
         return _fieldRefs.Count - 1;
@@ -149,6 +173,27 @@ public sealed class HelixEmitter
             ParamTypeRefs = method.ParamTypeRefs,
         };
 
+        // Default-Werte optionaler Parameter serialisieren (für Aufrufer
+        // aus anderen Archiven).
+        foreach (var param in method.Parameters)
+        {
+            var eintrag = new ParameterDefaultValue();
+            if (param.DefaultValue is LiteralExpressionSyntax literal)
+            {
+                switch (literal.Kind)
+                {
+                    case LiteralKind.Int: eintrag.Kind = 1; eintrag.IntValue = literal.IntValue; break;
+                    case LiteralKind.Double: eintrag.Kind = 2; eintrag.DoubleValue = literal.DoubleValue; break;
+                    case LiteralKind.Char: eintrag.Kind = 3; eintrag.IntValue = literal.CharValue; break;
+                    case LiteralKind.String: eintrag.Kind = 4; eintrag.StringValue = literal.StringValue; break;
+                    case LiteralKind.True: eintrag.Kind = 5; break;
+                    case LiteralKind.False: eintrag.Kind = 6; break;
+                    case LiteralKind.Null: eintrag.Kind = 7; break;
+                }
+            }
+            definition.ParamDefaults.Add(eintrag);
+        }
+
         // Abstrakte und externe Methoden haben keinen Bytecode.
         if (method.Body is null)
         {
@@ -161,9 +206,14 @@ public sealed class HelixEmitter
         var lines = new List<DebugLineEntry>();
         var sourceFiles = new List<string>();
 
-        // Kontext für Hilfsfunktionen (lokale Namen, Ausnahmetabelle):
+        // Kontext für Hilfsfunktionen (lokale Namen, Ausnahmetabelle, Extra-Slots):
         _currentMethodNames = method.LocalNameList;
         _currentExceptions = definition.Exceptions;
+        _baseLocalSlots = Math.Max(method.TotalLocalSlots,
+            method.Parameters.Count + (method.IsStatic ? 0 : 1));
+        _extraLocalCount = 0;
+        _exceptionTempSlot = -1;
+        _returnResultSlot = -1;
 
         void RecordLine(SourceSpan span)
         {
@@ -224,8 +274,7 @@ public sealed class HelixEmitter
         // Sicherstellen, dass jede Methode endet (unerreichbares Ret ist harmlos).
         code.Op(HelixOpCode.Ret);
 
-        definition.LocalCount = Math.Max(method.TotalLocalSlots,
-            method.Parameters.Count + (method.IsStatic ? 0 : 1));
+        definition.LocalCount = _baseLocalSlots + _extraLocalCount;
         definition.MaxStack = definition.LocalCount + 64; // die VM wächst den Stapel bei Bedarf
         definition.Code = code.ToArray();
         definition.Lines = lines;
@@ -321,9 +370,11 @@ public sealed class HelixEmitter
                     code.MarkLabel(startLabel);
                     EmitExpression(whileStmt.Condition, code, recordLine);
                     code.Branch(HelixOpCode.BrFalse, endLabel);
-                    _loopStack.Add((endLabel, startLabel));
+                    _breakTargets.Add(endLabel);
+                    _continueTargets.Add(startLabel);
                     EmitStatement(whileStmt.Body, code, recordLine);
-                    _loopStack.RemoveAt(_loopStack.Count - 1);
+                    _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                    _continueTargets.RemoveAt(_continueTargets.Count - 1);
                     code.Branch(HelixOpCode.Br, startLabel);
                     code.MarkLabel(endLabel);
                     break;
@@ -341,9 +392,11 @@ public sealed class HelixEmitter
                         EmitExpression(forStmt.Condition, code, recordLine);
                         code.Branch(HelixOpCode.BrFalse, endLabel);
                     }
-                    _loopStack.Add((endLabel, contLabel));
+                    _breakTargets.Add(endLabel);
+                    _continueTargets.Add(contLabel);
                     EmitStatement(forStmt.Body, code, recordLine);
-                    _loopStack.RemoveAt(_loopStack.Count - 1);
+                    _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                    _continueTargets.RemoveAt(_continueTargets.Count - 1);
                     code.MarkLabel(contLabel);
                     if (forStmt.Update != null)
                     {
@@ -362,20 +415,227 @@ public sealed class HelixEmitter
                 }
 
             case ReturnStatementSyntax returnStmt:
-                if (returnStmt.Expression != null)
+                if (_finallyStack.Count == 0)
                 {
-                    EmitExpression(returnStmt.Expression, code, recordLine);
+                    if (returnStmt.Expression != null)
+                    {
+                        EmitExpression(returnStmt.Expression, code, recordLine);
+                    }
+                    code.Op(HelixOpCode.Ret);
                 }
-                code.Op(HelixOpCode.Ret);
+                else
+                {
+                    // Rückgabewert sichern, alle finallys (innen -> außen)
+                    // ausführen, dann den gesicherten Wert zurückgeben.
+                    if (returnStmt.Expression != null)
+                    {
+                        EmitExpression(returnStmt.Expression, code, recordLine);
+                        if (_returnResultSlot < 0) _returnResultSlot = AllocateExtraSlot();
+                        code.Op(HelixOpCode.StLoc);
+                        code.U16((ushort)_returnResultSlot);
+                    }
+                    for (int i = _finallyStack.Count - 1; i >= 0; i--)
+                    {
+                        EmitStatement(_finallyStack[i], code, recordLine);
+                    }
+                    if (returnStmt.Expression != null)
+                    {
+                        code.Op(HelixOpCode.LdLoc);
+                        code.U16((ushort)_returnResultSlot);
+                    }
+                    code.Op(HelixOpCode.Ret);
+                }
                 break;
 
             case BreakStatementSyntax:
-                code.Branch(HelixOpCode.Br, _loopStack[^1].BreakLabel);
+                for (int i = _finallyStack.Count - 1; i >= 0; i--)
+                {
+                    EmitStatement(_finallyStack[i], code, recordLine);
+                }
+                code.Branch(HelixOpCode.Br, _breakTargets[^1]);
                 break;
 
             case ContinueStatementSyntax:
-                code.Branch(HelixOpCode.Br, _loopStack[^1].ContinueLabel);
+                for (int i = _finallyStack.Count - 1; i >= 0; i--)
+                {
+                    EmitStatement(_finallyStack[i], code, recordLine);
+                }
+                code.Branch(HelixOpCode.Br, _continueTargets[^1]);
                 break;
+
+            case DoWhileStatementSyntax doWhileStmt:
+                {
+                    int startLabel = code.NewLabel();
+                    int contLabel = code.NewLabel();
+                    int endLabel = code.NewLabel();
+                    code.MarkLabel(startLabel);
+                    _breakTargets.Add(endLabel);
+                    _continueTargets.Add(contLabel);
+                    EmitStatement(doWhileStmt.Body, code, recordLine);
+                    _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                    _continueTargets.RemoveAt(_continueTargets.Count - 1);
+                    code.MarkLabel(contLabel);
+                    EmitExpression(doWhileStmt.Condition, code, recordLine);
+                    code.Branch(HelixOpCode.BrTrue, startLabel);
+                    code.MarkLabel(endLabel);
+                    break;
+                }
+
+            case SwitchStatementSyntax switchStmt:
+                {
+                    // Bedingung in einen Extra-Slot sichern (jede case-Prüfung liest sie).
+                    EmitExpression(switchStmt.Condition, code, recordLine);
+                    int condSlot = AllocateExtraSlot();
+                    code.Op(HelixOpCode.StLoc);
+                    code.U16((ushort)condSlot);
+
+                    int endLabel = code.NewLabel();
+                    _breakTargets.Add(endLabel);
+
+                    // Prüfungsphase: jedes Label vergleichen, bei Treffer zum Body.
+                    var bodyLabels = new List<int>();
+                    foreach (var section in switchStmt.Sections)
+                    {
+                        int bodyLabel = code.NewLabel();
+                        bodyLabels.Add(bodyLabel);
+                        foreach (var label in section.Labels)
+                        {
+                            if (label.IsDefault)
+                            {
+                                code.Branch(HelixOpCode.Br, bodyLabel);
+                                continue;
+                            }
+                            code.Op(HelixOpCode.LdLoc);
+                            code.U16((ushort)condSlot);
+                            EmitExpression(label.Value!, code, recordLine);
+                            code.Op(HelixOpCode.Eq);
+                            code.Branch(HelixOpCode.BrTrue, bodyLabel);
+                        }
+                    }
+                    // Kein Treffer: ans Ende (oder default am Ende der Kette).
+                    code.Branch(HelixOpCode.Br, endLabel);
+
+                    // Die Sektionen selbst.
+                    for (int i = 0; i < switchStmt.Sections.Count; i++)
+                    {
+                        code.MarkLabel(bodyLabels[i]);
+                        foreach (var stmt in switchStmt.Sections[i].Statements)
+                        {
+                            EmitStatement(stmt, code, recordLine);
+                        }
+                        // Kein Fallthrough: automatisch zum switch-Ende.
+                        code.Branch(HelixOpCode.Br, endLabel);
+                    }
+
+                    _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                    code.MarkLabel(endLabel);
+                    break;
+                }
+
+            case ForEachStatementSyntax foreachStmt:
+                {
+                    var variable = foreachStmt.BoundVariable!;
+                    int startLabel = code.NewLabel();
+                    int contLabel = code.NewLabel();
+                    int endLabel = code.NewLabel();
+
+                    if (foreachStmt.IsArrayCollection)
+                    {
+                        // Array: Sammlung + Index in Extra-Slots.
+                        EmitExpression(foreachStmt.Collection, code, recordLine);
+                        int arrSlot = AllocateExtraSlot();
+                        code.Op(HelixOpCode.StLoc);
+                        code.U16((ushort)arrSlot);
+                        int indexSlot = AllocateExtraSlot();
+                        code.Op(HelixOpCode.LdcI4);
+                        code.I4(0);
+                        code.Op(HelixOpCode.StLoc);
+                        code.U16((ushort)indexSlot);
+
+                        code.MarkLabel(startLabel);
+                        // index >= length -> Ende
+                        code.Op(HelixOpCode.LdLoc);
+                        code.U16((ushort)indexSlot);
+                        code.Op(HelixOpCode.LdLoc);
+                        code.U16((ushort)arrSlot);
+                        code.Op(HelixOpCode.LdLen);
+                        code.Op(HelixOpCode.Ge);
+                        code.Branch(HelixOpCode.BrTrue, endLabel);
+
+                        // item = array[index]
+                        code.Op(HelixOpCode.LdLoc);
+                        code.U16((ushort)arrSlot);
+                        code.Op(HelixOpCode.LdLoc);
+                        code.U16((ushort)indexSlot);
+                        code.Op(HelixOpCode.LdElem);
+                        if (foreachStmt.NeedsCast)
+                        {
+                            code.Op(HelixOpCode.CastClass);
+                            code.U32(AddTypeRef(variable.Type));
+                        }
+                        code.Op(HelixOpCode.StLoc);
+                        code.U16((ushort)variable.Slot);
+
+                        _breakTargets.Add(endLabel);
+                        _continueTargets.Add(contLabel);
+                        EmitStatement(foreachStmt.Body, code, recordLine);
+                        _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                        _continueTargets.RemoveAt(_continueTargets.Count - 1);
+
+                        code.MarkLabel(contLabel);
+                        code.Op(HelixOpCode.LdLoc);
+                        code.U16((ushort)indexSlot);
+                        code.Op(HelixOpCode.LdcI4);
+                        code.I4(1);
+                        code.Op(HelixOpCode.Add);
+                        code.Op(HelixOpCode.StLoc);
+                        code.U16((ushort)indexSlot);
+                        code.Branch(HelixOpCode.Br, startLabel);
+                        code.MarkLabel(endLabel);
+                    }
+                    else
+                    {
+                        // IEnumerable: enumerator = coll.GetEnumerator();
+                        EmitExpression(foreachStmt.Collection, code, recordLine);
+                        code.Op(HelixOpCode.CallVirt);
+                        code.U32(AddMethodRef(foreachStmt.BoundGetEnumerator!));
+                        int enumSlot = AllocateExtraSlot();
+                        code.Op(HelixOpCode.StLoc);
+                        code.U16((ushort)enumSlot);
+
+                        code.MarkLabel(startLabel);
+                        // if (!enumerator.MoveNext()) break;
+                        code.Op(HelixOpCode.LdLoc);
+                        code.U16((ushort)enumSlot);
+                        code.Op(HelixOpCode.CallVirt);
+                        code.U32(AddMethodRef(foreachStmt.BoundMoveNext!));
+                        code.Branch(HelixOpCode.BrFalse, endLabel);
+
+                        // item = enumerator.Current
+                        code.Op(HelixOpCode.LdLoc);
+                        code.U16((ushort)enumSlot);
+                        code.Op(HelixOpCode.CallVirt);
+                        code.U32(AddMethodRef(foreachStmt.BoundGetCurrent!));
+                        if (foreachStmt.NeedsCast)
+                        {
+                            code.Op(HelixOpCode.CastClass);
+                            code.U32(AddTypeRef(variable.Type));
+                        }
+                        code.Op(HelixOpCode.StLoc);
+                        code.U16((ushort)variable.Slot);
+
+                        _breakTargets.Add(endLabel);
+                        _continueTargets.Add(contLabel);
+                        EmitStatement(foreachStmt.Body, code, recordLine);
+                        _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                        _continueTargets.RemoveAt(_continueTargets.Count - 1);
+
+                        code.MarkLabel(contLabel);
+                        code.Branch(HelixOpCode.Br, startLabel);
+                        code.MarkLabel(endLabel);
+                    }
+                    break;
+                }
 
             case ThrowStatementSyntax throwStmt:
                 EmitExpression(throwStmt.Expression, code, recordLine);
@@ -390,18 +650,35 @@ public sealed class HelixEmitter
 
     private void EmitTry(TryStatementSyntax tryStmt, CodeBuffer code, Action<SourceSpan> recordLine)
     {
+        BlockSyntax? finallyBlock = tryStmt.Finally;
+        bool hasFinally = finallyBlock != null;
+
         int tryStart = code.Offset;
+
+        // Der try-Rumpf wird mit aktiver finally-Quelle emittiert: return/
+        // break/continue darin führen automatisch den finally-Code aus.
+        if (hasFinally) _finallyStack.Add(finallyBlock!);
         EmitStatement(tryStmt.Body, code, recordLine);
-        int tryEnd = code.Offset;
+        if (hasFinally) _finallyStack.RemoveAt(_finallyStack.Count - 1);
+
+        // Reichweite der TYPISIERTEN Handler: nur der try-Rumpf (Ausnahmen im
+        // catch-Rumpf werden von der gleichen try nicht mehr gefangen – wie in C#).
+        int typedEnd = code.Offset;
+
+        if (hasFinally)
+        {
+            // Normaler Pfad: finally direkt ausführen.
+            EmitStatement(finallyBlock!, code, recordLine);
+        }
 
         int endLabel = code.NewLabel();
         code.Branch(HelixOpCode.Br, endLabel);
 
-        var entries = new List<(int HandlerStart, CatchClauseSyntax Catch)>();
+        var entries = new List<(int HandlerStart, CatchClauseSyntax? Catch, int RangeEnd)>();
         foreach (var catchClause in tryStmt.Catches)
         {
             int handlerStart = code.Offset;
-            entries.Add((handlerStart, catchClause));
+            entries.Add((handlerStart, catchClause, typedEnd));
 
             // Die Ausnahme-Objektreferenz liegt oben auf dem Stapel:
             // entweder in die Catch-Variable speichern oder wegwerfen.
@@ -418,23 +695,51 @@ public sealed class HelixEmitter
             {
                 code.Op(HelixOpCode.Pop);
             }
+
+            if (hasFinally) _finallyStack.Add(finallyBlock!);
             EmitStatement(catchClause.Body, code, recordLine);
+            if (hasFinally) _finallyStack.RemoveAt(_finallyStack.Count - 1);
+
+            if (hasFinally)
+            {
+                // Auch der normale Ausstieg aus dem catch führt finally aus.
+                EmitStatement(finallyBlock!, code, recordLine);
+            }
             code.Branch(HelixOpCode.Br, endLabel);
+        }
+
+        int allHandlersEnd = code.Offset;
+
+        if (hasFinally)
+        {
+            // Fang-alles-Handler: Ausnahme sichern, finally ausführen, erneut werfen.
+            int rethrowStart = code.Offset;
+            if (_exceptionTempSlot < 0) _exceptionTempSlot = AllocateExtraSlot();
+            code.Op(HelixOpCode.StLoc);
+            code.U16((ushort)_exceptionTempSlot);
+            EmitStatement(finallyBlock!, code, recordLine);
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)_exceptionTempSlot);
+            code.Op(HelixOpCode.Throw);
+
+            // Der catch-all deckt try-Rumpf UND alle Handler ab (kleinere
+            // typisierte Bereiche gewinnen daher weiterhin die Auswahl).
+            entries.Add((rethrowStart, null, allHandlersEnd));
         }
 
         code.MarkLabel(endLabel);
 
-        foreach (var (handlerStart, catchClause) in entries)
+        foreach (var (handlerStart, catchClause, rangeEnd) in entries)
         {
             var entry = new ExceptionTableEntry
             {
                 TryStart = tryStart,
-                TryEnd = tryEnd,
+                TryEnd = rangeEnd,
                 HandlerStart = handlerStart,
-                HandlerStackDepth = 0, // der try-Block beginnt mit leerem Stapel (Anweisungsebene)
+                HandlerStackDepth = 0, // Anweisungsebene: Stapel beim Eintritt leer
                 CatchTypeRefIndex = -1,
             };
-            if (catchClause.CatchType != null)
+            if (catchClause?.CatchType != null)
             {
                 // Der Binder hat den Typ bereits im richtigen Namespace aufgelöst.
                 if (catchClause.BoundCatchType != null)
@@ -448,6 +753,10 @@ public sealed class HelixEmitter
 
     // Die Ausnahmetabelle der aktuell emittierten Methode:
     private List<ExceptionTableEntry>? _currentExceptions;
+
+    // Bei generischen Instanzen: die Instanz (Refs auf die Definition zeigen
+    // auf die Instanz statt auf die generische Definition).
+    private TypeSymbol? _ownerOverride;
 
     private LocalSymbol? FindLocalForEmit(string name)
     {
@@ -540,9 +849,9 @@ public sealed class HelixEmitter
 
             case NewObjectExpressionSyntax newObject:
                 {
-                    foreach (var arg in newObject.Arguments) EmitExpression(arg, code, recordLine);
                     if (newObject.BoundSymbol is MethodSymbol ctor)
                     {
+                        EmitCallArguments(ctor, newObject.Arguments, code, recordLine);
                         code.Op(HelixOpCode.NewObj);
                         code.U32(AddMethodRef(ctor));
                     }
@@ -591,6 +900,14 @@ public sealed class HelixEmitter
                         code.Op(HelixOpCode.LdcI4);
                         code.I4(literal.IntValue);
                         break;
+                    case LiteralKind.Double:
+                        code.Op(HelixOpCode.LdcR8);
+                        code.I8(BitConverter.DoubleToInt64Bits(literal.DoubleValue));
+                        break;
+                    case LiteralKind.Char:
+                        code.Op(HelixOpCode.LdcChar);
+                        code.U16((ushort)literal.CharValue);
+                        break;
                     case LiteralKind.String:
                         code.Op(HelixOpCode.LdcStr);
                         code.U32(AddString(literal.StringValue));
@@ -622,6 +939,14 @@ public sealed class HelixEmitter
                 code.Op(HelixOpCode.LdcI4);
                 code.I4(i);
                 break;
+            case double d:
+                code.Op(HelixOpCode.LdcR8);
+                code.I8(BitConverter.DoubleToInt64Bits(d));
+                break;
+            case char c:
+                code.Op(HelixOpCode.LdcChar);
+                code.U16((ushort)c);
+                break;
             case bool b:
                 code.Op(b ? HelixOpCode.LdcTrue : HelixOpCode.LdcFalse);
                 break;
@@ -637,9 +962,27 @@ public sealed class HelixEmitter
 
     private void EmitDefaultForType(TypeSymbol type, CodeBuffer code)
     {
-        if (type.Primitive == HelixPrimitiveKind.Int) { code.Op(HelixOpCode.LdcI4); code.I4(0); }
-        else if (type.Primitive == HelixPrimitiveKind.Bool) code.Op(HelixOpCode.LdcFalse);
-        else code.Op(HelixOpCode.LdcNull);
+        switch (type.Primitive)
+        {
+            case HelixPrimitiveKind.Int:
+                code.Op(HelixOpCode.LdcI4);
+                code.I4(0);
+                break;
+            case HelixPrimitiveKind.Double:
+                code.Op(HelixOpCode.LdcR8);
+                code.I8(0); // +0.0
+                break;
+            case HelixPrimitiveKind.Char:
+                code.Op(HelixOpCode.LdcChar);
+                code.U16(0);
+                break;
+            case HelixPrimitiveKind.Bool:
+                code.Op(HelixOpCode.LdcFalse);
+                break;
+            default:
+                code.Op(HelixOpCode.LdcNull);
+                break;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -792,21 +1135,30 @@ public sealed class HelixEmitter
             default:
                 EmitExpression(binary.Left, code, recordLine);
                 EmitExpression(binary.Right, code, recordLine);
-                code.Op(binary.Op switch
+                if (binary.BoundOperator != null)
                 {
-                    BinaryOperatorKind.Eq => HelixOpCode.Eq,
-                    BinaryOperatorKind.Ne => HelixOpCode.Ne,
-                    BinaryOperatorKind.Lt => HelixOpCode.Lt,
-                    BinaryOperatorKind.Gt => HelixOpCode.Gt,
-                    BinaryOperatorKind.Le => HelixOpCode.Le,
-                    BinaryOperatorKind.Ge => HelixOpCode.Ge,
-                    BinaryOperatorKind.Add => HelixOpCode.Add,
-                    BinaryOperatorKind.Sub => HelixOpCode.Sub,
-                    BinaryOperatorKind.Mul => HelixOpCode.Mul,
-                    BinaryOperatorKind.Div => HelixOpCode.Div,
-                    BinaryOperatorKind.Mod => HelixOpCode.Mod,
-                    _ => HelixOpCode.Nop,
-                });
+                    // Überladener Operator: statischer Aufruf mit beiden Operanden.
+                    code.Op(HelixOpCode.Call);
+                    code.U32(AddMethodRef(binary.BoundOperator));
+                }
+                else
+                {
+                    code.Op(binary.Op switch
+                    {
+                        BinaryOperatorKind.Eq => HelixOpCode.Eq,
+                        BinaryOperatorKind.Ne => HelixOpCode.Ne,
+                        BinaryOperatorKind.Lt => HelixOpCode.Lt,
+                        BinaryOperatorKind.Gt => HelixOpCode.Gt,
+                        BinaryOperatorKind.Le => HelixOpCode.Le,
+                        BinaryOperatorKind.Ge => HelixOpCode.Ge,
+                        BinaryOperatorKind.Add => HelixOpCode.Add,
+                        BinaryOperatorKind.Sub => HelixOpCode.Sub,
+                        BinaryOperatorKind.Mul => HelixOpCode.Mul,
+                        BinaryOperatorKind.Div => HelixOpCode.Div,
+                        BinaryOperatorKind.Mod => HelixOpCode.Mod,
+                        _ => HelixOpCode.Nop,
+                    });
+                }
                 break;
         }
     }
@@ -1023,10 +1375,38 @@ public sealed class HelixEmitter
     private void EmitAssignToElement(ElementAccessExpressionSyntax elementAccess, AssignmentExpressionSyntax assignment,
         CodeBuffer code, Action<SourceSpan> recordLine)
     {
+        bool isCompound = assignment.Op != AssignmentOperatorKind.Assign;
+
+        // Empfänger und Index liegen nach dem Dup2 doppelt auf dem Stapel:
+        // einmal für das Lesen (compound) bzw. den Store, einmal für den Store.
         EmitExpression(elementAccess.Receiver, code, recordLine);
         EmitExpression(elementAccess.Index, code, recordLine);
-        EmitExpression(assignment.Value, code, recordLine);
 
+        if (isCompound)
+        {
+            // [recv, idx] -> [recv, idx, recv, idx]
+            code.Op(HelixOpCode.Dup2);
+
+            // alten Wert lesen
+            if (elementAccess.BoundSymbol is PropertySymbol readIndexer)
+            {
+                code.Op(HelixOpCode.CallVirt);
+                code.U32(AddMethodRef(readIndexer.Getter!));
+            }
+            else
+            {
+                code.Op(HelixOpCode.LdElem);
+            }
+
+            EmitExpression(assignment.Value, code, recordLine);
+            code.Op(CompoundOp(assignment.Op));
+        }
+        else
+        {
+            EmitExpression(assignment.Value, code, recordLine);
+        }
+
+        // [recv, idx, (wert)] schreiben
         if (elementAccess.BoundSymbol is PropertySymbol indexer)
         {
             code.Op(HelixOpCode.CallVirt);
@@ -1072,6 +1452,21 @@ public sealed class HelixEmitter
     private void EmitPostfix(PostfixExpressionSyntax postfix, CodeBuffer code, Action<SourceSpan> recordLine)
     {
         HelixOpCode op = postfix.Op == PostfixOperatorKind.Increment ? HelixOpCode.Add : HelixOpCode.Sub;
+        bool isDouble = postfix.BoundType?.Primitive == HelixPrimitiveKind.Double;
+
+        void EmitOne(CodeBuffer cb)
+        {
+            if (isDouble)
+            {
+                cb.Op(HelixOpCode.LdcR8);
+                cb.I8(BitConverter.DoubleToInt64Bits(1.0));
+            }
+            else
+            {
+                cb.Op(HelixOpCode.LdcI4);
+                cb.I4(1);
+            }
+        }
 
         switch (postfix.Operand)
         {
@@ -1083,8 +1478,7 @@ public sealed class HelixEmitter
                         code.U16((ushort)local.Slot);   // alter Wert = Ergebnis
                         code.Op(HelixOpCode.LdLoc);
                         code.U16((ushort)local.Slot);
-                        code.Op(HelixOpCode.LdcI4);
-                        code.I4(1);
+                        EmitOne(code);
                         code.Op(op);
                         code.Op(HelixOpCode.StLoc);
                         code.U16((ushort)local.Slot);
@@ -1098,8 +1492,7 @@ public sealed class HelixEmitter
                         code.U16(0);
                         code.Op(HelixOpCode.LdFld);
                         code.U32(AddFieldRef(field));
-                        code.Op(HelixOpCode.LdcI4);
-                        code.I4(1);
+                        EmitOne(code);
                         code.Op(op);
                         code.Op(HelixOpCode.StFld);
                         code.U32(AddFieldRef(field));
@@ -1109,8 +1502,7 @@ public sealed class HelixEmitter
                         code.U32(AddFieldRef(field));   // alter Wert = Ergebnis
                         code.Op(HelixOpCode.LdSFld);
                         code.U32(AddFieldRef(field));
-                        code.Op(HelixOpCode.LdcI4);
-                        code.I4(1);
+                        EmitOne(code);
                         code.Op(op);
                         code.Op(HelixOpCode.StSFld);
                         code.U32(AddFieldRef(field));
@@ -1134,11 +1526,54 @@ public sealed class HelixEmitter
         }
     }
 
+    /// <summary>
+    /// Emittiert die Aufruf-Argumente vollständig: Bei params-Methoden wird
+    /// der Rest als Array gebaut, bei optionalen Parametern werden fehlende
+    /// Argumente mit ihren Literal-Defaults gefüllt.
+    /// </summary>
+    private void EmitCallArguments(MethodSymbol method, IList<ExpressionSyntax> arguments,
+        CodeBuffer code, Action<SourceSpan> recordLine)
+    {
+        if (method.IsParams)
+        {
+            int feste = method.Parameters.Count - 1;
+            for (int i = 0; i < feste; i++) EmitExpression(arguments[i], code, recordLine);
+
+            var elementTyp = method.Parameters[^1].Type.ElementType!;
+            int rest = Math.Max(0, arguments.Count - feste);
+            code.Op(HelixOpCode.LdcI4);
+            code.I4(rest);
+            code.Op(HelixOpCode.NewArr);
+            code.U32(AddTypeRef(elementTyp));
+            for (int j = 0; j < rest; j++)
+            {
+                code.Op(HelixOpCode.Dup);
+                code.Op(HelixOpCode.LdcI4);
+                code.I4(j);
+                EmitExpression(arguments[feste + j], code, recordLine);
+                code.Op(HelixOpCode.StElem);
+            }
+            return;
+        }
+
+        for (int i = 0; i < method.Parameters.Count; i++)
+        {
+            if (i < arguments.Count)
+            {
+                EmitExpression(arguments[i], code, recordLine);
+            }
+            else if (method.Parameters[i].DefaultValue is LiteralExpressionSyntax defaultValue)
+            {
+                EmitConstant(defaultValue, code);
+            }
+        }
+    }
+
     private void EmitMethodCall(MethodSymbol method, InvocationExpressionSyntax invocation, CodeBuffer code, Action<SourceSpan> recordLine)
     {
         if (method.IsStatic)
         {
-            foreach (var arg in invocation.Arguments) EmitExpression(arg, code, recordLine);
+            EmitCallArguments(method, invocation.Arguments, code, recordLine);
             code.Op(HelixOpCode.Call);
             code.U32(AddMethodRef(method));
             return;
@@ -1149,7 +1584,7 @@ public sealed class HelixEmitter
             // base.Methode(): this + Argumente, dann nicht-virtueller Call.
             code.Op(HelixOpCode.LdArg);
             code.U16(0);
-            foreach (var arg in invocation.Arguments) EmitExpression(arg, code, recordLine);
+            EmitCallArguments(method, invocation.Arguments, code, recordLine);
             code.Op(HelixOpCode.Call);
             code.U32(AddMethodRef(method));
             return;
@@ -1169,7 +1604,7 @@ public sealed class HelixEmitter
         {
             EmitExpression(invocation.Receiver, code, recordLine);
         }
-        foreach (var arg in invocation.Arguments) EmitExpression(arg, code, recordLine);
+        EmitCallArguments(method, invocation.Arguments, code, recordLine);
         code.Op(HelixOpCode.CallVirt);
         code.U32(AddMethodRef(method));
     }
@@ -1187,7 +1622,7 @@ public sealed class HelixEmitter
 
     private void EmitArrayCreation(ArrayCreationExpressionSyntax arrayCreation, CodeBuffer code, Action<SourceSpan> recordLine)
     {
-        var elementType = _binder.TryResolveTypeName(arrayCreation.ElementType)!;
+        var elementType = arrayCreation.BoundElementType ?? _binder.TryResolveTypeName(arrayCreation.ElementType)!;
         int elemRef = AddTypeRef(elementType);
 
         if (arrayCreation.Size != null)

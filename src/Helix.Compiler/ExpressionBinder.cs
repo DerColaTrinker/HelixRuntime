@@ -27,13 +27,59 @@ public sealed class ExpressionBinder
     // Anweisungen
     // ==================================================================
 
+    /// <summary>
+    /// Bindet die foreach-Schleifenvariable: deklarierter Typ muss mit dem
+    /// Elementtyp kompatibel sein (in beide Richtungen – C# castet implizit).
+    /// </summary>
+    private void BindForEachVariable(ForEachStatementSyntax foreachStmt, TypeSymbol elementTyp, BindingContext ctx)
+    {
+        var varType = _binder.ResolveTypeSyntax(foreachStmt.VariableType, CurrentNamespace(ctx), ctx.Usings, foreachStmt.Span);
+        if (varType is null) return;
+
+        if (ConversionCost(elementTyp, varType) >= 0)
+        {
+            foreachStmt.NeedsCast = elementTyp.FullName != varType.FullName;
+        }
+        else if (ConversionCost(varType, elementTyp) >= 0)
+        {
+            foreachStmt.NeedsCast = false;
+        }
+        else
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2149",
+                $"Die Schleifenvariable '{varType.FullName}' passt nicht zum Elementtyp '{elementTyp.FullName}'.",
+                foreachStmt.Span);
+            return;
+        }
+
+        int slot = ctx.NextSlot++;
+        var symbol = new LocalSymbol(foreachStmt.VariableName, varType, slot);
+        ctx.DeclareLocal(symbol);
+        foreachStmt.BoundVariable = symbol;
+    }
+
     /// <summary>Der innerste Namespace des aktuellen Kontexts (für Typauflösung).</summary>
     private string CurrentNamespace(BindingContext ctx)
         => ctx.NamespaceChain.Count > 0 ? ctx.NamespaceChain[0] : "";
 
-    /// <summary>Löst eine geschriebene Typangabe im Kontext der aktuellen Methode auf.</summary>
+    /// <summary>
+    /// Löst eine geschriebene Typangabe im Kontext der aktuellen Methode auf –
+    /// inklusive Typparametern der umgebenden generischen Klasse ("T", "K[]").
+    /// </summary>
     private TypeSymbol? ResolveTypeInContext(TypeSyntax type, BindingContext ctx, SourceSpan span)
-        => _binder.ResolveTypeSyntax(type, CurrentNamespace(ctx), ctx.Usings, span);
+    {
+        string written = type.WrittenName;
+        string kern = written.EndsWith("[]") ? written[..^2] : written;
+        if (ctx.CurrentType?.IsGenericDefinition == true)
+        {
+            var tp = ctx.CurrentType.GenericParameters.FirstOrDefault(p => p.Name == kern);
+            if (tp != null)
+            {
+                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, tp) : tp;
+            }
+        }
+        return _binder.ResolveTypeSyntax(type, CurrentNamespace(ctx), ctx.Usings, span);
+    }
 
     public void BindStatement(StatementSyntax statement, BindingContext ctx)
     {
@@ -79,6 +125,13 @@ public sealed class ExpressionBinder
                 ctx.LoopDepth--;
                 break;
 
+            case DoWhileStatementSyntax doWhileStmt:
+                ctx.LoopDepth++;
+                BindStatement(doWhileStmt.Body, ctx);
+                ctx.LoopDepth--;
+                RequireBool(doWhileStmt.Condition, ctx, "do/while-Bedingung");
+                break;
+
             case ForStatementSyntax forStmt:
                 {
                     var snapshot = ctx.SnapshotLocals();
@@ -97,8 +150,8 @@ public sealed class ExpressionBinder
                 break;
 
             case BreakStatementSyntax:
-                if (ctx.LoopDepth == 0)
-                    _diag.Add(DiagnosticSeverity.Error, "HX2051", "'break' ist nur innerhalb einer Schleife erlaubt.", statement.Span);
+                if (ctx.LoopDepth == 0 && ctx.SwitchDepth == 0)
+                    _diag.Add(DiagnosticSeverity.Error, "HX2051", "'break' ist nur innerhalb einer Schleife oder eines switch erlaubt.", statement.Span);
                 break;
 
             case ContinueStatementSyntax:
@@ -118,6 +171,101 @@ public sealed class ExpressionBinder
                     {
                         _diag.Add(DiagnosticSeverity.Error, "HX2054",
                             $"Der Typ '{thrownType.FullName}' erbt nicht von System.Exception.", throwStmt.Span);
+                    }
+                    break;
+                }
+
+            case ForEachStatementSyntax foreachStmt:
+                {
+                    var collectionType = BindExpression(foreachStmt.Collection, ctx);
+
+                    // Array: Elementtyp direkt.
+                    if (collectionType.IsArray)
+                    {
+                        foreachStmt.IsArrayCollection = true;
+                        BindForEachVariable(foreachStmt, collectionType.ElementType!, ctx);
+                    }
+                    else
+                    {
+                        // IEnumerable-artig: GetEnumerator() mit MoveNext/Current.
+                        var getEnumerator = collectionType.GetMethodCandidates("GetEnumerator")
+                            .FirstOrDefault(m => m.IsStatic == false && m.Parameters.Count == 0);
+                        if (getEnumerator is null)
+                        {
+                            _diag.Add(DiagnosticSeverity.Error, "HX2147",
+                                $"'{collectionType.FullName}' hat kein GetEnumerator() und ist kein Array – foreach braucht beides.",
+                                foreachStmt.Collection.Span);
+                            break;
+                        }
+                        var enumeratorTyp = getEnumerator.ReturnType;
+                        var moveNext = enumeratorTyp.GetMethodCandidates("MoveNext")
+                            .FirstOrDefault(m => !m.IsStatic && m.Parameters.Count == 0
+                                && m.ReturnType.Primitive == HelixPrimitiveKind.Bool);
+                        var getCurrent = enumeratorTyp.FindProperty("Current");
+                        if (moveNext is null || getCurrent is null || getCurrent.Getter is null)
+                        {
+                            _diag.Add(DiagnosticSeverity.Error, "HX2148",
+                                $"Der Enumerator '{enumeratorTyp.FullName}' braucht 'bool MoveNext()' und eine 'Current'-Property.",
+                                foreachStmt.Collection.Span);
+                            break;
+                        }
+
+                        foreachStmt.BoundGetEnumerator = getEnumerator;
+                        foreachStmt.BoundMoveNext = moveNext;
+                        foreachStmt.BoundGetCurrent = getCurrent.Getter;
+                        BindForEachVariable(foreachStmt, getCurrent.Type, ctx);
+                    }
+                    ctx.LoopDepth++;
+                    BindStatement(foreachStmt.Body, ctx);
+                    ctx.LoopDepth--;
+                    break;
+                }
+
+            case SwitchStatementSyntax switchStmt:
+                {
+                    var condType = BindExpression(switchStmt.Condition, ctx);
+                    if (condType.Primitive is not (HelixPrimitiveKind.Int or HelixPrimitiveKind.Char
+                        or HelixPrimitiveKind.Double or HelixPrimitiveKind.String) && !condType.IsEnum)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2130",
+                            $"switch unterstützt int, char, double und string (ist '{condType.FullName}').",
+                            switchStmt.Condition.Span);
+                    }
+
+                    bool sawDefault = false;
+                    foreach (var section in switchStmt.Sections)
+                    {
+                        foreach (var label in section.Labels)
+                        {
+                            if (label.IsDefault)
+                            {
+                                if (sawDefault)
+                                    _diag.Add(DiagnosticSeverity.Error, "HX2131",
+                                        "Mehr als ein default-Fall im switch.", label.Span);
+                                sawDefault = true;
+                                continue;
+                            }
+
+                            var labelType = BindExpression(label.Value!, ctx);
+                            bool istKonstante = label.Value is LiteralExpressionSyntax
+                                || label.Value!.BoundSymbol is FieldSymbol { ConstValue: not null };
+                            if (!istKonstante)
+                            {
+                                _diag.Add(DiagnosticSeverity.Error, "HX2132",
+                                    "case-Labels brauchen Konstanten (Literal, const-Feld oder enum-Konstante).",
+                                    label.Span);
+                            }
+                            if (ConversionCost(labelType, condType) < 0)
+                            {
+                                _diag.Add(DiagnosticSeverity.Error, "HX2133",
+                                    $"Der case-Wert '{labelType.FullName}' passt nicht zum switch-Typ '{condType.FullName}'.",
+                                    label.Span);
+                            }
+                        }
+
+                        ctx.SwitchDepth++;
+                        foreach (var stmt in section.Statements) BindStatement(stmt, ctx);
+                        ctx.SwitchDepth--;
                     }
                     break;
                 }
@@ -154,6 +302,13 @@ public sealed class ExpressionBinder
                         }
                     }
                     BindStatement(catchClause.Body, ctx);
+                }
+                if (tryStmt.Finally != null)
+                {
+                    // Der finally-Block muss genauso gebunden werden wie der
+                    // Rest – sonst emittiert der Emitter für seine Anweisungen
+                    // nichts (sie haben keine Symbol-Annotationen).
+                    BindStatement(tryStmt.Finally, ctx);
                 }
                 break;
 
@@ -269,6 +424,8 @@ public sealed class ExpressionBinder
     private TypeSymbol BindLiteral(LiteralExpressionSyntax literal) => literal.Kind switch
     {
         LiteralKind.Int => _binder.IntType,
+        LiteralKind.Double => _binder.DoubleType,
+        LiteralKind.Char => _binder.CharType,
         LiteralKind.String => _binder.StringType,
         LiteralKind.True or LiteralKind.False => _binder.BoolType,
         LiteralKind.Null => _binder.ObjectType,
@@ -277,8 +434,8 @@ public sealed class ExpressionBinder
 
     private TypeSymbol BindIdentifier(IdentifierExpressionSyntax identifier, BindingContext ctx)
     {
-        // 1) Primitive als Typnamen (z. B. "int.Parse").
-        if (identifier.Name is "int" or "bool" or "string" or "object")
+        // 1) Primitive als Typnamen (z. B. "int.Parse" oder "char.IsDigit").
+        if (identifier.Name is "int" or "double" or "char" or "bool" or "string" or "object")
         {
             identifier.BoundSymbol = _binder.TryResolveTypeName(identifier.Name);
             return ErrorType(identifier, $"Der Typ '{identifier.Name}' kann nicht als Wert verwendet werden.");
@@ -387,11 +544,11 @@ public sealed class ExpressionBinder
                 }
                 return _binder.BoolType;
             case UnaryOperatorKind.Minus:
-                if (operandType.Primitive != HelixPrimitiveKind.Int)
-                {
-                    _diag.Add(DiagnosticSeverity.Error, "HX2071",
-                        $"Der Operator '-' braucht einen int-Operanden (ist '{operandType.FullName}').", unary.Span);
-                }
+                if (operandType.Primitive == HelixPrimitiveKind.Double) return _binder.DoubleType;
+                if (operandType.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Char)
+                    return _binder.IntType;
+                _diag.Add(DiagnosticSeverity.Error, "HX2071",
+                    $"Der Operator '-' braucht einen numerischen Operanden (ist '{operandType.FullName}').", unary.Span);
                 return _binder.IntType;
         }
         return _binder.ObjectType;
@@ -412,6 +569,13 @@ public sealed class ExpressionBinder
 
             case BinaryOperatorKind.Eq:
             case BinaryOperatorKind.Ne:
+                // Überladene Operatoren haben Vorrang (wie in C#).
+                if (left.IsClass || right.IsClass)
+                {
+                    var vergleichsOp = LoeseOperatorOptional(binary, left, right, ctx,
+                        binary.Op == BinaryOperatorKind.Eq ? "op_Equality" : "op_Inequality");
+                    if (vergleichsOp != null) return _binder.BoolType;
+                }
                 if (IsComparable(left, right)) return _binder.BoolType;
                 _diag.Add(DiagnosticSeverity.Error, "HX2072",
                     $"Die Typen '{left.FullName}' und '{right.FullName}' können nicht verglichen werden.", binary.Span);
@@ -421,10 +585,8 @@ public sealed class ExpressionBinder
             case BinaryOperatorKind.Gt:
             case BinaryOperatorKind.Le:
             case BinaryOperatorKind.Ge:
-                if (left.Primitive == HelixPrimitiveKind.Int && right.Primitive == HelixPrimitiveKind.Int) return _binder.BoolType;
-                _diag.Add(DiagnosticSeverity.Error, "HX2073",
-                    $"Vergleiche mit '<' '>' '<=' '>=' brauchen zwei int-Werte.", binary.Span);
-                return _binder.BoolType;
+                if (IsNumeric(left) && IsNumeric(right)) return _binder.BoolType;
+                return LoeseOperator(binary, left, right, ctx, OpName(binary.Op) == "+" ? "<" : OpName(binary.Op));
 
             case BinaryOperatorKind.Add:
                 // String-Verkettung: wenn ein Operand ein String ist.
@@ -434,17 +596,103 @@ public sealed class ExpressionBinder
                         _diag.Add(DiagnosticSeverity.Error, "HX2074", "'void' kann nicht verkettet werden.", binary.Span);
                     return _binder.StringType;
                 }
-                RequireIntBinary(left, right, "+", binary.Span);
-                return _binder.IntType;
+                if (IsNumeric(left) && IsNumeric(right)) return NumericResult(left, right, "+", binary.Span);
+                return LoeseOperator(binary, left, right, ctx, "+");
 
             case BinaryOperatorKind.Sub:
             case BinaryOperatorKind.Mul:
             case BinaryOperatorKind.Div:
             case BinaryOperatorKind.Mod:
-                RequireIntBinary(left, right, OpName(binary.Op), binary.Span);
-                return _binder.IntType;
+                if (IsNumeric(left) && IsNumeric(right)) return NumericResult(left, right, OpName(binary.Op), binary.Span);
+                return LoeseOperator(binary, left, right, ctx, OpName(binary.Op));
         }
         return _binder.ObjectType;
+    }
+
+    /// <summary>Operator-Suche ohne Fehlermeldung (für ==/!= mit Referenz-Fallback).</summary>
+    private MethodSymbol? LoeseOperatorOptional(BinaryExpressionSyntax binary, TypeSymbol left, TypeSymbol right,
+        BindingContext ctx, string metadatenName)
+    {
+        foreach (var owner in new[] { left, right })
+        {
+            if (!owner.IsClass) continue;
+            var candidates = owner.GetMethodCandidates(metadatenName).ToList();
+            if (candidates.Count == 0) continue;
+            var best = ResolveMethodOverload(candidates, new List<TypeSymbol> { left, right }, binary.Span, metadatenName);
+            if (best != null)
+            {
+                binary.BoundOperator = best;
+                return best;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Sucht eine überladene Operator-Methode (op_Addition, ...) am linken,
+    /// dann am rechten Operandentyp. Gibt den Rückgabetyp zurück oder meldet
+    /// einen Fehler, wenn es keinen Operator gibt.
+    /// </summary>
+    private TypeSymbol LoeseOperator(BinaryExpressionSyntax binary, TypeSymbol left, TypeSymbol right,
+        BindingContext ctx, string opText)
+    {
+        string metadatenName = opText switch
+        {
+            "+" => "op_Addition",
+            "-" => "op_Subtraction",
+            "*" => "op_Multiply",
+            "/" => "op_Division",
+            "%" => "op_Modulus",
+            "==" => "op_Equality",
+            "!=" => "op_Inequality",
+            "<" => "op_LessThan",
+            ">" => "op_GreaterThan",
+            "<=" => "op_LessThanOrEqual",
+            ">=" => "op_GreaterThanOrEqual",
+            _ => "",
+        };
+
+        foreach (var owner in new[] { left, right })
+        {
+            if (!owner.IsClass) continue;
+            var candidates = owner.GetMethodCandidates(metadatenName).ToList();
+            if (candidates.Count == 0) continue;
+
+            var argTypes = new List<TypeSymbol> { left, right };
+            var best = ResolveMethodOverload(candidates, argTypes, binary.Span, opText);
+            if (best != null)
+            {
+                binary.BoundOperator = best;
+                return best.ReturnType;
+            }
+        }
+
+        _diag.Add(DiagnosticSeverity.Error, "HX2135",
+            $"Der Operator '{opText}' ist für '{left.FullName}' und '{right.FullName}' nicht definiert.",
+            binary.Span);
+        return _binder.ObjectType;
+    }
+
+    /// <summary>Gehört der Typ zu den Zahlen (int, double, char)?</summary>
+    private static bool IsNumeric(TypeSymbol type)
+        => type.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Double or HelixPrimitiveKind.Char;
+
+    /// <summary>
+    /// Ergebnis-Typ einer arithmetischen Operation (C#-Regeln):
+    ///   double beteiligt -> double; char/char -> int (C# hat keine char-Arithmetik);
+    ///   sonst int. char mit int -> int.
+    /// </summary>
+    private TypeSymbol NumericResult(TypeSymbol left, TypeSymbol right, string op, SourceSpan span)
+    {
+        if (!IsNumeric(left) || !IsNumeric(right))
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2122",
+                $"Der Operator '{op}' braucht zwei Zahlen (ist '{left.FullName}' und '{right.FullName}').", span);
+            return _binder.IntType;
+        }
+        if (left.Primitive == HelixPrimitiveKind.Double || right.Primitive == HelixPrimitiveKind.Double)
+            return _binder.DoubleType;
+        return _binder.IntType;
     }
 
     private TypeSymbol BindTernary(TernaryExpressionSyntax ternary, BindingContext ctx)
@@ -456,6 +704,11 @@ public sealed class ExpressionBinder
         if (trueType.FullName == falseType.FullName) return trueType;
         if (IsConvertible(falseType, trueType)) return trueType;
         if (IsConvertible(trueType, falseType)) return falseType;
+        // Numerische Mischformen: double gewinnt, sonst int (char promoted).
+        if (IsNumeric(trueType) && IsNumeric(falseType))
+            return trueType.Primitive == HelixPrimitiveKind.Double || falseType.Primitive == HelixPrimitiveKind.Double
+                ? _binder.DoubleType
+                : _binder.IntType;
         if (trueType.Primitive != HelixPrimitiveKind.None && falseType.Primitive != HelixPrimitiveKind.None)
             return _binder.ObjectType; // z. B. int/bool -> object
 
@@ -479,12 +732,6 @@ public sealed class ExpressionBinder
 
         if (isCompound)
         {
-            if (assignment.Target is ElementAccessExpressionSyntax)
-            {
-                _diag.Add(DiagnosticSeverity.Error, "HX2076",
-                    "Kombinierte Zuweisungen auf Array-Elemente/Indexer werden in dieser Version nicht unterstützt.",
-                    assignment.Span);
-            }
             if (assignment.Target.BoundSymbol is PropertySymbol prop && prop.Getter == null)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2077",
@@ -496,12 +743,20 @@ public sealed class ExpressionBinder
         TypeSymbol valueType;
         if (isCompound)
         {
-            // value = target OP value  ->  Wert vom Zieltyp erwarten (mit Sonderfall String +=).
+            // value = target OP value  ->  Wert vom Zieltyp erwarten (mit Sonderfällen).
             if (targetType.Primitive == HelixPrimitiveKind.String)
             {
                 var value = BindExpression(assignment.Value, ctx);
                 if (value.Primitive == HelixPrimitiveKind.Void)
                     _diag.Add(DiagnosticSeverity.Error, "HX2078", "'void' kann nicht verkettet werden.", assignment.Value.Span);
+                valueType = targetType;
+            }
+            else if (targetType.Primitive == HelixPrimitiveKind.Double)
+            {
+                var value = BindExpression(assignment.Value, ctx);
+                if (!IsNumeric(value))
+                    _diag.Add(DiagnosticSeverity.Error, "HX2122",
+                        $"Der Operator '{OpToken(assignment.Op)}' braucht eine Zahl (ist '{value.FullName}').", assignment.Value.Span);
                 valueType = targetType;
             }
             else
@@ -608,6 +863,8 @@ public sealed class ExpressionBinder
 
     private TypeSymbol BindPostfix(PostfixExpressionSyntax postfix, BindingContext ctx)
     {
+        string opText = postfix.Op == PostfixOperatorKind.Increment ? "++" : "--";
+
         // Nur einfache Ziele: lokale Variable, Parameter, Feld (nicht Property/Indexer).
         switch (postfix.Operand)
         {
@@ -619,7 +876,8 @@ public sealed class ExpressionBinder
                         _diag.Add(DiagnosticSeverity.Error, "HX2085",
                             $"'{identifier.Name}' kann nicht inkrementiert/dekrementiert werden.", postfix.Span);
                     }
-                    RequireIntType(type, postfix.Op == PostfixOperatorKind.Increment ? "++" : "--", postfix.Span);
+                    if (type.Primitive == HelixPrimitiveKind.Double) return _binder.DoubleType;
+                    RequireIntType(type, opText, postfix.Span);
                     return _binder.IntType;
                 }
             case MemberAccessExpressionSyntax memberAccess:
@@ -630,7 +888,8 @@ public sealed class ExpressionBinder
                         _diag.Add(DiagnosticSeverity.Error, "HX2086",
                             "'++'/'--' wird nur für Variablen und Felder unterstützt (nicht für Properties).", postfix.Span);
                     }
-                    RequireIntType(type, postfix.Op == PostfixOperatorKind.Increment ? "++" : "--", postfix.Span);
+                    if (type.Primitive == HelixPrimitiveKind.Double) return _binder.DoubleType;
+                    RequireIntType(type, opText, postfix.Span);
                     return _binder.IntType;
                 }
             default:
@@ -782,7 +1041,11 @@ public sealed class ExpressionBinder
         }
     }
 
-    /// <summary>Wählt die beste Überladung: exakte Typübereinstimmung schlägt implizite Umwandlung.</summary>
+    /// <summary>
+    /// Wählt die beste Überladung: exakte Typübereinstimmung schlägt implizite
+    /// Umwandlung. Berücksichtigt params-Arrays (Rest-Argumente) und optionale
+    /// Parameter (fehlende Argumente mit Defaults).
+    /// </summary>
     public MethodSymbol? ResolveMethodOverload(List<MethodSymbol> candidates, List<TypeSymbol> argTypes,
         SourceSpan span, string name)
     {
@@ -792,17 +1055,59 @@ public sealed class ExpressionBinder
 
         foreach (var candidate in candidates)
         {
-            if (candidate.Parameters.Count != argTypes.Count) continue;
+            int fest = candidate.Parameters.Count;
+            if (candidate.IsParams) fest--; // der params-Parameter sammelt den Rest
 
-            int cost = 0;
-            bool fits = true;
-            for (int i = 0; i < argTypes.Count; i++)
+            int cost;
+            if (candidate.IsParams)
             {
-                int c = ConversionCost(argTypes[i], candidate.Parameters[i].Type);
-                if (c < 0) { fits = false; break; }
-                cost += c;
+                // Feste Parameter müssen passen, der Rest landet im Array.
+                if (argTypes.Count < fest) continue;
+                cost = 0;
+                bool fits = true;
+                for (int i = 0; i < fest; i++)
+                {
+                    int c = ConversionCost(argTypes[i], candidate.Parameters[i].Type);
+                    if (c < 0) { fits = false; break; }
+                    cost += c;
+                }
+                // Rest-Argumente müssen in das Array-Element passen.
+                var elementTyp = candidate.Parameters[^1].Type.ElementType;
+                for (int i = fest; i < argTypes.Count && fits; i++)
+                {
+                    int c = ConversionCost(argTypes[i], elementTyp!);
+                    if (c < 0) { fits = false; break; }
+                    cost += c;
+                }
+                if (!fits) continue;
             }
-            if (!fits) continue;
+            else if (argTypes.Count <= fest && HatOptionale(candidate, argTypes.Count))
+            {
+                // Optionale Parameter: feste Argumente müssen passen, der Rest
+                // wird mit Defaults gefüllt.
+                cost = 0;
+                bool fits = true;
+                for (int i = 0; i < argTypes.Count; i++)
+                {
+                    int c = ConversionCost(argTypes[i], candidate.Parameters[i].Type);
+                    if (c < 0) { fits = false; break; }
+                    cost += c;
+                }
+                if (!fits) continue;
+            }
+            else
+            {
+                if (candidate.Parameters.Count != argTypes.Count) continue;
+                cost = 0;
+                bool fits = true;
+                for (int i = 0; i < argTypes.Count; i++)
+                {
+                    int c = ConversionCost(argTypes[i], candidate.Parameters[i].Type);
+                    if (c < 0) { fits = false; break; }
+                    cost += c;
+                }
+                if (!fits) continue;
+            }
 
             if (cost < bestCost) { bestCost = cost; best = candidate; bestCount = 1; }
             else if (cost == bestCost) bestCount++;
@@ -815,6 +1120,17 @@ public sealed class ExpressionBinder
             return null;
         }
         return best;
+    }
+
+    /// <summary>Kann der Aufruf mit argCount Argumenten über optionale Parameter bedient werden?</summary>
+    private static bool HatOptionale(MethodSymbol method, int argCount)
+    {
+        if (argCount > method.Parameters.Count) return false;
+        for (int i = argCount; i < method.Parameters.Count; i++)
+        {
+            if (method.Parameters[i].DefaultValue == null) return false;
+        }
+        return true;
     }
 
     private static bool ContainsBaseReceiver(ExpressionSyntax receiver)
@@ -1062,6 +1378,8 @@ public sealed class ExpressionBinder
         string? className = primitive.Primitive switch
         {
             HelixPrimitiveKind.Int => "System.Int32",
+            HelixPrimitiveKind.Double => "System.Double",
+            HelixPrimitiveKind.Char => "System.Char",
             HelixPrimitiveKind.String => "System.String",
             HelixPrimitiveKind.Bool => "System.Boolean",
             HelixPrimitiveKind.Object => "System.Object",
@@ -1092,6 +1410,14 @@ public sealed class ExpressionBinder
     {
         var receiverType = BindExpression(node.Receiver, ctx);
         var indexType = BindExpression(node.Index, ctx);
+
+        // Primitive Empfänger (z. B. string) über ihre Brückenklasse behandeln,
+        // damit "text[index]" den externen Indexer von System.String findet.
+        if (receiverType.IsPrimitive && receiverType.Primitive != HelixPrimitiveKind.Void)
+        {
+            var bridge = ResolveBridgeClass(receiverType);
+            if (bridge != null) receiverType = bridge;
+        }
 
         if (receiverType.IsArray)
         {
@@ -1176,12 +1502,19 @@ public sealed class ExpressionBinder
     {
         var (ns, usings) = _binder.GetFileScopeForContext(ctx);
         var elementType = _binder.ResolveWrittenName(node.ElementType, ns, usings);
+
+        // Typparameter der umgebenden generischen Klasse ("new T[8]").
+        if (elementType is null && ctx.CurrentType?.IsGenericDefinition == true)
+        {
+            elementType = ctx.CurrentType.GenericParameters.FirstOrDefault(p => p.Name == node.ElementType);
+        }
         if (elementType is null)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2114",
                 $"Der Elementtyp '{node.ElementType}' wurde nicht gefunden.", node.Span);
             return _binder.ObjectType;
         }
+        node.BoundElementType = elementType;
         if (elementType.Primitive == HelixPrimitiveKind.Void)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2115", "Arrays vom Typ 'void' gibt es nicht.", node.Span);
@@ -1229,7 +1562,13 @@ public sealed class ExpressionBinder
         }
 
         int cost = ConversionCost(sourceType, targetType);
-        if (cost < 0 && ConversionCost(targetType, sourceType) >= 0)
+        bool enumUmwandlung = (sourceType.IsEnum && targetType.Primitive == HelixPrimitiveKind.Int)
+                           || (sourceType.Primitive == HelixPrimitiveKind.Int && targetType.IsEnum);
+        if (enumUmwandlung)
+        {
+            // int <-> enum: immer explizit (wie in C#).
+        }
+        else if (cost < 0 && ConversionCost(targetType, sourceType) >= 0)
         {
             // Umkehrrichtung: explizite Umwandlung (z. B. object -> string).
         }
@@ -1283,6 +1622,9 @@ public sealed class ExpressionBinder
         }
     }
 
+    /// <summary>Zahlen-Familie für Meldungen.</summary>
+    private static string NumericName(TypeSymbol type) => type.FullName;
+
     private void RequireBoolType(TypeSymbol type, string op, SourceSpan span)
     {
         if (type.Primitive != HelixPrimitiveKind.Bool)
@@ -1318,7 +1660,18 @@ public sealed class ExpressionBinder
     private int ConversionCost(TypeSymbol from, TypeSymbol to)
     {
         if (from.FullName == to.FullName) return 0;
+        if (to.IsInterface && from.IsClass)
+        {
+            _ = from.DerivesFrom(to);
+        }
         if (to.Primitive == HelixPrimitiveKind.Object && from.Primitive != HelixPrimitiveKind.Void) return 1;
+
+        // Numerische Erweiterungen (wie in C#):
+        //   char -> int -> double, jeweils implizit.
+        if (to.Primitive == HelixPrimitiveKind.Int && from.Primitive == HelixPrimitiveKind.Char) return 1;
+        if (to.Primitive == HelixPrimitiveKind.Double &&
+            from.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Char) return 1;
+
         if (from.IsClass && to.IsClass && from.DerivesFrom(to)) return 1;
         if (from.IsArray && to.Primitive == HelixPrimitiveKind.Object) return 1;
         return -1;
@@ -1343,12 +1696,15 @@ public sealed class ExpressionBinder
 
     private bool IsComparable(TypeSymbol left, TypeSymbol right)
     {
-        // == / != : int/int, bool/bool, string/string, Objekte untereinander (Referenz).
-        if (left.Primitive == HelixPrimitiveKind.Int && right.Primitive == HelixPrimitiveKind.Int) return true;
+        // == / != : Zahlen untereinander, bool/bool, string/string,
+        // Objekte untereinander (Referenz).
+        if (IsNumeric(left) && IsNumeric(right)) return true;
         if (left.Primitive == HelixPrimitiveKind.Bool && right.Primitive == HelixPrimitiveKind.Bool) return true;
         if (left.Primitive == HelixPrimitiveKind.String && right.Primitive == HelixPrimitiveKind.String) return true;
-        if (left.Primitive != HelixPrimitiveKind.Int && left.Primitive != HelixPrimitiveKind.Bool &&
-            right.Primitive != HelixPrimitiveKind.Int && right.Primitive != HelixPrimitiveKind.Bool)
+        if (left.Primitive != HelixPrimitiveKind.Int && left.Primitive != HelixPrimitiveKind.Double &&
+            left.Primitive != HelixPrimitiveKind.Bool &&
+            right.Primitive != HelixPrimitiveKind.Int && right.Primitive != HelixPrimitiveKind.Double &&
+            right.Primitive != HelixPrimitiveKind.Bool)
         {
             return true; // Klassen/Arrays/String-Mischformen: Laufzeitentscheidung
         }
