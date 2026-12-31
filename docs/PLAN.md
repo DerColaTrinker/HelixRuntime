@@ -265,9 +265,33 @@ structs nötig (v2 mit Stack-Allokation).
 - ✅ `String.Join` (reine HCS-Implementierung), `String.CompareTo` (Intrinsic, ordinal)
 - ✅ `System.IO.IOException`, `System.ArgumentException` (neue Ausnahmeklassen)
 
+## 10d. Phase D: Tooling + neue Primitive (✅)
+
+**Tooling:**
+- ✅ D1: Transitive Referenzen (Dependencies im Manifest, rekursives Laden)
+- ✅ D2: Fehlermeldungen mit Quellauszug + Caret-Zeile
+- ✅ D3: publish.cmd Review (Windows-Seite, Syntax verifiziert)
+- ✅ D4: `helix test` Befehl (kompiliert src/ + tests/, führt aus)
+
+**Neue Primitive:**
+- ✅ `long` (64-Bit-Ganzzahl: LdcI8-Opcode, long-Arithmetik, Int64-Brücke)
+- ✅ `float` (Alias für double in v1 — 64-Bit statt 32-Bit, dokumentiert)
+- ✅ `byte` (8-Bit Unsigned, .NET byte, promoted zu int in Arithmetik)
+- ✅ `DateTime` / `TimeOnly` / `DateOnly` (structs mit long-Feld, Intrinsics
+  für Now + Format)
+
+**Conversion-Matrix:**
+```
+byte → int → long → double
+char → int → long → double
+float = double (Alias)
+int → byte  (implizit, ohne Bereichsprüfung in v1)
+long → int  (explizit, Cast)
+```
+
 Bewusst weiter zurückgestellt:
 - Delegates & Events, Pointer/unsafe
 - Generische Methoden (`T Max<T>(a, b)`)
-- structs, `using`-Blöcke, Threading
-- `DateTime` (braucht long/TimeSpan), `String.Format` (braucht params)
-- Transitiver Referenz-Resolver und Versionierung der Bibliotheken
+- `using`-Blöcke (Protokoll-Ansatz definiert, Implementierung offen)
+- Threading
+- `String.Format` (braucht params + composite formatting)

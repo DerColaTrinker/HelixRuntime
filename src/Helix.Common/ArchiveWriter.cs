@@ -53,6 +53,16 @@ public sealed class ArchiveWriter
     public void AddEmbeddedLib(string name, byte[] data)
         => _embeddedLibs.Add(new EmbeddedLibEntry { Name = name, Data = data });
 
+    /// <summary>Registriert eine Abhängigkeit (Name + Version) im Manifest.</summary>
+    public void AddDependency(string name, string version)
+    {
+        _manifest.Dependencies.Add(new DependencyRef { Name = name, Version = version });
+    }
+
+    /// <summary>Hat diese Abhängigkeit bereits?</summary>
+    public bool HasDependency(string name)
+        => _manifest.Dependencies.Any(d => d.Name == name);
+
     /// <summary>Baut das Archiv und schreibt es in den Stream.</summary>
     public void WriteTo(Stream stream)
     {

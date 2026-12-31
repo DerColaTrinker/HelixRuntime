@@ -30,4 +30,14 @@ public sealed class ArchiveManifest
 
     /// <summary>Gibt an, ob die Quelltexte mit im Archiv liegen.</summary>
     public bool IncludeSource { get; set; }
+
+    /// <summary>Abhängigkeiten: welche Bibliotheken werden benötigt?</summary>
+    public List<DependencyRef> Dependencies { get; set; } = new();
+}
+
+/// <summary>Eine Abhängigkeit: Name + Version der referenzierten Bibliothek.</summary>
+public sealed class DependencyRef
+{
+    public string Name { get; set; } = "";
+    public string Version { get; set; } = "";
 }

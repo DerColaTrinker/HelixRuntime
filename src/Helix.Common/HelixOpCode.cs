@@ -87,4 +87,7 @@ public enum HelixOpCode : byte
 
     // ---- Stapelverdopplung (B6) -------------------------------------------------
     Dup2 = 45,      // dupliziert die obersten zwei Stapelwerte
+
+    // ---- 64-Bit-Ganzzahlen (long) ----
+    LdcI8 = 46,     // lädt eine 64-Bit-Ganzzahl (Operand: 8 Bytes)
 }

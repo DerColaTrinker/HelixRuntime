@@ -1060,6 +1060,10 @@ public sealed class HelixParser
                 Advance();
                 return new LiteralExpressionSyntax(LiteralKind.Double, 0, CurrentAt(start).DoubleValue, '\0', "", Span(start));
 
+            case HelixTokenKind.LongLiteral:
+                Advance();
+                return new LiteralExpressionSyntax(LiteralKind.Long, 0, CurrentAt(start).DoubleValue, '\0', "", Span(start));
+
             case HelixTokenKind.CharLiteral:
                 Advance();
                 return new LiteralExpressionSyntax(LiteralKind.Char, 0, 0, (char)CurrentAt(start).IntValue, "", Span(start));
@@ -1116,6 +1120,9 @@ public sealed class HelixParser
             // "String.IsNullOrEmpty"): wie ein Bezeichner behandeln; der Binder
             // löst sie über die Brückenklassen der BCL auf.
             case HelixTokenKind.IntKw:
+            case HelixTokenKind.LongKw:
+            case HelixTokenKind.FloatKw:
+            case HelixTokenKind.ByteKw:
             case HelixTokenKind.DoubleKw:
             case HelixTokenKind.CharKw:
             case HelixTokenKind.BoolKw:
@@ -1275,7 +1282,8 @@ public sealed class HelixParser
     /// <summary>Steht hier der Anfang einer lokalen Variablendeklaration?</summary>
     private bool IsLocalDeclarationStart()
     {
-        if (Current.Kind is HelixTokenKind.IntKw or HelixTokenKind.DoubleKw or HelixTokenKind.CharKw
+        if (Current.Kind is HelixTokenKind.IntKw or HelixTokenKind.LongKw or HelixTokenKind.FloatKw
+            or HelixTokenKind.ByteKw or HelixTokenKind.DoubleKw or HelixTokenKind.CharKw
             or HelixTokenKind.BoolKw or HelixTokenKind.StringKw or HelixTokenKind.ObjectKw)
             return true;
 

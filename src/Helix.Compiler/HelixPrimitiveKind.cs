@@ -10,6 +10,9 @@ public enum HelixPrimitiveKind
     /// <summary>Kein Primitiv (Klasse oder Array).</summary>
     None,
     Int,
+    Long,
+    Float,
+    Byte,
     Double,
     Char,
     Bool,

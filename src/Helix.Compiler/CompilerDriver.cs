@@ -35,7 +35,7 @@ public static class CompilerDriver
         }
         if (diagnostics.HasErrors)
         {
-            return new CompilerResult { Success = false, Diagnostics = diagnostics };
+            return new CompilerResult { Success = false, Diagnostics = diagnostics, SourceTexts = sources };
         }
 
         // 2) Referenz-Archive öffnen (für die Typen der Bibliotheken).
@@ -60,7 +60,7 @@ public static class CompilerDriver
         }
         if (diagnostics.HasErrors)
         {
-            return new CompilerResult { Success = false, Diagnostics = diagnostics };
+            return new CompilerResult { Success = false, Diagnostics = diagnostics, SourceTexts = sources };
         }
 
         // 3) Binden (semantische Analyse).
@@ -68,7 +68,7 @@ public static class CompilerDriver
         binder.Bind();
         if (diagnostics.HasErrors)
         {
-            return new CompilerResult { Success = false, Diagnostics = diagnostics };
+            return new CompilerResult { Success = false, Diagnostics = diagnostics, SourceTexts = sources };
         }
 
         // 4) Für Anwendungen: Einstiegspunkt prüfen.
@@ -127,6 +127,24 @@ public static class CompilerDriver
             archive.AddEmbeddedLib(libName, File.ReadAllBytes(libPath));
         }
 
+        // 6c) Abhängigkeiten: alle referenzierten Bibliotheken (außer der BCL
+        //     und der selbst gebauten) als Dependencies im Manifest aufnehmen.
+        foreach (string refPath in options.ReferencePaths)
+        {
+            if (!File.Exists(refPath)) continue;
+            try
+            {
+                using var refReader = new ArchiveReader(refPath);
+                if (refReader.Manifest.Kind != ArchiveKind.Library) continue;
+                if (refReader.Manifest.Name == HelixFormat.CoreLibName) continue; // BCL
+                if (!archive.HasDependency(refReader.Manifest.Name))
+                {
+                    archive.AddDependency(refReader.Manifest.Name, refReader.Manifest.Version);
+                }
+            }
+            catch { /* Beschädigte Refs ignorieren */ }
+        }
+
         // 7) Archiv schreiben.
         string outputPath = options.OutputPath.Replace('\\', '/');
         string? outputDir = Path.GetDirectoryName(outputPath);
@@ -139,6 +157,7 @@ public static class CompilerDriver
             Diagnostics = diagnostics,
             OutputPath = outputPath,
             TypeCount = binder.InternalTypes.Count,
+            SourceTexts = sources,
         };
     }
 }

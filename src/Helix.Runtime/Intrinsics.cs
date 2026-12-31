@@ -160,6 +160,55 @@ public static class BuiltinIntrinsics
         // ---- System.Double (rohe VM-Fähigkeiten) --------
         registry.Register("System.Double::ToString", 1, (_, args) =>
             vm.ToDisplayString(args[0]));
+        registry.Register("System.Int64::ToString", 1, (_, args) =>
+            vm.ToDisplayString(args[0]));
+        registry.Register("System.Int64::Parse", 1, (machine, args) =>
+        {
+            string text = (string)args[0]!;
+            if (long.TryParse(text, out long value)) return value;
+            throw machine.CreateIntrinsicThrow("System.FormatException",
+                $"Die Zeichenkette '{text}' ist keine gültige Zahl.");
+        });
+        registry.Register("System.Byte::ToString", 1, (_, args) =>
+            vm.ToDisplayString(args[0]));
+
+        // ---- System.DateTime / TimeOnly / DateOnly --------------------------
+        registry.Register("System.DateTime::GetNowTicks", 0, (_, _) =>
+            System.DateTime.UtcNow.Ticks);
+        registry.Register("System.DateTime::FormatTicks", 2, (machine, args) =>
+        {
+            try
+            {
+                long ticks = (long)args[0]!;
+                string format = (string)args[1]!;
+                return new System.DateTime(ticks).ToString(format, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.FormatException", ex.Message); }
+        });
+        registry.Register("System.TimeOnly::GetNowTicks", 0, (_, _) =>
+            System.DateTime.UtcNow.Ticks);
+        registry.Register("System.TimeOnly::FormatTicks", 2, (machine, args) =>
+        {
+            try
+            {
+                long ticks = (long)args[0]!;
+                string format = (string)args[1]!;
+                return new System.DateTime(ticks).ToString(format, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.FormatException", ex.Message); }
+        });
+        registry.Register("System.DateOnly::GetNowTicks", 0, (_, _) =>
+            System.DateTime.UtcNow.Ticks);
+        registry.Register("System.DateOnly::FormatTicks", 2, (machine, args) =>
+        {
+            try
+            {
+                long ticks = (long)args[0]!;
+                string format = (string)args[1]!;
+                return new System.DateTime(ticks).ToString(format, System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.FormatException", ex.Message); }
+        });
         registry.Register("System.Boolean::Parse", 1, (machine, args) =>
         {
             string text = (string)args[0]!;

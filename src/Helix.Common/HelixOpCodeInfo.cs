@@ -27,6 +27,7 @@ public static class HelixOpCodeInfo
         HelixOpCode.NewObj or HelixOpCode.Call or HelixOpCode.CallVirt => 4,    // u32 Methoden-Referenz
         HelixOpCode.CallIntr => 4,                    // u32 String-Index (Intrinsic-Name)
         HelixOpCode.Dup2 => 0,
+        HelixOpCode.LdcI8 => 8,                       // int64
         _ => 0,
     };
 }

@@ -60,6 +60,9 @@ public sealed class HelixLexer
         ["is"] = HelixTokenKind.IsKw,
         ["void"] = HelixTokenKind.VoidKw,
         ["int"] = HelixTokenKind.IntKw,
+        ["long"] = HelixTokenKind.LongKw,
+        ["float"] = HelixTokenKind.FloatKw,
+        ["byte"] = HelixTokenKind.ByteKw,
         ["double"] = HelixTokenKind.DoubleKw,
         ["char"] = HelixTokenKind.CharKw,
         ["bool"] = HelixTokenKind.BoolKw,
@@ -162,6 +165,15 @@ public sealed class HelixLexer
                         System.Globalization.CultureInfo.InvariantCulture, out double dvalue))
                     Error($"Zahl '{num}' ist keine gültige Gleitkommazahl.", span);
                 return new HelixToken(HelixTokenKind.DoubleLiteral, num, 0, dvalue, "", span);
+            }
+            // Long-Suffix: "123L" -> long-Literal.
+            if (_pos < _source.Text.Length && (_source.Text[_pos] == 'L' || _source.Text[_pos] == 'l'))
+            {
+                Advance();
+                if (!long.TryParse(num, System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out long lvalue))
+                    Error($"Zahl '{num}L' ist zu groß für long.", span);
+                return new HelixToken(HelixTokenKind.LongLiteral, num + "L", 0, (double)lvalue, "", span);
             }
             if (!int.TryParse(num, out int value))
                 Error($"Zahl '{num}' ist zu groß für int (Bereich -2147483648 bis 2147483647).", span);

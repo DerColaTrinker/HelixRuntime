@@ -22,6 +22,7 @@ public static class ArchiveSetBuilder
         opened.Add(app);
 
         // Bibliotheken nach Name sammeln: eingebettet zuerst, extern überschreibt.
+        // Danach transitiv: die Dependencies jeder geladenen Lib auch laden.
         var libsByName = new Dictionary<string, ArchiveReader>(StringComparer.OrdinalIgnoreCase);
         var readersInOrder = new List<ArchiveReader> { app };
 
@@ -43,12 +44,34 @@ public static class ArchiveSetBuilder
                 string name = reader.Manifest.Name;
                 if (libsByName.TryGetValue(name, out var embeddedCopy))
                 {
-                    // Externe Kopie gewinnt (siehe PLAN.md: Hotfix-Verhalten).
+                    // Externe Kopie gewinnt (Hotfix-Verhalten).
                     opened.Remove(embeddedCopy);
                     readersInOrder.Remove(embeddedCopy);
                     embeddedCopy.Dispose();
                 }
                 libsByName[name] = reader;
+            }
+        }
+
+        // Transitiv: Dependencies der geladenen Libs ebenfalls laden (BFS).
+        var zuVerarbeiten = new Queue<ArchiveReader>(libsByName.Values);
+        while (zuVerarbeiten.Count > 0)
+        {
+            var lib = zuVerarbeiten.Dequeue();
+            foreach (var dep in lib.Manifest.Dependencies)
+            {
+                if (libsByName.ContainsKey(dep.Name)) continue; // schon geladen
+                if (dep.Name == HelixFormat.CoreLibName) continue; // BCL separat
+
+                // Dependency im libs/-Ordner suchen.
+                string depFile = Path.Combine(libsDir, dep.Name + HelixFormat.LibExtension);
+                if (!File.Exists(depFile)) continue;
+
+                var depReader = new ArchiveReader(depFile);
+                opened.Add(depReader);
+                libsByName[depReader.Manifest.Name] = depReader;
+                readersInOrder.Add(depReader);
+                zuVerarbeiten.Enqueue(depReader);
             }
         }
 

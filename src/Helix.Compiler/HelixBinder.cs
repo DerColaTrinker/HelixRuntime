@@ -43,6 +43,9 @@ public sealed class HelixBinder
 
     // Primitive (je Binder-Instanz einmalig erzeugt):
     private readonly TypeSymbol _intType;
+    private readonly TypeSymbol _longType;
+    private readonly TypeSymbol _floatType;
+    private readonly TypeSymbol _byteType;
     private readonly TypeSymbol _doubleType;
     private readonly TypeSymbol _charType;
     private readonly TypeSymbol _boolType;
@@ -64,6 +67,9 @@ public sealed class HelixBinder
 
     // Primitive-Typen für den ExpressionBinder (einmalig erzeugt):
     public TypeSymbol IntType => _intType;
+    public TypeSymbol LongType => _longType;
+    public TypeSymbol FloatType => _floatType;
+    public TypeSymbol ByteType => _byteType;
     public TypeSymbol DoubleType => _doubleType;
     public TypeSymbol CharType => _charType;
     public TypeSymbol BoolType => _boolType;
@@ -78,6 +84,9 @@ public sealed class HelixBinder
         _diag = diagnostics;
 
         _intType = TypeSymbol.CreatePrimitive("int", HelixPrimitiveKind.Int);
+        _longType = TypeSymbol.CreatePrimitive("long", HelixPrimitiveKind.Long);
+        _floatType = TypeSymbol.CreatePrimitive("float", HelixPrimitiveKind.Float);
+        _byteType = TypeSymbol.CreatePrimitive("byte", HelixPrimitiveKind.Byte);
         _doubleType = TypeSymbol.CreatePrimitive("double", HelixPrimitiveKind.Double);
         _charType = TypeSymbol.CreatePrimitive("char", HelixPrimitiveKind.Char);
         _boolType = TypeSymbol.CreatePrimitive("bool", HelixPrimitiveKind.Bool);
@@ -115,6 +124,9 @@ public sealed class HelixBinder
         switch (written)
         {
             case "int": return _intType;
+            case "long": return _longType;
+            case "float": return _doubleType;  // float = Alias für double (v1)
+            case "byte": return _byteType;
             case "double": return _doubleType;
             case "char": return _charType;
             case "bool": return _boolType;

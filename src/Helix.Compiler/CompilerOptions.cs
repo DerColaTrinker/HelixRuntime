@@ -31,4 +31,7 @@ public sealed class CompilerOptions
 
     /// <summary>Bibliotheken, die ins Archiv eingebettet werden (--embed).</summary>
     public List<string> EmbeddedLibPaths { get; set; } = new();
+
+    /// <summary>Abhängigkeiten (Name + Version) für das Manifest (transitive Referenzen).</summary>
+    public List<(string Name, string Version)> Dependencies { get; set; } = new();
 }

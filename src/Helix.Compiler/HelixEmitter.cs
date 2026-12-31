@@ -900,6 +900,10 @@ public sealed class HelixEmitter
                         code.Op(HelixOpCode.LdcI4);
                         code.I4(literal.IntValue);
                         break;
+                    case LiteralKind.Long:
+                        code.Op(HelixOpCode.LdcI8);
+                        code.I8((long)literal.DoubleValue);
+                        break;
                     case LiteralKind.Double:
                         code.Op(HelixOpCode.LdcR8);
                         code.I8(BitConverter.DoubleToInt64Bits(literal.DoubleValue));
@@ -939,6 +943,10 @@ public sealed class HelixEmitter
                 code.Op(HelixOpCode.LdcI4);
                 code.I4(i);
                 break;
+            case long l:
+                code.Op(HelixOpCode.LdcI8);
+                code.I8(l);
+                break;
             case double d:
                 code.Op(HelixOpCode.LdcR8);
                 code.I8(BitConverter.DoubleToInt64Bits(d));
@@ -967,6 +975,10 @@ public sealed class HelixEmitter
             case HelixPrimitiveKind.Int:
                 code.Op(HelixOpCode.LdcI4);
                 code.I4(0);
+                break;
+            case HelixPrimitiveKind.Long:
+                code.Op(HelixOpCode.LdcI8);
+                code.I8(0);
                 break;
             case HelixPrimitiveKind.Double:
                 code.Op(HelixOpCode.LdcR8);

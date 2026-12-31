@@ -424,6 +424,7 @@ public sealed class ExpressionBinder
     private TypeSymbol BindLiteral(LiteralExpressionSyntax literal) => literal.Kind switch
     {
         LiteralKind.Int => _binder.IntType,
+        LiteralKind.Long => _binder.LongType,
         LiteralKind.Double => _binder.DoubleType,
         LiteralKind.Char => _binder.CharType,
         LiteralKind.String => _binder.StringType,
@@ -522,6 +523,8 @@ public sealed class ExpressionBinder
         if (ctx.CurrentType.FullName == "System.Double") return _binder.DoubleType;
         if (ctx.CurrentType.FullName == "System.Char") return _binder.CharType;
         if (ctx.CurrentType.FullName == "System.Boolean") return _binder.BoolType;
+        if (ctx.CurrentType.FullName == "System.Int64") return _binder.LongType;
+        if (ctx.CurrentType.FullName == "System.Byte") return _binder.ByteType;
 
         return ctx.CurrentType;
     }
@@ -685,7 +688,8 @@ public sealed class ExpressionBinder
 
     /// <summary>Gehört der Typ zu den Zahlen (int, double, char)?</summary>
     private static bool IsNumeric(TypeSymbol type)
-        => type.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Double or HelixPrimitiveKind.Char;
+        => type.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Long
+           or HelixPrimitiveKind.Byte or HelixPrimitiveKind.Double or HelixPrimitiveKind.Char;
 
     /// <summary>
     /// Ergebnis-Typ einer arithmetischen Operation (C#-Regeln):
@@ -702,6 +706,8 @@ public sealed class ExpressionBinder
         }
         if (left.Primitive == HelixPrimitiveKind.Double || right.Primitive == HelixPrimitiveKind.Double)
             return _binder.DoubleType;
+        if (left.Primitive == HelixPrimitiveKind.Long || right.Primitive == HelixPrimitiveKind.Long)
+            return _binder.LongType;
         return _binder.IntType;
     }
 
@@ -1625,7 +1631,7 @@ public sealed class ExpressionBinder
 
     private void RequireIntType(TypeSymbol type, string op, SourceSpan span)
     {
-        if (type.Primitive != HelixPrimitiveKind.Int)
+        if (type.Primitive is not (HelixPrimitiveKind.Int or HelixPrimitiveKind.Long or HelixPrimitiveKind.Byte))
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2123",
                 $"Der Operator '{op}' braucht einen int-Wert (ist '{type.FullName}').", span);
@@ -1679,8 +1685,14 @@ public sealed class ExpressionBinder
         // Numerische Erweiterungen (wie in C#):
         //   char -> int -> double, jeweils implizit.
         if (to.Primitive == HelixPrimitiveKind.Int && from.Primitive == HelixPrimitiveKind.Char) return 1;
-        if (to.Primitive == HelixPrimitiveKind.Double &&
+        if (to.Primitive == HelixPrimitiveKind.Int && from.Primitive == HelixPrimitiveKind.Byte) return 1;
+        if (to.Primitive == HelixPrimitiveKind.Byte &&
             from.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Char) return 1;
+        if (to.Primitive == HelixPrimitiveKind.Long &&
+            from.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Char or HelixPrimitiveKind.Byte) return 1;
+        if (to.Primitive == HelixPrimitiveKind.Double &&
+            from.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Long
+                or HelixPrimitiveKind.Char or HelixPrimitiveKind.Byte) return 1;
 
         if (from.IsClass && to.IsClass && from.DerivesFrom(to)) return 1;
         if (from.IsArray && to.Primitive == HelixPrimitiveKind.Object) return 1;

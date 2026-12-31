@@ -263,6 +263,9 @@ public sealed class VirtualMachine
                 case HelixOpCode.LdcChar:
                     frame.Push((char)ReadU16(frame));
                     break;
+                case HelixOpCode.LdcI8:
+                    frame.Push(ReadI8(frame));
+                    break;
                 case HelixOpCode.LdcStr:
                     frame.Push(declaringType.Strings[ReadU32(frame)]);
                     break;
@@ -309,6 +312,10 @@ public sealed class VirtualMachine
                         else if (IsFloating(l) || IsFloating(r))
                         {
                             frame.Push(AsDouble(l) + AsDouble(r));
+                        }
+                        else if (l is long || r is long)
+                        {
+                            frame.Push(unchecked(AsLong(l) + AsLong(r)));
                         }
                         else if (IsIntegral(l) && IsIntegral(r))
                         {
@@ -584,6 +591,8 @@ public sealed class VirtualMachine
 
                         // Numerische Umwandlungen (explizite Casts wie (int)d):
                         if (targetName == "double" && value is int or char) { frame.Push(AsDouble(value)); break; }
+                        if (targetName == "long" && value is int or char or byte) { frame.Push(AsLong(value)); break; }
+                        if (targetName == "int" && value is long l2) { frame.Push((int)l2); break; }
                         if (targetName == "int" && value is double d2) { frame.Push((int)d2); break; }
                         if (targetName == "int" && value is char c3) { frame.Push((int)c3); break; }
                         if (targetName == "char" && value is int i2) { frame.Push((char)i2); break; }
@@ -633,6 +642,18 @@ public sealed class VirtualMachine
     // Hilfsfunktionen für Opcodes
     // ==================================================================
 
+    /// <summary>Liest eine 64-Bit-Ganzzahl (long).</summary>
+    private static long ReadI8(Frame frame)
+    {
+        var code = frame.Method.Code!;
+        int pc = frame.Pc;
+        long value = code[pc] | (code[pc + 1] << 8) | ((long)code[pc + 2] << 16) | ((long)code[pc + 3] << 24)
+                     | ((long)code[pc + 4] << 32) | ((long)code[pc + 5] << 40) | ((long)code[pc + 6] << 48)
+                     | ((long)code[pc + 7] << 56);
+        frame.Pc = pc + 8;
+        return value;
+    }
+
     /// <summary>Liest einen 8-Byte-IEEE-double.</summary>
     private static double ReadR8(Frame frame)
     {
@@ -646,7 +667,17 @@ public sealed class VirtualMachine
     }
 
     /// <summary>Gehört der Wert zu den Gleitkommazahlen?</summary>
-    private static bool IsFloating(object? value) => value is double;
+    private static bool IsFloating(object? value) => value is double or float;
+
+    /// <summary>Promotiert int/char/byte/long zu long.</summary>
+    private static long AsLong(object? value) => value switch
+    {
+        long l => l,
+        int i => i,
+        char c => c,
+        byte b => b,
+        _ => 0,
+    };
 
     /// <summary>Gehört der Wert zu den Ganzzahlen (int/char)?</summary>
     private static bool IsIntegral(object? value) => value is int or char;
@@ -657,6 +688,8 @@ public sealed class VirtualMachine
         double d => d,
         char c => c,
         int i => i,
+        long l => l,
+        byte b => b,
         _ => 0,
     };
 
@@ -692,6 +725,7 @@ public sealed class VirtualMachine
     {
         if (value is int i) return i;
         if (value is char c) return c; // char promoted zu int (C#-Semantik)
+        if (value is byte b) return b;
         ThrowRuntime(frame, "System.InvalidOperationException",
             $"Die Instruktion '{op}' braucht einen int-Wert (gefunden: {TypeNameOf(value)}).");
         return 0; // unerreichbar
@@ -791,6 +825,7 @@ public sealed class VirtualMachine
     public bool ValuesEqual(object? left, object? right)
     {
         if (left is string ls && right is string rs) return ls == rs;
+        if (left is long || right is long) return AsLong(left) == AsLong(right);
         if (IsIntegral(left) && IsIntegral(right)) return AsInt(left) == AsInt(right);
         if (IsFloating(left) || IsFloating(right))
         {
@@ -809,6 +844,7 @@ public sealed class VirtualMachine
             case null: return "";
             case string s: return s;
             case int i: return i.ToString(CultureInfo.InvariantCulture);
+            case long l: return l.ToString(CultureInfo.InvariantCulture);
             case double d: return d.ToString(CultureInfo.InvariantCulture);
             case char c: return c.ToString();
             case bool b: return b ? "true" : "false";
@@ -855,8 +891,10 @@ public sealed class VirtualMachine
         {
             case null: return false;
             case int when typeName == "int" || typeName == "object": return true;
+            case long when typeName == "long" || typeName == "object" || typeName == "System.ValueType": return true;
             case double when typeName == "double" || typeName == "object": return true;
             case char when typeName == "char" || typeName == "object": return true;
+            case byte when typeName == "byte" || typeName == "object": return true;
             case bool when typeName == "bool" || typeName == "object": return true;
             case string when typeName == "string" || typeName == "object": return true;
             case HelixArray array:
@@ -881,6 +919,7 @@ public sealed class VirtualMachine
     {
         null => "null",
         int => "int",
+        long => "long",
         double => "double",
         char => "char",
         bool => "bool",

@@ -29,7 +29,8 @@ public sealed class HelixToken
     }
 
     /// <summary>Ist das Token eines der Typ-Schlüsselwörter (int, double, bool, ...)?</summary>
-    public bool IsPrimitiveTypeKeyword => Kind is HelixTokenKind.IntKw or HelixTokenKind.DoubleKw
+    public bool IsPrimitiveTypeKeyword => Kind is HelixTokenKind.IntKw or HelixTokenKind.LongKw
+        or HelixTokenKind.FloatKw or HelixTokenKind.ByteKw or HelixTokenKind.DoubleKw
         or HelixTokenKind.CharKw or HelixTokenKind.BoolKw
         or HelixTokenKind.StringKw or HelixTokenKind.ObjectKw or HelixTokenKind.VoidKw;
 

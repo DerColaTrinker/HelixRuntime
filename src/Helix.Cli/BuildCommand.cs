@@ -93,7 +93,7 @@ public static class BuildCommand
 
         var result = CompilerDriver.Compile(options);
 
-        foreach (string line in result.Diagnostics.FormatAll())
+        foreach (string line in result.Diagnostics.FormatAllWithSource(result.SourceTexts))
         {
             Console.WriteLine(line);
         }

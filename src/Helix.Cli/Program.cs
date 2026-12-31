@@ -48,6 +48,8 @@ public static class Program
                 return DebugCommand.Run(parsed);
             case "dump":
                 return DumpCommand.Run(parsed);
+            case "test":
+                return TestCommand.Run(parsed);
             default:
                 Console.Error.WriteLine($"Unbekannter Befehl '{parsed.Command}'.");
                 Console.Error.WriteLine();

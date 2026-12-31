@@ -36,6 +36,7 @@ public static class EndToEndTests
         tests.Add(("StringBuilder, Join, CompareTo, Random, File IO", TestStringBuilderAndIO));
         tests.Add(("Wertetypen vs. Referenztypen + Array-Operationen", TestValueAndReferenceTypes));
         tests.Add(("Struct (immutable, Wert-Semantik)", TestStruct));
+        tests.Add(("long, float, byte, DateTime", TestNewPrimitives));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1402,6 +1403,61 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "(2, 4)\ntrue\nfalse\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestNewPrimitives()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // long
+                        long gross = 9000000000L;
+                        long summe = gross + 1;
+                        Console.WriteLine(summe);
+                        Console.WriteLine(gross > 100);
+                        long vonInt = 42;
+                        Console.WriteLine(vonInt);
+
+                        // byte
+                        byte klein = 200;
+                        byte nochKleiner = 100;
+                        int differenz = klein - nochKleiner;
+                        Console.WriteLine(differenz);
+
+                        // float (Alias für double in v1)
+                        float f = 3.14;
+                        Console.WriteLine(f);
+
+                        // DateTime
+                        DateTime jetzt = DateTime.Now();
+                        string datum = jetzt.ToDateString();
+                        Console.WriteLine(datum.Length == 10);
+                        Console.WriteLine(jetzt.ToTimeString().Length == 8);
+
+                        // DateOnly
+                        DateOnly d = DateOnly.Now();
+                        Console.WriteLine(d.ToString().Length == 10);
+
+                        // TimeOnly
+                        TimeOnly t = TimeOnly.Now();
+                        Console.WriteLine(t.ToString().Length == 8);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "9000000001\ntrue\n42\n100\n3.14\ntrue\ntrue\ntrue\ntrue\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

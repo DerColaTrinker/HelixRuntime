@@ -51,4 +51,44 @@ public sealed class DiagnosticBag
     /// <summary>Sortiert nach Datei/Zeile ausgeben.</summary>
     public IEnumerable<string> FormatAll()
         => _items.OrderBy(d => d.File).ThenBy(d => d.Line).ThenBy(d => d.Column).Select(d => d.Format());
+
+    /// <summary>
+    /// Formatiert alle Diagnosen mit Quellauszug und Caret-Zeile:
+    ///   src/Main.hx(12,5): Fehler HX2051: 'break' ist nur ...
+    ///
+    ///      int x = break;
+    ///              ^^^^^
+    /// </summary>
+    public IEnumerable<string> FormatAllWithSource(IReadOnlyList<SourceText> sources)
+    {
+        var quelleNachPfad = new Dictionary<string, SourceText>();
+        foreach (var source in sources)
+        {
+            quelleNachPfad[source.Path] = source;
+        }
+
+        foreach (var diag in _items.OrderBy(d => d.File).ThenBy(d => d.Line).ThenBy(d => d.Column))
+        {
+            yield return diag.Format();
+
+            if (!quelleNachPfad.TryGetValue(diag.File, out var source)) continue;
+            if (diag.Line < 1 || diag.Line > source.LineCount) continue;
+
+            string zeilenText = source.GetLineText(diag.Line);
+            if (string.IsNullOrWhiteSpace(zeilenText)) continue;
+
+            // Die Quellzeile mit 4 Leerzeichen Einzug.
+            yield return "";
+            yield return "    " + zeilenText;
+
+            // Caret-Zeile: ^ unter dem Fehlerbereich.
+            int spalte = Math.Max(0, diag.Column - 1);
+            int laenge = Math.Max(1, Math.Min(zeilenText.Length - spalte, diag.Message.Length > 20 ? 10 : diag.Message.Length));
+            // Die Länge schätzen: so viele Zeichen wie sinnvoll markieren.
+            laenge = Math.Max(1, Math.Min(laenge, zeilenText.Length - spalte));
+            string caret = new string(' ', 4 + spalte) + new string('^', laenge);
+            yield return caret;
+            yield return "";
+        }
+    }
 }

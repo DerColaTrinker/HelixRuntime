@@ -14,4 +14,7 @@ public sealed class CompilerResult
 
     /// <summary>Anzahl der kompilierten Klassen.</summary>
     public int TypeCount { get; init; }
+
+    /// <summary>Die geladenen Quelltexte (für Fehlermeldungen mit Quellauszug).</summary>
+    public IReadOnlyList<SourceText> SourceTexts { get; init; } = Array.Empty<SourceText>();
 }
