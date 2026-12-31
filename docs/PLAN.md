@@ -182,8 +182,19 @@ Umgesetzt in Phase B (alle mit End-to-End-Tests):
   `List<T>` implementiert sie; Zuweisung (`IEnumerable<int> x = liste`), virtueller
   Aufruf über das Interface, als Parametertyp, und `foreach` nutzen sie automatisch
 
+## 10b. BCL-Erweiterungen (Phase C – alle umgesetzt ✅)
+
+- ✅ `StringBuilder` (Append/AppendLine/Clear/ToString für string/int/double/bool/char/object)
+- ✅ **Datei-IO**: `System.IO.File` (ReadAllText/WriteAllText/ReadAllLines/Exists/Delete) und
+  `System.IO.Directory` (Exists/CreateDirectory/GetFiles/GetDirectories/Delete) — Intrinsics mit IOException-Behandlung
+- ✅ `Console.Error` (`WriteError`/`WriteErrorLine` → stderr)
+- ✅ `Random` (`Next`, `NextMax`, `NextRange`, `NextDouble` — Intrinsic)
+- ✅ `String.Join` (reine HCS-Implementierung), `String.CompareTo` (Intrinsic, ordinal)
+- ✅ `System.IO.IOException`, `System.ArgumentException` (neue Ausnahmeklassen)
+
 Bewusst weiter zurückgestellt:
 - Delegates & Events, Pointer/unsafe
 - Generische Methoden (`T Max<T>(a, b)`)
-- structs, `using`-Blöcke, Threading, Datei-IO
+- structs, `using`-Blöcke, Threading
+- `DateTime` (braucht long/TimeSpan), `String.Format` (braucht params)
 - Transitiver Referenz-Resolver und Versionierung der Bibliotheken

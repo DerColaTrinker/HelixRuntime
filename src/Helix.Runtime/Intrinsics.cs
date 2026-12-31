@@ -40,6 +40,93 @@ public static class BuiltinIntrinsics
         {
             return vm.In.ReadLine();
         });
+        registry.Register("System.Console::WriteError", 1, (_, args) =>
+        {
+            vm.Error.Write(vm.ToDisplayString(args[0]));
+            return IntrinsicRegistry.VoidResult;
+        });
+        registry.Register("System.Console::WriteErrorLine", 1, (_, args) =>
+        {
+            vm.Error.WriteLine(vm.ToDisplayString(args[0]));
+            return IntrinsicRegistry.VoidResult;
+        });
+
+        // ---- System.IO.File ------------------------------------------------
+        registry.Register("System.IO.File::ReadAllText", 1, (machine, args) =>
+        {
+            try { return System.IO.File.ReadAllText((string)args[0]!); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+        });
+        registry.Register("System.IO.File::WriteAllText", 2, (machine, args) =>
+        {
+            try { System.IO.File.WriteAllText((string)args[0]!, (string)args[1]!); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            return IntrinsicRegistry.VoidResult;
+        });
+        registry.Register("System.IO.File::ReadAllLines", 1, (machine, args) =>
+        {
+            try
+            {
+                string[] lines = System.IO.File.ReadAllLines((string)args[0]!);
+                var array = vm.Heap.AllocateArray("string", lines.Length);
+                for (int i = 0; i < lines.Length; i++) array.Data[i] = lines[i];
+                return array;
+            }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+        });
+        registry.Register("System.IO.File::Exists", 1, (_, args) =>
+            System.IO.File.Exists((string)args[0]!));
+        registry.Register("System.IO.File::Delete", 1, (machine, args) =>
+        {
+            try { System.IO.File.Delete((string)args[0]!); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            return IntrinsicRegistry.VoidResult;
+        });
+
+        // ---- System.IO.Directory ------------------------------------------------
+        registry.Register("System.IO.Directory::Exists", 1, (_, args) =>
+            System.IO.Directory.Exists((string)args[0]!));
+        registry.Register("System.IO.Directory::CreateDirectory", 1, (machine, args) =>
+        {
+            try { System.IO.Directory.CreateDirectory((string)args[0]!); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            return IntrinsicRegistry.VoidResult;
+        });
+        registry.Register("System.IO.Directory::GetFiles", 1, (machine, args) =>
+        {
+            try
+            {
+                string[] files = System.IO.Directory.GetFiles((string)args[0]!);
+                var array = vm.Heap.AllocateArray("string", files.Length);
+                for (int i = 0; i < files.Length; i++) array.Data[i] = files[i];
+                return array;
+            }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+        });
+        registry.Register("System.IO.Directory::GetDirectories", 1, (machine, args) =>
+        {
+            try
+            {
+                string[] dirs = System.IO.Directory.GetDirectories((string)args[0]!);
+                var array = vm.Heap.AllocateArray("string", dirs.Length);
+                for (int i = 0; i < dirs.Length; i++) array.Data[i] = dirs[i];
+                return array;
+            }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+        });
+        registry.Register("System.IO.Directory::Delete", 1, (machine, args) =>
+        {
+            try { System.IO.Directory.Delete((string)args[0]!, recursive: true); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            return IntrinsicRegistry.VoidResult;
+        });
+
+        // ---- System.Random ------------------------------------------------
+        registry.Register("System.Random::Next", 0, (_, _) => _random.Next());
+        registry.Register("System.Random::NextMax", 1, (_, args) => _random.Next((int)args[0]!));
+        registry.Register("System.Random::NextRange", 2, (_, args) =>
+            _random.Next((int)args[0]!, (int)args[1]!));
+        registry.Register("System.Random::NextDouble", 0, (_, _) => _random.NextDouble());
 
         // ---- System.GC / System.Environment ------------------------------------------------
         registry.Register("System.GC::Collect", 0, (_, _) =>
@@ -136,6 +223,8 @@ public static class BuiltinIntrinsics
             ((string)args[0]!).StartsWith((string)args[1]!, StringComparison.Ordinal));
         registry.Register("System.String::EndsWith", 2, (_, args) =>
             ((string)args[0]!).EndsWith((string)args[1]!, StringComparison.Ordinal));
+        registry.Register("System.String::CompareTo", 2, (_, args) =>
+            string.CompareOrdinal((string)args[0]!, (string)args[1]!));
         registry.Register("System.String::Split", 2, (_, args) =>
         {
             string[] parts = ((string)args[0]!).Split(new[] { (string)args[1]! }, StringSplitOptions.None);
@@ -153,4 +242,7 @@ public static class BuiltinIntrinsics
         char c => c,
         _ => 0,
     };
+
+    // Der gemeinsame Zufallsgenerator (für alle HCS-Programme).
+    private static readonly Random _random = new();
 }

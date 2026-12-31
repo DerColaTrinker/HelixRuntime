@@ -13,6 +13,18 @@ namespace System
             return text == null || text.Length == 0;
         }
 
+        // Verkettet eine String-Liste mit einem Trennzeichen.
+        public static string Join(string separator, string[] werte)
+        {
+            if (werte.Length == 0) { return ""; }
+            string ergebnis = werte[0];
+            for (int i = 1; i < werte.Length; i++)
+            {
+                ergebnis = ergebnis + separator + werte[i];
+            }
+            return ergebnis;
+        }
+
         // Rohe VM-Operationen (extern):
         public extern int Length { get; }
 
@@ -43,5 +55,8 @@ namespace System
         public extern bool EndsWith(string value);
 
         public extern string[] Split(string separator);
+
+        // Ordinal-Vergleich: < 0 wenn kleiner, 0 wenn gleich, > 0 wenn größer.
+        public extern int CompareTo(string other);
     }
 }

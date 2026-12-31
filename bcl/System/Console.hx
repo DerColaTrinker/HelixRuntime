@@ -14,5 +14,10 @@ namespace System
         public static extern void Write(object value);
 
         public static extern string ReadLine();
+
+        // Fehlerausgabe (stderr).
+        public static extern void WriteError(string text);
+
+        public static extern void WriteErrorLine(string text);
     }
 }

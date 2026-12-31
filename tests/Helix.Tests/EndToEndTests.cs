@@ -33,6 +33,7 @@ public static class EndToEndTests
         tests.Add(("Interfaces und foreach", TestInterfacesAndForEach));
         tests.Add(("Generics (List<T>, Dictionary<K,V>)", TestGenerics));
         tests.Add(("Generische Interfaces (IEnumerable<T>)", TestGenericInterfaces));
+        tests.Add(("StringBuilder, Join, CompareTo, Random, File IO", TestStringBuilderAndIO));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1206,6 +1207,68 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "1\n2\n3\nf:1\nf:2\nf:3\n3\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestStringBuilderAndIO()
+    {
+        string source = """
+            using System;
+            using System.IO;
+            using System.Text;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // StringBuilder
+                        StringBuilder sb = new StringBuilder();
+                        sb.Append("Hallo");
+                        sb.Append(", ");
+                        sb.Append("Welt");
+                        sb.AppendLine("!");
+                        sb.Append("Zahl: ").Append(42).AppendLine();
+                        Console.Write(sb.ToString());
+
+                        // String.Join + CompareTo
+                        string[] teile = new string[] { "a", "b", "c" };
+                        Console.WriteLine(String.Join("-", teile));
+                        Console.WriteLine("abc".CompareTo("abd"));
+                        Console.WriteLine("abc".CompareTo("abc"));
+
+                        // Random (Bereich prüfen)
+                        int zufall = Random.NextMax(100);
+                        Console.WriteLine(zufall >= 0 && zufall < 100);
+
+                        // File IO
+                        string pfad = "/tmp/helix_test_output.txt";
+                        File.WriteAllText(pfad, "eins\nzwei");
+                        Console.WriteLine(File.Exists(pfad));
+                        string inhalt = File.ReadAllText(pfad);
+                        Console.WriteLine(inhalt == "eins\nzwei");
+                        string[] zeilen = File.ReadAllLines(pfad);
+                        Console.WriteLine(zeilen.Length);
+                        Console.WriteLine(zeilen[0]);
+                        File.Delete(pfad);
+                        Console.WriteLine(File.Exists(pfad));
+
+                        // Directory
+                        Directory.CreateDirectory("/tmp/helix_dir_test");
+                        Console.WriteLine(Directory.Exists("/tmp/helix_dir_test"));
+                        Directory.Delete("/tmp/helix_dir_test");
+                        Console.WriteLine(Directory.Exists("/tmp/helix_dir_test"));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "Hallo, Welt!\nZahl: 42\na-b-c\n-1\n0\ntrue\ntrue\ntrue\n2\neins\nfalse\ntrue\nfalse\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
