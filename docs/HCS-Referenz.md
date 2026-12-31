@@ -165,6 +165,18 @@ Delegates sind Referenztypen; sie können als Parameter übergeben werden
 (Callbacks) und in Arrays/Listen abgelegt werden. `NewDelegate` erzeugt,
 `CallDelegate` ruft auf (Dispatch zur Laufzeit über die echte Methode).
 
+### Basisklasse System.Delegate
+
+Jede delegate-Deklaration erbt implizit von `System.Delegate` (wie in .NET).
+Auf Delegat-Werten stehen damit folgende Member zur Verfügung:
+
+| Member | Bedeutung |
+|---|---|
+| `GetName()` | Name der Ziel-Methode (`add.GetName()` → `"Addiere"`) |
+| `GetTarget()` | Empfänger einer Instanzmethode; `null` bei statischen |
+| `ToString()` | `"delegate: Methodenname"` |
+| `is System.Delegate` | Typprobe: true für jeden Delegat-Wert |
+
 ### In der BCL vordefiniert (System)
 
 | Delegat | Signatur | Beispiel |

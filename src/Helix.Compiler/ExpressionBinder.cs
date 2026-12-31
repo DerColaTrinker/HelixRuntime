@@ -1418,18 +1418,6 @@ public sealed class ExpressionBinder
             return _binder.ObjectType;
         }
 
-        // Delegat-Empfänger: der Aufruf "v(x)" läuft über die .invoke-Signatur.
-        if (valueType.IsDelegateType && allowMethod)
-        {
-            var invoke = FindeInvokeSignatur(valueType);
-            if (invoke != null)
-            {
-                node.BoundSymbol = invoke;
-                node.BoundType = invoke.ReturnType;
-                return invoke.ReturnType;
-            }
-        }
-
         if (valueType.IsArray)
         {
             if (node.MemberName == "Length")
@@ -1494,6 +1482,21 @@ public sealed class ExpressionBinder
             {
                 node.BoundSymbol = method;
                 return method.ReturnType;
+            }
+
+            // Delegat-Empfänger ohne eigenen Member: "obj.callback(x)" ruft
+            // den Delegaten auf (über die .invoke-Signatur des Typs). Member
+            // aus System.Delegate (GetName, ToString, …) wurden oben bereits
+            // über die Basisklasse gefunden.
+            if (valueType.IsDelegateType)
+            {
+                var invoke = FindeInvokeSignatur(valueType);
+                if (invoke != null)
+                {
+                    node.BoundSymbol = invoke;
+                    node.BoundType = invoke.ReturnType;
+                    return invoke.ReturnType;
+                }
             }
         }
 

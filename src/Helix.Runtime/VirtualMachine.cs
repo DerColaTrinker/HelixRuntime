@@ -940,6 +940,8 @@ public sealed class VirtualMachine
         // ValueType und Enum: alle Primitives passen.
         if (typeName == "System.ValueType" && value is int or double or char or bool) return true;
         if (typeName == "System.Enum" && value is int) return true;
+        // System.Delegate: Basisklasse aller Delegat-Werte.
+        if (typeName == "System.Delegate" && value is HelixDelegate) return true;
 
         switch (value)
         {

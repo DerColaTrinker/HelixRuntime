@@ -327,6 +327,13 @@ Delegates funktionieren end-to-end (Deklaration, Instanziierung
 im Parser/Binder (Typparameter in delegate-Deklarationen) und die
 Duplikatprüfung akzeptiert `Action` + `Action<T>` nebeneinander.
 
+**System.Delegate als Basisklasse:** Alle delegate-Deklarationen erben
+implizit von der BCL-Klasse `System.Delegate` (wie in .NET). Member:
+`GetName()` (Methodenname), `GetTarget()` (Empfänger, null bei statisch),
+`ToString()` ("delegate: Name"). Die VM liefert die Informationen aus dem
+`HelixDelegate`-Objekt über drei Intrinsics; Member-Lookup auf Delegat-
+Werten läuft über die normale Basisklassen-Kette.
+
 **Serialisierungskorrektur:** Typparameter werden wieder unter ihrem Namen
 ("T") serialisiert statt als "object" — ResolveRuntimeGeneric kann sie
 substituieren, externe generische Instanzen behalten ihre Typen

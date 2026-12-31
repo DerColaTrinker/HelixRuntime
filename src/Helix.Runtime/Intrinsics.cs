@@ -166,6 +166,35 @@ public static class BuiltinIntrinsics
             return machine.CreateTypeInstance(brücke);
         });
 
+        // ---- System.Delegate (Basisklasse aller Delegat-Typen) ------------
+        registry.Register("System.Delegate::GetName", 1, (machine, args) =>
+        {
+            if (args[0] is not HelixDelegate delegat)
+            {
+                throw machine.CreateIntrinsicThrow("System.InvalidCastException",
+                    "GetName kann nur auf Delegat-Werten aufgerufen werden.");
+            }
+            return delegat.Method.Name;
+        });
+        registry.Register("System.Delegate::GetTarget", 1, (machine, args) =>
+        {
+            if (args[0] is not HelixDelegate delegat)
+            {
+                throw machine.CreateIntrinsicThrow("System.InvalidCastException",
+                    "GetTarget kann nur auf Delegat-Werten aufgerufen werden.");
+            }
+            return delegat.Target;
+        });
+        registry.Register("System.Delegate::ToString", 1, (machine, args) =>
+        {
+            if (args[0] is not HelixDelegate delegat)
+            {
+                throw machine.CreateIntrinsicThrow("System.InvalidCastException",
+                    "ToString kann nur auf Delegat-Werten aufgerufen werden.");
+            }
+            return "delegate: " + delegat.Method.Name;
+        });
+
         // ---- System.Int32 ------------------------------------------------
 
         // ---- System.Math (Gleitkomma – rohe VM-Fähigkeiten) --------

@@ -684,6 +684,12 @@ public sealed class HelixBinder
                 {
                     type.BaseType = TryResolveTypeName("System.ValueType");
                 }
+                else if (decl.IsDelegate)
+                {
+                    // Delegaten erben von System.Delegate (wie in .NET) –
+                    // dort liegen GetName/GetTarget/ToString.
+                    type.BaseType = TryResolveTypeName("System.Delegate") ?? DefaultBase(type);
+                }
                 else
                 {
                     type.BaseType = DefaultBase(type);

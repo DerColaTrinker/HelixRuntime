@@ -41,6 +41,7 @@ public static class EndToEndTests
         tests.Add(("Generische Methoden (Inferenz + explizit)", TestGenerischeMethoden));
         tests.Add(("Delegates (Methoden als Werte)", TestDelegates));
         tests.Add(("BCL-Delegates (Action, Func)", TestBclDelegates));
+        tests.Add(("System.Delegate Basisklasse (GetName/GetTarget)", TestSystemDelegateBasisklasse));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1725,6 +1726,60 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "Hallo\nAusgabe: generisch\n42\nHallo\nAusgabe: Anna\nAusgabe: Ben\n2\n4\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestSystemDelegateBasisklasse()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public delegate int Rechner(int a, int b);
+
+                public class Werkzeuge
+                {
+                    public static int Addiere(int a, int b) { return a + b; }
+                    public int ZieheAb(int a, int b) { return a - b; }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Werkzeuge w = new Werkzeuge();
+
+                        Rechner add = Werkzeuge.Addiere;
+                        Rechner ziehe = w.ZieheAb;
+
+                        // GetName: Name der Ziel-Methode
+                        Console.WriteLine(add.GetName());
+                        Console.WriteLine(ziehe.GetName());
+
+                        // GetTarget: null bei statisch, Empfänger bei Instanz
+                        Console.WriteLine(add.GetTarget() == null);
+                        Console.WriteLine(ziehe.GetTarget() != null);
+
+                        // ToString
+                        Console.WriteLine(add.ToString());
+
+                        // is System.Delegate (Basisklasse aller Delegates)
+                        Console.WriteLine(add is System.Delegate);
+
+                        // Aufruf weiterhin
+                        Console.WriteLine(add(2, 3));
+                        Console.WriteLine(ziehe(10, 4));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "Addiere\nZieheAb\ntrue\ntrue\ndelegate: Addiere\ntrue\n5\n6\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
