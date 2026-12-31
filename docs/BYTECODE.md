@@ -111,6 +111,9 @@ sind absolute Offsets bzw. Indizes in die Tabellen der Typdatei.
 | `LdcI8` | 46 | int64 | 64-Bit-Ganzzahl (long) laden |
 | `NewDelegate` | 47 | u32 | Delegat erzeugen (poppt Empfänger bei Instanzmethoden) |
 | `CallDelegate` | 48 | – | Delegat aufrufen (poppt Delegat + Argumente) |
+| `And`/`Or`/`Xor` | 49–51 | – | bitweise Verknüpfung (int/long; byte/char promoted) |
+| `Not` | 52 | – | bitweises Nicht (unär, `~x`) |
+| `Shl`/`Shr` | 53–54 | – | Verschiebung; `>>` signenerhaltend, Breite maskiert (31/63) |
 
 ### Methoden-Dispatch
 

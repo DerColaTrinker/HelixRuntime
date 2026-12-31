@@ -30,6 +30,8 @@ public static class HelixOpCodeInfo
         HelixOpCode.LdcI8 => 8,                       // int64
         HelixOpCode.NewDelegate => 4,                 // Methodenreferenz
         HelixOpCode.CallDelegate => 0,
+        HelixOpCode.And or HelixOpCode.Or or HelixOpCode.Xor => 0,
+        HelixOpCode.Not or HelixOpCode.Shl or HelixOpCode.Shr => 0,
         _ => 0,
     };
 }

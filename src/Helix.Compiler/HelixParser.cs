@@ -1089,10 +1089,16 @@ public sealed class HelixParser
     {
         HelixTokenKind.OrOr => 1,
         HelixTokenKind.AndAnd => 2,
-        HelixTokenKind.Eq or HelixTokenKind.Ne => 3,
-        HelixTokenKind.Lt or HelixTokenKind.Gt or HelixTokenKind.Le or HelixTokenKind.Ge => 4,
-        HelixTokenKind.Plus or HelixTokenKind.Minus => 5,
-        HelixTokenKind.Star or HelixTokenKind.Slash or HelixTokenKind.Percent => 6,
+        HelixTokenKind.Pipe => 3,           // bitweises Oder
+        HelixTokenKind.Caret => 4,          // bitweises Xor
+        HelixTokenKind.Amp => 5,            // bitweises Und
+        HelixTokenKind.Eq or HelixTokenKind.Ne => 6,
+        HelixTokenKind.Lt or HelixTokenKind.Gt or HelixTokenKind.Le or HelixTokenKind.Ge => 7,
+        // "<<"/">>" sind zwei Tokens und werden in ParseBinary gesondert
+        // erkannt (Stufe 8) – so bleiben generische Schließklammern ">>"
+        // (z. B. List<List<int>>) intakt.
+        HelixTokenKind.Plus or HelixTokenKind.Minus => 9,
+        HelixTokenKind.Star or HelixTokenKind.Slash or HelixTokenKind.Percent => 10,
         _ => 0,
     };
 
@@ -1111,6 +1117,9 @@ public sealed class HelixParser
         HelixTokenKind.Star => BinaryOperatorKind.Mul,
         HelixTokenKind.Slash => BinaryOperatorKind.Div,
         HelixTokenKind.Percent => BinaryOperatorKind.Mod,
+        HelixTokenKind.Amp => BinaryOperatorKind.BitAnd,
+        HelixTokenKind.Pipe => BinaryOperatorKind.BitOr,
+        HelixTokenKind.Caret => BinaryOperatorKind.BitXor,
         _ => null,
     };
 
@@ -1120,11 +1129,27 @@ public sealed class HelixParser
         while (true)
         {
             // Der is-Operator bindet wie die relationalen Operatoren.
-            if (Current.Kind == HelixTokenKind.IsKw && minPrecedence <= 4)
+            if (Current.Kind == HelixTokenKind.IsKw && minPrecedence <= 7)
             {
                 Advance();
                 var isType = ParseTypeSyntax(); // auch Primitive wie "is string"
                 left = new IsExpressionSyntax(left, isType.Name + (isType.IsArray ? "[]" : ""), left.Span);
+                continue;
+            }
+
+            // Verschiebungen: "<<" bzw. ">>" sind zwei Tokens (der Lexer
+            // kennt sie bewusst nicht als Doppeltoken, damit generische
+            // Schließklammern wie "List<List<int>>" funktionieren).
+            if (minPrecedence <= 8
+                && ((Current.Kind == HelixTokenKind.Lt && Peek(1).Kind == HelixTokenKind.Lt)
+                    || (Current.Kind == HelixTokenKind.Gt && Peek(1).Kind == HelixTokenKind.Gt)))
+            {
+                bool links = Current.Kind == HelixTokenKind.Lt;
+                Advance();
+                Advance();
+                var shiftRight = ParseBinary(9); // linksassoziativ
+                left = new BinaryExpressionSyntax(links ? BinaryOperatorKind.Shl : BinaryOperatorKind.Shr,
+                    left, shiftRight, left.Span);
                 continue;
             }
 
@@ -1152,6 +1177,11 @@ public sealed class HelixParser
         {
             Advance();
             return new UnaryExpressionSyntax(UnaryOperatorKind.Minus, ParseUnary(), Span(start));
+        }
+        if (Current.Kind == HelixTokenKind.Tilde)
+        {
+            Advance();
+            return new UnaryExpressionSyntax(UnaryOperatorKind.Tilde, ParseUnary(), Span(start));
         }
         return ParsePostfix();
     }

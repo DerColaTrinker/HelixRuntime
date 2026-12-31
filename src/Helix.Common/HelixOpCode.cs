@@ -95,4 +95,12 @@ public enum HelixOpCode : byte
     NewDelegate = 47,   // erzeugt einen Delegaten (Operand: Methodenreferenz;
                         // bei Instanzmethoden wird der Empfänger vom Stapel genommen)
     CallDelegate = 48,  // ruft einen Delegaten auf (poppt Delegat + Argumente)
+
+    // ---- Bitweise Operationen (int/long; byte/char werden promoted) ----
+    And = 49,       // bitweises Und
+    Or = 50,        // bitweises Oder
+    Xor = 51,       // bitweises Exklusiv-Oder
+    Not = 52,       // bitweises Nicht (unär, ~x)
+    Shl = 53,       // Verschiebung nach links (a << b)
+    Shr = 54,       // Verschiebung nach rechts, signenerhaltend (a >> b)
 }

@@ -5,4 +5,5 @@ public enum UnaryOperatorKind
 {
     Not,    // !x
     Minus,  // -x
+    Tilde,  // ~x (bitweises Nicht)
 }

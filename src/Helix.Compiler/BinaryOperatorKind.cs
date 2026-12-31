@@ -9,4 +9,6 @@ public enum BinaryOperatorKind
     Lt, Gt, Le, Ge,     // < > <= >=
     Add, Sub,           // + -
     Mul, Div, Mod,      // * / %
+    Shl, Shr,           // << >> (Verschiebung)
+    BitAnd, BitOr, BitXor,  // & | ^ (bitweise)
 }

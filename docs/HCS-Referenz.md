@@ -201,14 +201,33 @@ Nach Rangfolge (stark bindend zuerst):
 | Stufe | Operatoren | Bemerkung |
 |---|---|---|
 | 1 (Postfix) | `a.b` `a[i]` `a(...)` `a++` `a--` | Member, Index, Aufruf |
-| 2 (Unär) | `-x` `!x` | Vorzeichen, Negation |
+| 2 (Unär) | `-x` `!x` `~x` | Vorzeichen, Negation, bitweises Nicht |
 | 3 | `*` `/` `%` | int-Division schneidet ab; `x/0` auf int → Ausnahme, auf double → ±∞ |
 | 4 | `+` `-` | `+` auf Strings: Verkettung (konvertiert jeden Operanden via `ToString`) |
-| 5 | `<` `>` `<=` `>=` | Zahlen; String-Vergleich lexikalisch |
-| 6 | `==` `!=` | Wertvergleich bei Primitives/Strings, Referenzvergleich sonst |
-| 7 | `&&` `\|\|` | **Kurzschlussauswertung** |
-| 8 | `cond ? a : b` | Ternärer Operator |
-| 9 | `= += -= *= /= %=` | Zuweisung (rechtsassoziativ) |
+| 5 | `<<` `>>` | Verschiebung; `>>` signenerhaltend; Breite wird maskiert (int & 31, long & 63) |
+| 6 | `<` `>` `<=` `>=` `is` | Zahlen; String-Vergleich lexikalisch |
+| 7 | `==` `!=` | Wertvergleich bei Primitives/Strings, Referenzvergleich sonst |
+| 8 | `&` | bitweises Und (Ganzzahlen: int, long, byte, char) |
+| 9 | `^` | bitweises Xor |
+| 10 | `\|` | bitweises Oder |
+| 11 | `&&` `\|\|` | **Kurzschlussauswertung** |
+| 12 | `cond ? a : b` | Ternärer Operator |
+| 13 | `= += -= *= /= %=` | Zuweisung (rechtsassoziativ) |
+
+**Bitweise Operatoren** (wie in C#): `&`, `|`, `^`, `~` verknüpfen
+Ganzzahlen bitweise — `byte`/`char` werden zu `int` befördert, `long`
+bleibt `long`. `<<`/`>>` verschieben Bits (Ergebnistyp folgt dem linken
+Operanden). Typisches Muster:
+
+```hx
+int flags = 0;
+flags = flags | 4;          // Bit 2 setzen
+if ((flags & 4) != 0) { ... }   // Bit prüfen
+flags = flags & ~4;         // Bit 2 löschen
+```
+
+Achtung Rangfolge: `==` bindet STÄRKER als `&` (wie in C#) — Klammern
+nicht vergessen: `(flags & 4) != 0`.
 
 **Operator-Überladung** für eigene Typen (statisch, public, Paar `==`/`!=`):
 
@@ -753,9 +772,8 @@ kontext bleibt unverändert (keine Typkonflikte, kein Seiteneffekt).
 | `FieldInfo` | `GetName`, `GetTypeName`, Flags (`IsPublic`, `IsStatic`, `IsReadOnly`, `IsConst`) |
 | `PropertyInfo` | `GetName`, `GetTypeName`, Flags (`IsPublic`, `IsStatic`, `HasGetter`, `HasSetter`) |
 
-Die Flags-Getter lesen Bitmasken (dokumentiert in den BCL-Dateien); da HCS
-(noch) keine bitweisen Operatoren kennt, prüfen die Wrapper Bits per
-Arithmetik: `(flags / bit) % 2 == 1`.
+Die Flags-Getter lesen Bitmasken (dokumentiert in den BCL-Dateien) —
+die Wrapper prüfen Bits mit dem bitweisen Und: `(flags & bit) != 0`.
 
 ## Bewusst nicht in v1
 
@@ -763,7 +781,6 @@ Arithmetik: `(flags / bit) % 2 == 1`.
 - Events (kommen später über die BCL: delegate-Felder + add/remove-Muster)
 - Constraints für Typparameter (`where T : IComparable`)
 - `new T()`, `(T)x`, `is T` in generischen Methoden
-- Bitweise Operatoren (`&`, `|`, `<<`, `>>`)
 - `using`-Blöcke / `IDisposable`
 - Threading
 - Verschachtelte Klassen, attribute, Teiltypen (`partial`)

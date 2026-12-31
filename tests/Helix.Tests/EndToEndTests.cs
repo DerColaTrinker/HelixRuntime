@@ -44,6 +44,7 @@ public static class EndToEndTests
         tests.Add(("System.Delegate Basisklasse (GetName/GetTarget)", TestSystemDelegateBasisklasse));
         tests.Add(("Reflection (Packages inspizieren)", TestReflection));
         tests.Add(("Exception.StackTrace (Fangstelle)", TestExceptionStackTrace));
+        tests.Add(("Bitweise Operatoren (& | ^ ~ << >>)", TestBitwiseOperators));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -1917,6 +1918,62 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "boom\ntrue\ntrue\ntrue\ntrue\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestBitwiseOperators()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Grundoperationen
+                        Console.WriteLine(6 & 3);          // 2
+                        Console.WriteLine(6 | 3);          // 7
+                        Console.WriteLine(6 ^ 3);          // 5
+                        Console.WriteLine(~6);             // -7
+                        Console.WriteLine(1 << 4);         // 16
+                        Console.WriteLine(16 >> 2);        // 4
+                        Console.WriteLine(-16 >> 2);       // -4 (signenerhaltend)
+
+                        // long
+                        Console.WriteLine(1L << 40);       // 1099511627776
+                        Console.WriteLine(~5L);            // -6
+                        Console.WriteLine(-1024L >> 3);    // -128
+
+                        // byte/char promoted zu int
+                        byte b = 200;
+                        Console.WriteLine(b & 255);        // 200
+                        char c = 'A';
+                        Console.WriteLine(c | 1);          // 65
+
+                        // Präzedenz: & vor ^ vor |; + vor <<; == vor &
+                        Console.WriteLine(1 | 2 ^ 3 & 4);  // 3
+                        Console.WriteLine(1 << 2 + 3);     // 32
+                        Console.WriteLine((6 & 2) == 2);   // true
+
+                        // Flag-Muster
+                        int flags = 5;
+                        Console.WriteLine((flags & 4) != 0);  // true
+                        flags = flags | 2;
+                        Console.WriteLine((flags & 2) != 0);  // true
+                        flags = flags & ~2;
+                        Console.WriteLine((flags & 2) != 0);  // false
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "2\n7\n5\n-7\n16\n4\n-4\n1099511627776\n-6\n-128\n200\n65\n3\n32\ntrue\ntrue\ntrue\nfalse\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

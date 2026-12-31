@@ -174,7 +174,7 @@ Alle Werte zur Laufzeit sind `object?` (boxed): `int`, `long`, `double`,
 `char`, `byte`, `bool`, `string`, Arrays, Instanzen, Delegates, `null`.
 Deshalb sind generische Rümpfe **einmal** kompiliert ausführbar.
 
-### Opcode-Kategorien (49 Opcodes)
+### Opcode-Kategorien (55 Opcodes)
 
 | Gruppe | Opcodes |
 |---|---|
@@ -182,6 +182,7 @@ Deshalb sind generische Rümpfe **einmal** kompiliert ausführbar.
 | Konstanten | `LdcI4`, `LdcI8`, `LdcR8`, `LdcChar`, `LdcStr`, `LdcNull`, `LdcTrue`, `LdcFalse` |
 | Lokale/Argumente | `LdLoc`, `StLoc`, `LdArg`, `StArg` |
 | Arithmetik/Vergleich | `Add` (auch String-Verkettung), `Sub`, `Mul`, `Div`, `Mod`, `Neg`, `Eq`, `Ne`, `Lt`, `Gt`, `Le`, `Ge` |
+| Bitweise | `And`, `Or`, `Xor`, `Not`, `Shl`, `Shr` (signenerhaltend) |
 | Sprünge | `Br`, `BrTrue`, `BrFalse` (absolute Ziele) |
 | Felder | `LdFld`, `StFld`, `LdSFld`, `StSFld` |
 | Arrays | `NewArr`, `LdElem`, `StElem`, `LdLen` |
@@ -350,7 +351,6 @@ Object
 - Kein Threading, keine atomaren Operationen
 - Kein JIT – reiner Interpreter (dafür deterministisch und portabel)
 - `int → byte` ohne Bereichsprüfung
-- Keine bitweisen Operatoren (`&`, `|`, `<<`, `>>`)
 - Keine Constraints, keine Events, kein `IDisposable`-Muster
 - Zahlenformatierung fix (InvariantCulture)
 

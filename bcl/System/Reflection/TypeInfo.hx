@@ -54,12 +54,10 @@ namespace System.Reflection
 
         // ---- Bequeme HCS-Wrapper --------------------------------------------
 
-        // Prüft ein Bit in der Flags-Bitmaske. HCS kennt (noch) keine
-        // bitweisen Operatoren (&, |) – daher Arithmetik:
-        // Bit mit Wert 2^N ist genau dann gesetzt, wenn (flags / 2^N) % 2 == 1.
+        // Prüft ein Bit in der Flags-Bitmaske (bitweises Und).
         private static bool HatFlag(int flags, int bit)
         {
-            return (flags / bit) % 2 == 1;
+            return (flags & bit) != 0;
         }
 
         // Einfacher Name: "Demo.Punkt" -> "Punkt".

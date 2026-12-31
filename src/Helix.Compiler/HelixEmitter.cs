@@ -816,6 +816,11 @@ public sealed class HelixEmitter
                     code.Op(HelixOpCode.LdcFalse);
                     code.Op(HelixOpCode.Eq);
                 }
+                else if (unary.Op == UnaryOperatorKind.Tilde)
+                {
+                    // ~x: bitweises Nicht.
+                    code.Op(HelixOpCode.Not);
+                }
                 else
                 {
                     code.Op(HelixOpCode.Neg);
@@ -1181,6 +1186,11 @@ public sealed class HelixEmitter
                         BinaryOperatorKind.Mul => HelixOpCode.Mul,
                         BinaryOperatorKind.Div => HelixOpCode.Div,
                         BinaryOperatorKind.Mod => HelixOpCode.Mod,
+                        BinaryOperatorKind.Shl => HelixOpCode.Shl,
+                        BinaryOperatorKind.Shr => HelixOpCode.Shr,
+                        BinaryOperatorKind.BitAnd => HelixOpCode.And,
+                        BinaryOperatorKind.BitOr => HelixOpCode.Or,
+                        BinaryOperatorKind.BitXor => HelixOpCode.Xor,
                         _ => HelixOpCode.Nop,
                     });
                 }

@@ -579,10 +579,20 @@ public sealed class ExpressionBinder
                 return _binder.BoolType;
             case UnaryOperatorKind.Minus:
                 if (operandType.Primitive == HelixPrimitiveKind.Double) return _binder.DoubleType;
+                if (operandType.Primitive == HelixPrimitiveKind.Long) return _binder.LongType;
                 if (operandType.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Char)
                     return _binder.IntType;
                 _diag.Add(DiagnosticSeverity.Error, "HX2071",
                     $"Der Operator '-' braucht einen numerischen Operanden (ist '{operandType.FullName}').", unary.Span);
+                return _binder.IntType;
+            case UnaryOperatorKind.Tilde:
+                // ~x dreht alle Bits um. long bleibt long, alles Ganzzahlige wird int.
+                if (operandType.Primitive == HelixPrimitiveKind.Long) return _binder.LongType;
+                if (operandType.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Byte
+                    or HelixPrimitiveKind.Char)
+                    return _binder.IntType;
+                _diag.Add(DiagnosticSeverity.Error, "HX2158",
+                    $"Der Operator '~' braucht einen ganzzahligen Operanden (ist '{operandType.FullName}').", unary.Span);
                 return _binder.IntType;
         }
         return _binder.ObjectType;
@@ -652,6 +662,33 @@ public sealed class ExpressionBinder
                     return left.IsTypeParameter ? left : right;
                 if (IsNumeric(left) && IsNumeric(right)) return NumericResult(left, right, OpName(binary.Op), binary.Span);
                 return LoeseOperator(binary, left, right, ctx, OpName(binary.Op));
+
+            case BinaryOperatorKind.BitAnd:
+            case BinaryOperatorKind.BitOr:
+            case BinaryOperatorKind.BitXor:
+                // Bitweise Operatoren: nur Ganzzahlen (int, long, byte, char).
+                // Ergebnis: long, wenn ein Operand long ist, sonst int.
+                if (IstGanzzahlig(left) && IstGanzzahlig(right))
+                {
+                    if (left.Primitive == HelixPrimitiveKind.Long || right.Primitive == HelixPrimitiveKind.Long)
+                        return _binder.LongType;
+                    return _binder.IntType;
+                }
+                _diag.Add(DiagnosticSeverity.Error, "HX2159",
+                    $"Der Operator '{OpName(binary.Op)}' braucht ganzzahlige Operanden ('{left.FullName}', '{right.FullName}').",
+                    binary.Span);
+                return _binder.IntType;
+
+            case BinaryOperatorKind.Shl:
+            case BinaryOperatorKind.Shr:
+                // Verschiebung: linker Operand ganzzahlig, rechter gibt die
+                // Breite an. Ergebnis folgt dem linken Operanden (long bleibt long).
+                if (IstGanzzahlig(left) && IstGanzzahlig(right))
+                    return left.Primitive == HelixPrimitiveKind.Long ? _binder.LongType : _binder.IntType;
+                _diag.Add(DiagnosticSeverity.Error, "HX2159",
+                    $"Der Operator '{OpName(binary.Op)}' braucht ganzzahlige Operanden ('{left.FullName}', '{right.FullName}').",
+                    binary.Span);
+                return _binder.IntType;
         }
         return _binder.ObjectType;
     }
@@ -724,6 +761,11 @@ public sealed class ExpressionBinder
     private static bool IsNumeric(TypeSymbol type)
         => type.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Long
            or HelixPrimitiveKind.Byte or HelixPrimitiveKind.Double or HelixPrimitiveKind.Char;
+
+    /// <summary>Ganzzahlig für bitweise Operatoren: int, long, byte, char (kein bool/double).</summary>
+    private static bool IstGanzzahlig(TypeSymbol type)
+        => type.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Long
+           or HelixPrimitiveKind.Byte or HelixPrimitiveKind.Char;
 
     /// <summary>
     /// Ergebnis-Typ einer arithmetischen Operation (C#-Regeln):
@@ -1892,6 +1934,11 @@ public sealed class ExpressionBinder
         BinaryOperatorKind.Mul => "*",
         BinaryOperatorKind.Div => "/",
         BinaryOperatorKind.Mod => "%",
+        BinaryOperatorKind.Shl => "<<",
+        BinaryOperatorKind.Shr => ">>",
+        BinaryOperatorKind.BitAnd => "&",
+        BinaryOperatorKind.BitOr => "|",
+        BinaryOperatorKind.BitXor => "^",
         _ => "+",
     };
 

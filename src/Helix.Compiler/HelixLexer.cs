@@ -363,14 +363,17 @@ public sealed class HelixLexer
             case '<': return TwoChar('=', HelixTokenKind.Le, '\0', HelixTokenKind.Lt, default, span, c);
             case '>': return TwoChar('=', HelixTokenKind.Ge, '\0', HelixTokenKind.Gt, default, span, c);
             case '&':
-                // && ist gültig, ein einzelnes & nicht (logisches Und gibt es nur mit Kurzschluss).
+                // "&&" = logisches Und (Kurzschluss), "&" = bitweises Und.
                 if (Peek() == '&') { Advance(); return new HelixToken(HelixTokenKind.AndAnd, "&&", 0, "", span); }
-                Error("Unerwartetes Zeichen '&' – meintest du '&&'?", span);
-                return new HelixToken(HelixTokenKind.Not, "&", 0, "", span);
+                return new HelixToken(HelixTokenKind.Amp, "&", 0, "", span);
             case '|':
+                // "||" = logisches Oder (Kurzschluss), "|" = bitweises Oder.
                 if (Peek() == '|') { Advance(); return new HelixToken(HelixTokenKind.OrOr, "||", 0, "", span); }
-                Error("Unerwartetes Zeichen '|' – meintest du '||'?", span);
-                return new HelixToken(HelixTokenKind.Not, "|", 0, "", span);
+                return new HelixToken(HelixTokenKind.Pipe, "|", 0, "", span);
+            case '^':
+                return new HelixToken(HelixTokenKind.Caret, "^", 0, "", span);
+            case '~':
+                return new HelixToken(HelixTokenKind.Tilde, "~", 0, "", span);
         }
 
         Error($"Unerwartetes Zeichen '{c}'.", span);

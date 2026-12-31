@@ -362,7 +362,66 @@ public sealed class VirtualMachine
                     {
                         object? v = frame.Pop();
                         if (v is double d) frame.Push(-d);
+                        else if (v is long lv) frame.Push(-lv);
                         else frame.Push(-RequireInt(frame, v, op)); // char promoted zu int
+                        break;
+                    }
+
+                // ---- Bitweise Operationen ----
+                case HelixOpCode.And:
+                case HelixOpCode.Or:
+                case HelixOpCode.Xor:
+                    {
+                        object? r = frame.Pop(), l = frame.Pop();
+                        if (l is long || r is long)
+                        {
+                            // Promotion zu long (wie bei der Arithmetik).
+                            long a = AsLong(l), b = AsLong(r);
+                            frame.Push(op switch
+                            {
+                                HelixOpCode.And => a & b,
+                                HelixOpCode.Or => a | b,
+                                _ => a ^ b,
+                            });
+                        }
+                        else
+                        {
+                            int a = RequireInt(frame, l, op), b = RequireInt(frame, r, op);
+                            frame.Push(op switch
+                            {
+                                HelixOpCode.And => a & b,
+                                HelixOpCode.Or => a | b,
+                                _ => a ^ b,
+                            });
+                        }
+                        break;
+                    }
+                case HelixOpCode.Not:
+                    {
+                        // ~x: alle Bits umdrehen (=-x-1). long bleibt long.
+                        object? v = frame.Pop();
+                        if (v is long lv) frame.Push(~lv);
+                        else frame.Push(~RequireInt(frame, v, op));
+                        break;
+                    }
+                case HelixOpCode.Shl:
+                case HelixOpCode.Shr:
+                    {
+                        // Breite vom Stapel; C# maskiert: int & 31, long & 63.
+                        // ">>" ist signenerhaltend (arithmetische Verschiebung).
+                        int breite = RequireInt(frame, frame.Pop(), op);
+                        object? l = frame.Pop();
+                        if (l is long lv)
+                        {
+                            long count = breite & 63;
+                            frame.Push(op == HelixOpCode.Shl ? lv << (int)count : lv >> (int)count);
+                        }
+                        else
+                        {
+                            int a = RequireInt(frame, l, op);
+                            int count = breite & 31;
+                            frame.Push(op == HelixOpCode.Shl ? a << count : a >> count);
+                        }
                         break;
                     }
 

@@ -39,6 +39,7 @@ public enum HelixTokenKind
     PlusAssign, MinusAssign, StarAssign, SlashAssign, PercentAssign,
     Eq, Ne, Lt, Gt, Le, Ge,  // == != < > <= >=
     AndAnd, OrOr, Not,       // && || !
+    Amp, Pipe, Caret, Tilde, // & | ^ ~ (bitweise Operatoren)
     PlusPlus, MinusMinus,    // ++ --
     Question,                // ? (ternärer Operator)
 }
