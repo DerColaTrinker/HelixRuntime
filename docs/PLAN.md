@@ -146,7 +146,7 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | **Operatoren + Konvertierungen** | C#-Syntax in jedem Typ (`operator +`, `implicit`/`explicit operator …`) — nutzerdefinierte Konvertierungen mit Vorrang vor den eingebauten Formen | ✅ erledigt |
 | **JSON** (`JsonReader`/`JsonWriter`) | Reine HCS auf `Dictionary`/`List` — Baum aus 6 Knoten-Typen, Musterproben, LINQ-fähige Arrays | ✅ erledigt |
 | **`Process.Start`** | 2–3 Intrinsics (Start/Wait/ReadOutput) | geplant |
-| **Sockets + Mini-HTTP** | Socket-Intrinsics (Blocking-Modell passt zur single-threaded VM) | geplant |
+| **Sockets + Mini-HTTP** | Socket-Intrinsics (Blocking-Modell passt zur single-threaded VM) + TcpClient/TcpListener/NetworkStream/HttpClient in HCS — GET/chunked/POST | ✅ erledigt |
 | **Paketmanager** (`helix add`) | Basiert auf `.lib.hxa` + Manifest-Dependencies; Bytecode-Verifikation beim Laden | geplant |
 | Test-Runner: `--filter` | CLI-Ausbau | geplant |
 

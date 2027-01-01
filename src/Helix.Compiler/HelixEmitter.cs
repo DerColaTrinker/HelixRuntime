@@ -30,6 +30,11 @@ public sealed class HelixEmitter
     // Break-/Continue-Ziele: Schleifen pushen beide, switch nur ein break-Ziel.
     private readonly List<int> _breakTargets = new();
     private readonly List<int> _continueTargets = new();
+    // Finally-Stapel-Tiefe an jedem Break-Ziel: Ein break/continue verlässt
+    // nur die try-Blöcke, die INNERHALB der Schleife/des switch liegen —
+    // finallys außerhalb dürfen bei break/continue NICHT laufen (z. B. das
+    // using-Close bei "using { while { break } }").
+    private readonly List<int> _breakFinallyDepths = new();
 
     // finally-Kontext: die aktiven finally-Blöcke (innerster oben). return/
     // break/continue innerhalb eines try führen sie automatisch aus.
@@ -81,6 +86,7 @@ public sealed class HelixEmitter
         _fieldRefs.Clear();
         _breakTargets.Clear();
         _continueTargets.Clear();
+        _breakFinallyDepths.Clear();
 
         var definition = new TypeDefinition
         {
@@ -462,9 +468,11 @@ public sealed class HelixEmitter
                     EmitExpression(whileStmt.Condition, code, recordLine);
                     code.Branch(HelixOpCode.BrFalse, endLabel);
                     _breakTargets.Add(endLabel);
+                    _breakFinallyDepths.Add(_finallyStack.Count);
                     _continueTargets.Add(startLabel);
                     EmitStatement(whileStmt.Body, code, recordLine);
                     _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                    _breakFinallyDepths.RemoveAt(_breakFinallyDepths.Count - 1);
                     _continueTargets.RemoveAt(_continueTargets.Count - 1);
                     code.Branch(HelixOpCode.Br, startLabel);
                     code.MarkLabel(endLabel);
@@ -484,9 +492,11 @@ public sealed class HelixEmitter
                         code.Branch(HelixOpCode.BrFalse, endLabel);
                     }
                     _breakTargets.Add(endLabel);
+                    _breakFinallyDepths.Add(_finallyStack.Count);
                     _continueTargets.Add(contLabel);
                     EmitStatement(forStmt.Body, code, recordLine);
                     _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                    _breakFinallyDepths.RemoveAt(_breakFinallyDepths.Count - 1);
                     _continueTargets.RemoveAt(_continueTargets.Count - 1);
                     code.MarkLabel(contLabel);
                     if (forStmt.Update != null)
@@ -539,20 +549,29 @@ public sealed class HelixEmitter
                 break;
 
             case BreakStatementSyntax:
-                for (int i = _finallyStack.Count - 1; i >= 0; i--)
                 {
-                    EmitStatement(_finallyStack[i], code, recordLine);
+                    // Nur die finallys ausführen, die der Sprung tatsächlich
+                    // verlässt: die, die INNERHALB der Schleife/des switch
+                    // gepusht wurden (Tiefe am Ziel-Eintritt als Grenze).
+                    int grenze = _breakFinallyDepths.Count > 0 ? _breakFinallyDepths[^1] : 0;
+                    for (int i = _finallyStack.Count - 1; i >= grenze; i--)
+                    {
+                        EmitStatement(_finallyStack[i], code, recordLine);
+                    }
+                    code.Branch(HelixOpCode.Br, _breakTargets[^1]);
+                    break;
                 }
-                code.Branch(HelixOpCode.Br, _breakTargets[^1]);
-                break;
 
             case ContinueStatementSyntax:
-                for (int i = _finallyStack.Count - 1; i >= 0; i--)
                 {
-                    EmitStatement(_finallyStack[i], code, recordLine);
+                    int grenze = _breakFinallyDepths.Count > 0 ? _breakFinallyDepths[^1] : 0;
+                    for (int i = _finallyStack.Count - 1; i >= grenze; i--)
+                    {
+                        EmitStatement(_finallyStack[i], code, recordLine);
+                    }
+                    code.Branch(HelixOpCode.Br, _continueTargets[^1]);
+                    break;
                 }
-                code.Branch(HelixOpCode.Br, _continueTargets[^1]);
-                break;
 
             case DoWhileStatementSyntax doWhileStmt:
                 {
@@ -561,9 +580,11 @@ public sealed class HelixEmitter
                     int endLabel = code.NewLabel();
                     code.MarkLabel(startLabel);
                     _breakTargets.Add(endLabel);
+                    _breakFinallyDepths.Add(_finallyStack.Count);
                     _continueTargets.Add(contLabel);
                     EmitStatement(doWhileStmt.Body, code, recordLine);
                     _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                    _breakFinallyDepths.RemoveAt(_breakFinallyDepths.Count - 1);
                     _continueTargets.RemoveAt(_continueTargets.Count - 1);
                     code.MarkLabel(contLabel);
                     EmitExpression(doWhileStmt.Condition, code, recordLine);
@@ -582,6 +603,7 @@ public sealed class HelixEmitter
 
                     int endLabel = code.NewLabel();
                     _breakTargets.Add(endLabel);
+                    _breakFinallyDepths.Add(_finallyStack.Count);
 
                     // Prüfungsphase: jedes Label vergleichen, bei Treffer zum Body.
                     var bodyLabels = new List<int>();
@@ -619,6 +641,7 @@ public sealed class HelixEmitter
                     }
 
                     _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                    _breakFinallyDepths.RemoveAt(_breakFinallyDepths.Count - 1);
                     code.MarkLabel(endLabel);
                     break;
                 }
@@ -667,9 +690,11 @@ public sealed class HelixEmitter
                         EmitLocalStore(variable, code);
 
                         _breakTargets.Add(endLabel);
+                        _breakFinallyDepths.Add(_finallyStack.Count);
                         _continueTargets.Add(contLabel);
                         EmitStatement(foreachStmt.Body, code, recordLine);
                         _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                        _breakFinallyDepths.RemoveAt(_breakFinallyDepths.Count - 1);
                         _continueTargets.RemoveAt(_continueTargets.Count - 1);
 
                         code.MarkLabel(contLabel);
@@ -715,9 +740,11 @@ public sealed class HelixEmitter
                         code.U16((ushort)variable.Slot);
 
                         _breakTargets.Add(endLabel);
+                        _breakFinallyDepths.Add(_finallyStack.Count);
                         _continueTargets.Add(contLabel);
                         EmitStatement(foreachStmt.Body, code, recordLine);
                         _breakTargets.RemoveAt(_breakTargets.Count - 1);
+                        _breakFinallyDepths.RemoveAt(_breakFinallyDepths.Count - 1);
                         _continueTargets.RemoveAt(_continueTargets.Count - 1);
 
                         code.MarkLabel(contLabel);

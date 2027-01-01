@@ -67,6 +67,9 @@ public static class EndToEndTests
         tests.Add(("TimeSpan + DateTime-Arithmetik + Path", TestTimeSpanUndPath));
         tests.Add(("Primitive-Aliase (Int32, Double, String, …)", TestPrimitiveAliases));
         tests.Add(("JSON (JsonReader/JsonWriter)", TestJsonReaderWriter));
+        tests.Add(("TcpClient (Verbindung zum C#-Server)", TestTcpClient));
+        tests.Add(("TcpListener (HCS-Server + C#-Client)", TestTcpListener));
+        tests.Add(("HttpClient (GET/chunked/POST)", TestHttpClient));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -3425,6 +3428,247 @@ public static class EndToEndTests
         string erwartet = "true\nAnna\ntrue\ntrue\nnull\n2\na\nb\nZeile\nSchlussä\n3\n0.5\ntrue\nfalse\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+    }
+
+    private static bool TestTcpClient()
+    {
+        string source = """
+            using System;
+            using System.IO;
+            using System.Net;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main(string[] args)
+                    {
+                        using (TcpClient client = new TcpClient("127.0.0.1", Int32.Parse(args[0])))
+                        {
+                            NetworkStream stream = client.GetStream();
+                            TextStreamWriter writer = new TextStreamWriter(stream);
+                            writer.WriteLine("Hallo vom Helix-TcpClient");
+                            TextStreamReader reader = new TextStreamReader(stream);
+                            Console.WriteLine(reader.ReadLine());
+                        }
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+
+        // C#-Gegenspieler: nimmt eine Zeile an und spiegelt sie.
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        string empfangen = "";
+        var server = System.Threading.Tasks.Task.Run(() =>
+        {
+            using var client = listener.AcceptTcpClient();
+            using var reader = new System.IO.StreamReader(client.GetStream());
+            using var writer = new System.IO.StreamWriter(client.GetStream()) { AutoFlush = true };
+            empfangen = reader.ReadLine() ?? "";
+            writer.WriteLine("Echo: " + empfangen);
+        });
+
+        var (exit, outText, errText) = TestHost.Run(archive!, new[] { port.ToString() });
+        if (!server.Wait(5000)) return Fail("Der C#-Server hat nicht rechtzeitig geantwortet", "");
+        listener.Stop();
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Server-Empfang", empfangen == "Hallo vom Helix-TcpClient", "war: '" + empfangen + "'")
+            && Check("Echo-Ausgabe", outText == "Echo: Hallo vom Helix-TcpClient\n", "war: '" + outText + "'");
+    }
+
+    private static bool TestTcpListener()
+    {
+        string source = """
+            using System;
+            using System.IO;
+            using System.Net;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main(string[] args)
+                    {
+                        TcpListener server = new TcpListener(Int32.Parse(args[0]));
+                        TcpClient client = server.AcceptTcpClient();
+                        NetworkStream stream = client.GetStream();
+                        TextStreamWriter writer = new TextStreamWriter(stream);
+                        TextStreamReader reader = new TextStreamReader(stream);
+                        string? zeile = reader.ReadLine();
+                        Console.WriteLine("Empfangen: " + (zeile ?? "null"));
+                        writer.WriteLine("Echo: " + (zeile ?? "null"));
+                        client.Close();
+                        server.Stop();
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+
+        // Freien Port finden ( kurz binden, wieder lösen ).
+        int port;
+        {
+            var finder = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            finder.Start();
+            port = ((System.Net.IPEndPoint)finder.LocalEndpoint).Port;
+            finder.Stop();
+        }
+
+        // Der HCS-Server blockiert im Accept — parallel laufen lassen, der
+        // C#-Client verbindet mit Wiederholung, bis der Listener bereit ist.
+        var run = System.Threading.Tasks.Task.Run(() => TestHost.Run(archive!, new[] { port.ToString() }));
+        string echo = "";
+        bool verbunden = false;
+        for (int versuch = 0; versuch < 50 && !verbunden; versuch++)
+        {
+            try
+            {
+                using var client = new System.Net.Sockets.TcpClient();
+                client.Connect("127.0.0.1", port);
+                using var stream = client.GetStream();
+                using var writer = new System.IO.StreamWriter(stream) { AutoFlush = true };
+                using var reader = new System.IO.StreamReader(stream);
+                writer.WriteLine("Hallo vom C#-Client");
+                echo = reader.ReadLine() ?? "";
+                verbunden = true;
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                System.Threading.Thread.Sleep(100);
+            }
+        }
+        if (!run.Wait(10000)) return Fail("Der HCS-Server hat nicht rechtzeitig geantwortet", "");
+        var (exit, outText, errText) = run.Result;
+        return Check("Verbindung zustande", verbunden, "")
+            && Check("Exit-Code 0", exit == 0, errText)
+            && Check("Server-Empfang", outText == "Empfangen: Hallo vom C#-Client\n", "war: '" + outText + "'")
+            && Check("Echo", echo == "Echo: Hallo vom C#-Client", "war: '" + echo + "'");
+    }
+
+    private static bool TestHttpClient()
+    {
+        string source = """
+            using System;
+            using System.Net.Http;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main(string[] args)
+                    {
+                        string basis = "http://127.0.0.1:" + args[0];
+                        HttpResponse antwort = HttpClient.Get(basis + "/text");
+                        Console.WriteLine(antwort.StatusCode.ToString());
+                        Console.WriteLine(antwort.Body);
+
+                        HttpResponse stueck = HttpClient.Get(basis + "/chunked");
+                        Console.WriteLine(stueck.Body);
+
+                        HttpResponse echo = HttpClient.Post(basis + "/echo", "text/plain", "Hallo zurueck");
+                        Console.WriteLine(echo.StatusCode.ToString());
+                        Console.WriteLine(echo.Body);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+
+        // C#-HTTP-Server: rohe Sockets (kein Puffer-Leser — der POST-Körper
+        // muss nach den Kopfzeilen direkt aus dem Stream lesbar bleiben).
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        string postKoerper = "";
+        var server = System.Threading.Tasks.Task.Run(() =>
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                using var client = listener.AcceptTcpClient();
+                var stream = client.GetStream();
+                string anfrage = LiesBisLeerzeile(stream);
+                string[] zeilen = anfrage.Split("\r\n");
+                string startZeile = zeilen[0];
+                int laenge = 0;
+                foreach (var z in zeilen)
+                {
+                    if (z.StartsWith("Content-Length:")) laenge = int.Parse(z.Substring(15).Trim());
+                }
+
+                if (startZeile.StartsWith("GET /text"))
+                {
+                    SchreibeAntwort(stream, "200 OK", System.Text.Encoding.UTF8.GetBytes("Hallo vom HTTP-Server"));
+                }
+                else if (startZeile.StartsWith("GET /chunked"))
+                {
+                    byte[] erstes = System.Text.Encoding.UTF8.GetBytes("Stueck ");
+                    byte[] zweites = System.Text.Encoding.UTF8.GetBytes("eins und zwei");
+                    SchreibeKopf(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+                    SchreibeKopf(stream, erstes.Length.ToString("x") + "\r\n");
+                    stream.Write(erstes, 0, erstes.Length);
+                    SchreibeKopf(stream, "\r\n" + zweites.Length.ToString("x") + "\r\n");
+                    stream.Write(zweites, 0, zweites.Length);
+                    SchreibeKopf(stream, "\r\n0\r\n\r\n");
+                }
+                else if (startZeile.StartsWith("POST /echo"))
+                {
+                    var puffer = new byte[laenge];
+                    int gelesen = 0;
+                    while (gelesen < laenge)
+                    {
+                        int n = stream.Read(puffer, gelesen, laenge - gelesen);
+                        if (n <= 0) break;
+                        gelesen += n;
+                    }
+                    postKoerper = System.Text.Encoding.UTF8.GetString(puffer, 0, gelesen);
+                    SchreibeAntwort(stream, "200 OK", System.Text.Encoding.UTF8.GetBytes("Empfangen: " + postKoerper));
+                }
+            }
+        });
+
+        var (exit, outText, errText) = TestHost.Run(archive!, new[] { port.ToString() });
+        if (!server.Wait(5000)) return Fail("Der C#-HTTP-Server hat nicht rechtzeitig geantwortet", "Ausgabe: '" + outText + "' Fehler: '" + errText + "'");
+        listener.Stop();
+        string erwartet = "200\nHallo vom HTTP-Server\nStueck eins und zwei\n200\nEmpfangen: Hallo zurueck\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("POST-Körper beim Server", postKoerper == "Hallo zurueck", "war: '" + postKoerper + "'")
+            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+    }
+
+    /// <summary>Liest roh (byte-weise) bis zur Leerzeile — kein BufferedReader,
+    /// damit nach den Kopfzeilen noch Körper-Bytes im Stream liegen.</summary>
+    private static string LiesBisLeerzeile(System.IO.Stream stream)
+    {
+        var sb = new System.Text.StringBuilder();
+        var puffer = new byte[1];
+        while (true)
+        {
+            int n = stream.Read(puffer, 0, 1);
+            if (n <= 0) break;
+            sb.Append((char)puffer[0]);
+            if (sb.Length >= 4 && sb.ToString(sb.Length - 4, 4) == "\r\n\r\n") break;
+        }
+        return sb.ToString();
+    }
+
+    private static void SchreibeKopf(System.IO.Stream stream, string text)
+    {
+        byte[] bytes = System.Text.Encoding.ASCII.GetBytes(text);
+        stream.Write(bytes, 0, bytes.Length);
+    }
+
+    private static void SchreibeAntwort(System.IO.Stream stream, string status, byte[] koerper)
+    {
+        string kopf = "HTTP/1.1 " + status + "\r\nContent-Type: text/plain\r\nContent-Length: "
+            + koerper.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\r\nConnection: close\r\n\r\n";
+        SchreibeKopf(stream, kopf);
+        stream.Write(koerper, 0, koerper.Length);
     }
 
     private static bool TestAccessError()

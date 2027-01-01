@@ -1001,6 +1001,163 @@ public static class BuiltinIntrinsics
                     "Der angegebene Bereich liegt außerhalb der Zeichenkette.");
             }
         });
+
+        // ---- System.Net.Socket (TCP-Sockets über Handles) -------------------
+        // Socket-Instanz -> Handle (Feld 0) -> offener TCP-Socket. Rohe
+        // VM-Fähigkeiten: Verbinden/Lauschen/Accept/Senden/Empfangen — das
+        // Protokoll (HTTP) liegt in der BCL (System.Net.Http).
+
+        static System.Net.Sockets.Socket SocketVon(VirtualMachine machine, object? wert)
+        {
+            if (wert is HelixInstance instanz && instanz.Fields.Length > 0 && instanz.Fields[0] is int handle)
+            {
+                return machine.SocketAbrufen(handle);
+            }
+            throw new HelixRuntimeException("Socket-Objekt ohne gültiges Handle.");
+        }
+
+        // DualMode: verbindet/bindet je nach Auflösung über IPv4 oder IPv6
+        // ("localhost" löst je nach System auf ::1 oder 127.0.0.1).
+        static System.Net.Sockets.Socket NeuerTcpSocket()
+        {
+            try
+            {
+                var socket = new System.Net.Sockets.Socket(
+                    System.Net.Sockets.AddressFamily.InterNetworkV6,
+                    System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+                socket.DualMode = true;
+                return socket;
+            }
+            catch (System.Net.Sockets.SocketException)
+            {
+                // IPv6 nicht verfügbar: IPv4.
+                return new System.Net.Sockets.Socket(
+                    System.Net.Sockets.AddressFamily.InterNetwork,
+                    System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+            }
+        }
+
+        registry.Register("System.Net.Socket::Connect", 2, (machine, args) =>
+        {
+            string host = (string)args[0]!;
+            int port = (int)args[1]!;
+            try
+            {
+                var socket = NeuerTcpSocket();
+                socket.Connect(host, port);
+                return machine.CreateInstanceWithFields("System.Net.Socket", machine.SocketRegistrieren(socket));
+            }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.SocketException",
+                    $"Verbindung zu '{host}:{port}' fehlgeschlagen: {ex.Message}");
+            }
+        });
+
+        registry.Register("System.Net.Socket::Listen", 1, (machine, args) =>
+        {
+            int port = (int)args[0]!;
+            try
+            {
+                var socket = NeuerTcpSocket();
+                socket.Bind(new System.Net.IPEndPoint(
+                    socket.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
+                        ? System.Net.IPAddress.IPv6Any : System.Net.IPAddress.Any, port));
+                socket.Listen(16);
+                return machine.CreateInstanceWithFields("System.Net.Socket", machine.SocketRegistrieren(socket));
+            }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.SocketException",
+                    $"Lauschen auf Port {port} fehlgeschlagen: {ex.Message}");
+            }
+        });
+
+        registry.Register("System.Net.Socket::LocalPort", 1, (machine, args) =>
+        {
+            var socket = SocketVon(machine, args[0]);
+            try
+            {
+                return socket.LocalEndPoint is System.Net.IPEndPoint ende ? ende.Port : 0;
+            }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.SocketException", ex.Message);
+            }
+        });
+
+        registry.Register("System.Net.Socket::Accept", 1, (machine, args) =>
+        {
+            var socket = SocketVon(machine, args[0]);
+            try
+            {
+                var verbunden = socket.Accept();
+                return machine.CreateInstanceWithFields("System.Net.Socket", machine.SocketRegistrieren(verbunden));
+            }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.SocketException",
+                    "Warten auf eine Verbindung fehlgeschlagen: " + ex.Message);
+            }
+        });
+
+        registry.Register("System.Net.Socket::Send", 4, (machine, args) =>
+        {
+            var socket = SocketVon(machine, args[0]);
+            var puffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
+            int offset = (int)args[2]!;
+            int anzahl = (int)args[3]!;
+            try
+            {
+                var temp = new byte[anzahl];
+                for (int i = 0; i < anzahl; i++) temp[i] = (byte)(int)puffer.Data[offset + i]!;
+                return socket.Send(temp, 0, anzahl, System.Net.Sockets.SocketFlags.None);
+            }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.SocketException", "Senden fehlgeschlagen: " + ex.Message);
+            }
+        });
+
+        registry.Register("System.Net.Socket::Receive", 4, (machine, args) =>
+        {
+            var socket = SocketVon(machine, args[0]);
+            var puffer = (HelixArray)args[1]!;
+            int offset = (int)args[2]!;
+            int anzahl = (int)args[3]!;
+            try
+            {
+                var temp = new byte[anzahl];
+                int gelesen = socket.Receive(temp, 0, anzahl, System.Net.Sockets.SocketFlags.None);
+                for (int i = 0; i < gelesen; i++) puffer.Data[offset + i] = (int)temp[i];
+                return gelesen;
+            }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.SocketException", "Empfangen fehlgeschlagen: " + ex.Message);
+            }
+        });
+
+        registry.Register("System.Net.Socket::SetReceiveTimeout", 2, (machine, args) =>
+        {
+            var socket = SocketVon(machine, args[0]);
+            int millisekunden = (int)args[1]!;
+            try { socket.ReceiveTimeout = millisekunden; }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.SocketException", ex.Message);
+            }
+            return IntrinsicRegistry.VoidResult;
+        });
+
+        registry.Register("System.Net.Socket::Close", 1, (machine, args) =>
+        {
+            int handle = HandleVon(args[0]);
+            try { machine.SocketAbrufen(handle).Dispose(); }
+            catch (HelixRuntimeException) { /* bereits geschlossen — kein Fehler */ }
+            machine.SocketFreigeben(handle);
+            return IntrinsicRegistry.VoidResult;
+        });
     }
 
     /// <summary>Promotiert int/char/double zu double (für die Math-Funktionen).</summary>

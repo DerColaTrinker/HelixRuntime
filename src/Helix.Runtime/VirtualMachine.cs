@@ -173,29 +173,36 @@ public sealed class VirtualMachine
             // try/catch-Blöcke nacheinander in einer Methode funktionieren).
             while (true)
             {
+                HelixThrowSignal signal;
                 try
                 {
                     return RunLoop(frame);
                 }
-                catch (HelixThrowSignal signal)
+                catch (HelixThrowSignal geworfen)
                 {
-                    var handler = FindHandler(frame, signal);
-                    if (handler == null)
-                    {
-                        throw; // dieser Frame fängt nicht – Signal wandert zum Aufrufer
-                    }
-                    frame.Sp = handler.HandlerStackDepth;
-                    frame.Push(signal.Exception);
-                    frame.Pc = handler.HandlerStart;
-                    // Schleifenkopf: Ausführung ab dem Handler fortsetzen.
+                    signal = geworfen;
                 }
-                catch (IntrinsicThrowSignal thrown)
+                catch (IntrinsicThrowSignal intrinsic)
                 {
                     // HCS-Ausnahme aus einem Intrinsic, das über Call/CallVirt
-                    // (Brückenklasse) erreicht wurde — in ein echtes Signal
-                    // umwandeln, damit HCS-Catches sie fangen können.
-                    ThrowFromOpcode(thrown.Exception, frame);
+                    // (Brückenklasse) erreicht wurde: in ein echtes Signal
+                    // umwandeln und im SELBEN Durchlauf durch die Handler-
+                    // Suche schicken. Ein Wurf aus dem catch heraus würde
+                    // diesen Frame überspringen und direkt beim Aufrufer
+                    // landen — der catch der aktuellen Methode würde nie
+                    // gefragt (Intrinsic-Ausnahmen wären nie fangbar).
+                    signal = BuildThrowSignal(intrinsic.Exception, frame);
                 }
+
+                var handler = FindHandler(frame, signal);
+                if (handler == null)
+                {
+                    throw signal; // dieser Frame fängt nicht – Signal wandert zum Aufrufer
+                }
+                frame.Sp = handler.HandlerStackDepth;
+                frame.Push(signal.Exception);
+                frame.Pc = handler.HandlerStart;
+                // Schleifenkopf: Ausführung ab dem Handler fortsetzen.
             }
         }
         finally
@@ -934,7 +941,12 @@ public sealed class VirtualMachine
         => new(CreateRuntimeException(typeName, message));
 
     /// <summary>Löst das Werfen einer Ausnahme aus (mit Trace-Erfassung).</summary>
-    private void ThrowFromOpcode(HelixInstance exception, Frame frame)
+    /// <summary>
+    /// Baut das Signal für einen Wurf (Trace erfassen + stackTrace-Feld am
+    /// Ausnahmeobjekt vermerken), wirft aber noch nicht — so kann der
+    /// Aufrufer das Signal durch die eigene Handler-Suche schicken.
+    /// </summary>
+    private HelixThrowSignal BuildThrowSignal(HelixInstance exception, Frame frame)
     {
         var trace = CaptureTrace(frame, frame.LastInstrStart);
 
@@ -958,7 +970,13 @@ public sealed class VirtualMachine
             }
         }
 
-        throw new HelixThrowSignal(exception, frame, frame.LastInstrStart, trace);
+        return new HelixThrowSignal(exception, frame, frame.LastInstrStart, trace);
+    }
+
+    /// <summary>Wirft eine HCS-Ausnahme aus dem Opcode-Kontext heraus.</summary>
+    private void ThrowFromOpcode(HelixInstance exception, Frame frame)
+    {
+        throw BuildThrowSignal(exception, frame);
     }
 
     /// <summary>Erfasst die Aufrufkette (innerste Frame zuerst).</summary>
@@ -1234,6 +1252,34 @@ public sealed class VirtualMachine
             return; // bereits geschlossen — kein Fehler
         _offeneDateien[handle].Dispose();
         _offeneDateien[handle] = null!;
+    }
+
+    // ---- Sockets (rohe Handles für System.Net.Socket) ----------------------
+
+    private readonly Dictionary<int, System.Net.Sockets.Socket> _offeneSockets = new();
+    private int _nächsterSocketHandle = 1;
+
+    /// <summary>Registriert einen Socket und liefert das Handle.</summary>
+    internal int SocketRegistrieren(System.Net.Sockets.Socket socket)
+    {
+        int handle = _nächsterSocketHandle;
+        _nächsterSocketHandle = _nächsterSocketHandle + 1;
+        _offeneSockets[handle] = socket;
+        return handle;
+    }
+
+    /// <summary>Liefert den offenen Socket zu einem Handle.</summary>
+    internal System.Net.Sockets.Socket SocketAbrufen(int handle)
+    {
+        if (!_offeneSockets.TryGetValue(handle, out var socket) || socket == null)
+            throw new HelixRuntimeException($"Ungültiger Socket-Handle {handle} (bereits geschlossen?).");
+        return socket;
+    }
+
+    /// <summary>Gibt den Handle frei (idempotent — doppeltes Schließen ist kein Fehler).</summary>
+    internal void SocketFreigeben(int handle)
+    {
+        _offeneSockets.Remove(handle);
     }
 
     /// <summary>

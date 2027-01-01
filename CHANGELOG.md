@@ -139,6 +139,29 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   `IEnumerator<JsonValue>`, nicht die rohe Definition) —
   `SubstituteType` instanziert rohe generische Definitionen in
   Member-Typen jetzt mit der Umgebungssubstitution.
+- **`System.Net` (Sockets + HTTP):** TCP über rohe VM-Intrinsics
+  (Connect/Listen/Accept/Send/Receive über Handles, DualMode für
+  IPv4/IPv6) — die Protokoll-Ebene liegt komplett in HCS:
+  `Socket` (roh), `TcpClient`/`TcpListener` (Verbindung +
+  Accept), `System.IO.NetworkStream` (vollwertiger Stream — Textleser
+  und rohe Bytes teilen ihn, der Textleser liest ohne Vorausblick) und
+  `System.Net.Http.HttpClient`/`HttpResponse` (HTTP/1.1 GET/POST mit
+  Content-Length, chunked Transfer-Encoding und Antworten ohne
+  Längenangabe; `Connection: close` pro Anfrage; UTF-8-Kodierung in
+  beide Richtungen; `SocketException` bei Fehlern). BCL jetzt 122
+  Klassen. Damit verbunden drei langfristige Bugs, die erst der
+  Netzwerk-Alltag aufdeckte: (1) Intrinsic-Ausnahmen waren nie per
+  `catch` fangbar — der Wurf aus dem IntrinsicThrowSignal-catch heraus
+  übersprang die Handler-Suche des aktuellen Frames; jetzt durchlaufen
+  beide Signal-Arten denselben Handler-Durchlauf. (2) `break`/`continue`
+  führten ALLE finallys des Stapels aus — auch solche, die der Sprung
+  gar nicht verlässt (`using { while { break } }` schloss die
+  Verbindung mitten im Lesen); jetzt werden nur die finallys innerhalb
+  des Sprungziels ausgeführt, und `continue` springt wieder zu dessen
+  eigenem Ziel. (3) out/ref-Desugaring funktionierte nur, wenn
+  OutRef<T> aus dem Quellcode kam — bei Bibliotheks-Archiven war die
+  Box-Instanz beim Binden der Parameter noch eine leere Shell; das
+  Value-Feld wird jetzt nach dem Füllen der Instanzen nachgetragen.
 
 ## 1.0.0 — erste vollständige Version
 

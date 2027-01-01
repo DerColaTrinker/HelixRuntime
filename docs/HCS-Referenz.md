@@ -38,13 +38,14 @@ Projektstruktur siehe [CLI.md](CLI.md), für die Innenseite des Systems
 24. [Ausdrucksbäume — Expression<T>](#ausdrucksbäume--expressiont)
 25. [Erweiterungsmethoden — extension class](#erweiterungsmethoden--extension-class)
 26. [JSON — JsonReader und JsonWriter](#json--jsonreader-und-jsonwriter)
-27. [String-Interpolation](#string-interpolation)
-28. [Ausnahmen](#ausnahmen)
-29. [using — Ressourcen automatisch freigeben](#using--ressourcen-automatisch-freigeben)
-30. [Wert- und Referenzsemantik](#wert-und-referenzsemantik)
-31. [Basisklassenbibliothek (BCL)](#basisklassenbibliothek-bcl)
-32. [Reflection](#reflection)
-33. [Bewusst nicht in v1](#bewusst-nicht-in-v1)
+27. [Netzwerk — Sockets, TcpClient, TcpListener, HttpClient](#netzwerk--sockets-tcpclient-tcplistener-httpclient)
+28. [String-Interpolation](#string-interpolation)
+29. [Ausnahmen](#ausnahmen)
+30. [using — Ressourcen automatisch freigeben](#using--ressourcen-automatisch-freigeben)
+31. [Wert- und Referenzsemantik](#wert-und-referenzsemantik)
+32. [Basisklassenbibliothek (BCL)](#basisklassenbibliothek-bcl)
+33. [Reflection](#reflection)
+34. [Bewusst nicht in v1](#bewusst-nicht-in-v1)
 
 ---
 
@@ -1033,6 +1034,66 @@ if (wert is JsonArray zahlen)
     var große = zahlen.Where(v => ((JsonNumber)v).Value > 100);
 }
 ```
+
+## Netzwerk — Sockets, TcpClient, TcpListener, HttpClient
+
+TCP mit einem Blocking-Modell (passt zur single-threaded VM). Die VM
+stellt nur rohe Socket-Intrinsics (Verbinden, Lauschen, Accept,
+Senden, Empfangen über Handles) — alles Protokoll liegt in der BCL.
+
+### Socket — die rohe Basis
+
+```hx
+Socket verbindung = Socket.Connect("127.0.0.1", 8080);   // wirft SocketException
+Socket lauscher = Socket.Listen(0);                      // 0 = Port automatisch
+int port = lauscher.LocalPort();
+Socket verbunden = lauscher.Accept();                    // blockiert
+int gesendet = verbindung.Send(daten, 0, daten.Length);
+int gelesen = verbindung.Receive(puffer, 0, puffer.Length);  // 0 = Verbindung zu
+verbindung.SetReceiveTimeout(5000);                      // ms, 0 = unbegrenzt
+verbindung.Close();
+```
+
+### TcpClient und TcpListener
+
+```hx
+using (TcpClient client = new TcpClient("localhost", 8080))
+{
+    NetworkStream stream = client.GetStream();
+    TextStreamWriter writer = new TextStreamWriter(stream);
+    writer.WriteLine("Hallo");
+    TextStreamReader reader = new TextStreamReader(stream);
+    string? antwort = reader.ReadLine();
+}
+
+TcpListener server = new TcpListener(8080);   // Port 0 = automatisch
+TcpClient client = server.AcceptTcpClient();  // blockiert
+server.Stop();
+```
+
+Der `NetworkStream` ist ein vollwertiger `Stream` — Textleser/-schreiber
+und rohe Byte-Aufrufe dürfen denselben Stream teilen (der Textleser liest
+byte-weise ohne Vorausblick).
+
+### HttpClient — HTTP/1.1 (GET und POST)
+
+```hx
+HttpResponse antwort = HttpClient.Get("http://localhost:8080/api");
+Console.WriteLine(antwort.StatusCode);          // 200
+Console.WriteLine(antwort.ReasonPhrase);        // "OK"
+Console.WriteLine(antwort.GetHeader("Content-Type"));
+Console.WriteLine(antwort.Body);                // UTF-8 dekodiert
+Console.WriteLine(antwort.BodyBytes.Length);    // roh
+
+HttpResponse echo = HttpClient.Post("http://localhost:8080/echo",
+    "application/json", "{\"name\":\"Anna\"}");
+```
+
+Gelesen werden Antworten mit `Content-Length`, **chunked**
+Transfer-Encoding und ohne Längenangabe (bis zur Verbindungsschließung).
+Jede Anfrage baut ihre eigene Verbindung auf und schließt sie
+(`Connection: close`); Fehler werfen `SocketException`. Nur
+`http://`-URLs (kein TLS in dieser Version).
 
 ## String-Interpolation
 

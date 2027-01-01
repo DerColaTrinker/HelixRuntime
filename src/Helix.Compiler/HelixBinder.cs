@@ -127,6 +127,26 @@ public sealed class HelixBinder
         // entstanden sind (z. B. Feldtyp in früher deklarierter Klasse),
         // bekommen jetzt ihre Member.
         TypeSymbol.FillPendingInstances();
+
+        // out/ref-Desugaring nachziehen: Parameter-Typen wurden während der
+        // Deklarationsphase gebunden — damals war die OutRef<T>-Box aus einer
+        // externen Bibliothek noch eine leere Instanz-Shell (ImportExternal-
+        // Members lief erst danach), ihr Value-Feld war also nicht auflösbar.
+        // Jetzt sind die Felder da — das Rewriting der Body-Zugriffe (im
+        // Binden der Rümpfe) braucht das Feld.
+        foreach (var type in _internalTypes)
+        {
+            foreach (var methode in type.Methods)
+            {
+                foreach (var param in methode.Parameters)
+                {
+                    if (param.IsOutRef && param.OutRefValueField is null)
+                    {
+                        param.OutRefValueField = param.Type.Fields.FirstOrDefault(f => f.Name == "value");
+                    }
+                }
+            }
+        }
         ValidateOverrides();
         BindBodies();
         FindEntryPoint();
