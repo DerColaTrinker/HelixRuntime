@@ -35,8 +35,11 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   Member, Call, Invoke, Index, New, NewArray, TypeBinary, Lambda — alle
   unveränderlich mit get-only Properties; `ExpressionFormatter.Format`
   liefert die Debug-Ansicht. Erfasste Variablen erscheinen .NET-artig
-  als Member über die Display-Constant. `Compile()` (Baum → Delegat)
-  und Blockkörper sind bewusst noch nicht dabei (HX2186/HX2187).
+  als Member über die Display-Constant. **`Compile()`** übersetzt den
+  Baum einmal in HCS-Bytecode (das Laufzeit-Äquivalent zum LambdaCompiler
+  mit Reflection.Emit); der Delegat läuft mit voller VM-Performance,
+  erfasste Variablen bleiben live. Blockkörper (HX2187) und
+  verschachtelte Lambda-Bäume sind noch nicht dabei.
   Basis für O/R-Mapper und Code-Generierung.
 
 ### Standardbibliothek

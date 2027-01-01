@@ -7,14 +7,16 @@ namespace System.Linq.Expressions
         private Expression target;
         private string methodName;
         private Expression[] arguments;
+        private string declaringTypeName;
 
         public CallExpression(Expression target, string methodName, Expression[] arguments,
-            ExpressionType nodeType, string typeName)
+            string declaringTypeName, ExpressionType nodeType, string typeName)
             : base(nodeType, typeName)
         {
             this.target = target;
             this.methodName = methodName;
             this.arguments = arguments;
+            this.declaringTypeName = declaringTypeName;
         }
 
         public Expression Target
@@ -32,6 +34,12 @@ namespace System.Linq.Expressions
         public Expression[] Arguments
         {
             get { return this.arguments; }
+        }
+
+        /// Die Klasse der Methode (null bei instanzlichen Aufrufen).
+        public string DeclaringTypeName
+        {
+            get { return this.declaringTypeName; }
         }
     }
 }

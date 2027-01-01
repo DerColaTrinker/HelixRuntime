@@ -699,6 +699,16 @@ public static class BuiltinIntrinsics
 
         // ---- System.Int32 ------------------------------------------------
 
+        // ---- System.Linq.Expressions (Compile: Baum -> HCS-Bytecode) ----
+        // Das Laufzeit-Äquivalent zum LambdaCompiler: Der Baum wird einmal
+        // in eine synthetische RuntimeMethod übersetzt; der Delegat läuft
+        // danach mit voller VM-Performance.
+        registry.Register("System.Linq.Expressions.Expression<T>::Compile", 1, (machine, args) =>
+        {
+            var compiler = new RuntimeTreeCompiler(machine);
+            return compiler.Kompilieren((HelixInstance)args[0]!);
+        });
+
         // ---- System.Math (Gleitkomma – rohe VM-Fähigkeiten) --------
         registry.Register("System.Math::Sqrt", 1, (_, args) => Math.Sqrt(AsDoubleArg(args[0])));
         registry.Register("System.Math::Pow", 2, (_, args) =>

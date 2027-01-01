@@ -12,6 +12,12 @@ public sealed class RuntimeField
     /// <summary>Slot im Feld-Array der Instanz (bei Instanzfeldern).</summary>
     public int Slot { get; }
 
+    /// <summary>
+    /// Der Konstanten-Wert (enum-Konstanten und const-Felder); null bei
+    /// normalen Feldern. Slot ist dann -1 (kein Speicherplatz).
+    /// </summary>
+    public object? Constant { get; set; }
+
     /// <summary>Slot im statischen Speicher des Typs (bei statischen Feldern).</summary>
     public int StaticSlot { get; }
 

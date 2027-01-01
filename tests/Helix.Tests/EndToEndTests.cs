@@ -57,6 +57,7 @@ public static class EndToEndTests
         tests.Add(("LINQ-Erweiterungen (System.Linq)", TestLinqExtensions));
         tests.Add(("LINQ: OrderBy/ThenBy + Mengen-Operationen", TestLinqSortAndSets));
         tests.Add(("Expression-Bäume (Expression<T>)", TestExpressionTrees));
+        tests.Add(("Expression.Compile() (Baum -> Delegat)", TestExpressionCompile));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
@@ -2915,6 +2916,51 @@ public static class EndToEndTests
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "true\n1\nx\ntrue\n(x) => ((x > 5) && (x < 100))\nAlter\ntrue\ntrue\n"
             + "(n) => ((n > 0) ? positiv : sonst)\n(s) => (s.Length * 2)\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestExpressionCompile()
+    {
+        // Compile(): Der Baum wird einmal in HCS-Bytecode übersetzt (das
+        // Laufzeit-Äquivalent zum LambdaCompiler in .NET); der Delegat läuft
+        // mit voller VM-Performance. Erfasste Variablen bleiben live sichtbar
+        // (Member-Zugriff über die Display-Instanz).
+        string source = """
+            using System;
+            using System.Linq.Expressions;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    static int Main()
+                    {
+                        Expression<Func<int, bool>> pruefung = x => x > 5 && x < 100;
+                        Func<int, bool> istGueltig = pruefung.Compile();
+                        Console.WriteLine(istGueltig(10));
+                        Console.WriteLine(istGueltig(3));
+                        Console.WriteLine(istGueltig(150));
+
+                        Expression<Func<int, int>> verdoppelt = n => n * 2 + 1;
+                        Func<int, int> rechne = verdoppelt.Compile();
+                        Console.WriteLine(rechne(20));
+
+                        int grenzwert = 30;
+                        Expression<Func<int, bool>> filter = n => n > grenzwert;
+                        Func<int, bool> gefiltert = filter.Compile();
+                        Console.WriteLine(gefiltert(50));
+                        grenzwert = 100;
+                        Console.WriteLine(gefiltert(50));
+                        return 0;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "true\nfalse\nfalse\n41\ntrue\nfalse\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

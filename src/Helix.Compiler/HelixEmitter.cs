@@ -2107,8 +2107,8 @@ public sealed class HelixEmitter
                 break;
 
             case ThisExpressionSyntax:
-                // this im Baum: Constant der Display-Instanz (trägt this0).
-                EmitClosureConstant(code, lambdaMethode);
+                // this im Baum: die this0-Kette (die Umgebung-Instanz).
+                EmitEnvironmentThis(code, lambdaMethode);
                 break;
 
             case MemberAccessExpressionSyntax memberAccess:
@@ -2256,20 +2256,32 @@ public sealed class HelixEmitter
             code.U16((ushort)paramSlots[parameterLocal.Slot - 1]);
             return;
         }
-        string? memberName = null;
-        if (identifier.BoundSymbol is FieldSymbol feld) { memberName = feld.Name; }
-        if (identifier.BoundSymbol is LocalSymbol local && local.CapturedField != null) { memberName = local.CapturedField.Name; }
-        if (memberName == null) return;
-
-        // Member über die Display-Instanz (wie .NET: Constant des Closure-Objekts).
-        EmitClosureConstant(code, lambdaMethode);
-        code.Op(HelixOpCode.LdcStr);
-        code.U32(AddString(memberName));
-        EmitExpressionTypeArg("MemberAccess", code);
-        code.Op(HelixOpCode.LdcStr);
-        code.U32(AddString(identifier.BoundType?.FullName ?? "object"));
-        code.Op(HelixOpCode.NewObj);
-        code.U32(AddMethodRef(ExpressionCtor("MemberExpression")));
+        // Implizites this-Feld: die this0-Kette (das Feld liegt auf der
+        // UMGEBUNGS-Instanz, nicht auf der Display-Klasse).
+        if (identifier.BoundSymbol is FieldSymbol feld)
+        {
+            EmitEnvironmentThis(code, lambdaMethode);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(feld.Name));
+            EmitExpressionTypeArg("MemberAccess", code);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(identifier.BoundType?.FullName ?? "object"));
+            code.Op(HelixOpCode.NewObj);
+            code.U32(AddMethodRef(ExpressionCtor("MemberExpression")));
+            return;
+        }
+        // Erfasste Variable: Feld der Display-Klasse (wie .NET: Closure-Feld).
+        if (identifier.BoundSymbol is LocalSymbol local && local.CapturedField != null)
+        {
+            EmitClosureConstant(code, lambdaMethode);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(local.CapturedField.Name));
+            EmitExpressionTypeArg("MemberAccess", code);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(identifier.BoundType?.FullName ?? "object"));
+            code.Op(HelixOpCode.NewObj);
+            code.U32(AddMethodRef(ExpressionCtor("MemberExpression")));
+        }
     }
 
     /// <summary>Das Ziel eines Aufrufs im Baum: null (statisch), Constant der
@@ -2284,7 +2296,9 @@ public sealed class HelixEmitter
         }
         if (invocation.BoundImplicitThisCall)
         {
-            EmitClosureConstant(code, lambdaMethode);
+            // this der Umgebung (this0-Kette) — die Methode liegt auf der
+            // Umgebung-Klasse, nicht auf der Display-Klasse.
+            EmitEnvironmentThis(code, lambdaMethode);
             return;
         }
         if (invocation.Receiver is MemberAccessExpressionSyntax memberAccess)
@@ -2318,6 +2332,8 @@ public sealed class HelixEmitter
             code.Op(HelixOpCode.LdcStr);
             code.U32(AddString(aufruf.Name));
             EmitTreeArguments(invocation.Arguments, code, recordLine, lambdaMethode, paramSlots);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(aufruf.Owner.FullName));
             EmitExpressionTypeArg("Call", code);
             code.Op(HelixOpCode.LdcStr);
             code.U32(AddString(invocation.BoundType?.FullName ?? "object"));
@@ -2343,6 +2359,21 @@ public sealed class HelixEmitter
             EmitTreeExpression(argumente[i], code, recordLine, lambdaMethode, paramSlots);
             code.Op(HelixOpCode.StElem);
         }
+    }
+
+    /// <summary>Lädt das this der UMGEBUNG: die this0-Kette der Display-Instanz
+    /// (das Closure-Objekt trägt das ursprüngliche this in this0).</summary>
+    private void EmitEnvironmentThis(CodeBuffer code, MethodSymbol lambdaMethode)
+    {
+        EmitClosureConstant(code, lambdaMethode);
+        var umgebungTyp = lambdaMethode.Owner.FindField("this0")?.Type.FullName ?? "object";
+        code.Op(HelixOpCode.LdcStr);
+        code.U32(AddString("this0"));
+        EmitExpressionTypeArg("MemberAccess", code);
+        code.Op(HelixOpCode.LdcStr);
+        code.U32(AddString(umgebungTyp));
+        code.Op(HelixOpCode.NewObj);
+        code.U32(AddMethodRef(ExpressionCtor("MemberExpression")));
     }
 
     /// <summary>Constant-Knoten mit der Display-Instanz als Wert (Target für erfasste

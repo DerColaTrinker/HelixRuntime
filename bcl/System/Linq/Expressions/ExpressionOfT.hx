@@ -11,5 +11,12 @@ namespace System.Linq.Expressions
             : base(parameters, body, nodeType, typeName)
         {
         }
+
+        /// <summary>
+        /// Kompiliert den Baum in einen aufrufbaren Delegaten. Der Compiler
+        /// erzeugt bei diesem Aufruf HCS-Bytecode aus dem Baum (einmalig);
+        /// der Delegat läuft danach mit voller VM-Performance.
+        /// </summary>
+        public extern T Compile();
     }
 }

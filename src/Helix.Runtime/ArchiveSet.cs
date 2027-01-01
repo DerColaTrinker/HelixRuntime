@@ -267,6 +267,26 @@ public sealed class ArchiveSet : IDisposable
     }
 
     /// <summary>Baut eine RuntimeType aus einer Typdefinition.</summary>
+    /// <summary>
+    /// Stellt einen synthetischen Runtime-Typ bereit (Container für zur
+    /// Laufzeit erzeugten Bytecode — das HCS-Äquivalent zur DynamicMethod
+    /// aus System.Reflection.Emit). Die Referenz-Tabellen werden nachträglich
+    /// vom RuntimeTreeCompiler erweitert.
+    /// </summary>
+    public RuntimeType EnsureSyntheticType(string fullName)
+    {
+        if (_types.TryGetValue(fullName, out var cached)) return cached;
+        var type = new RuntimeType(fullName, TypeFlags.Sealed | TypeFlags.Public)
+        {
+            Strings = Array.Empty<string>(),
+            TypeRefs = Array.Empty<string>(),
+            MethodRefTable = Array.Empty<MethodRefEntry>(),
+            FieldRefTable = Array.Empty<FieldRefEntry>(),
+        };
+        _types[fullName] = type;
+        return type;
+    }
+
     private RuntimeType BuildType(TypeDefinition definition)
     {
         var type = new RuntimeType(definition.FullName, definition.Flags)
@@ -297,7 +317,16 @@ public sealed class ArchiveSet : IDisposable
         foreach (var fieldDef in definition.Fields)
         {
             bool isConst = fieldDef.Flags.HasFlag(MemberFlags.Const);
-            if (isConst) continue; // const-Felder haben keinen Speicherplatz
+            if (isConst)
+            {
+                // const-Felder (enum-Konstanten!) tragen ihren Wert als
+                // Konstante — kein Speicherplatz, aber per Name auffindbar.
+                type.Fields.Add(new RuntimeField(fieldDef.Name, fieldDef.TypeRef, fieldDef.Flags, type, -1, -1)
+                {
+                    Constant = fieldDef.Constant,
+                });
+                continue;
+            }
 
             int slot = -1, staticSlotOf = -1;
             if (fieldDef.Flags.HasFlag(MemberFlags.Static))

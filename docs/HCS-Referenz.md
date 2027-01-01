@@ -720,11 +720,30 @@ Debug-Ansicht.
 ebenso. Mutations-Sichtbarkeit bleibt erhalten (die Constant trägt die
 Display-Instanz, nicht den Wert).
 
+**Compile():** `Compile()` übersetzt den Baum **einmal in HCS-Bytecode**
+(das Laufzeit-Äquivalent zum LambdaCompiler in .NET, der per
+Reflection.Emit IL erzeugt) und liefert einen aufrufbaren Delegaten —
+danach läuft er mit voller VM-Performance:
+
+```hx
+Expression<Func<int, bool>> pruefung = x => x > 5 && x < 100;
+Func<int, bool> istGueltig = pruefung.Compile();
+istGueltig(10);          // true
+istGueltig(3);           // false
+
+int grenzwert = 30;
+Expression<Func<int, bool>> filter = n => n > grenzwert;
+Func<int, bool> gefiltert = filter.Compile();
+gefiltert(50);           // true
+grenzwert = 100;
+gefiltert(50);           // false — erfasste Variablen bleiben live
+```
+
 **Grenzen in dieser Version:**
 - Nur Ausdruckskörper (`x => x > 5`); Blockkörper werden mit HX2187
   abgelehnt
-- `Compile()` (Baum → aufrufbarer Delegat) existiert noch nicht — der
-  Baum ist rein inspizierbar (Basis für spätere Code-Generierung)
+- Verschachtelte Lambda-Bäume (`Expression<Func<...>>` im Körper) werden
+  noch nicht unterstützt
 - Die Typparameter-Inferenz leitet `T` nicht aus Lambda-Körpern ab:
   `Test(x => x > 5)` braucht `Test<int>(x => x > 5)` (wie in C#)
 
