@@ -3,7 +3,7 @@
 Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased (2.0 in Arbeit)
+## 2.0.0 — 2027-01-02
 
 ### Sprache
 
@@ -86,7 +86,7 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   **Struct-Gleichheit automatisch (records-Stil):** Structs ohne eigene
   Operatoren bekommen `op_Equality`/`op_Inequality` vom Binder generiert
   (Feld-für-Feld-Vergleich, Property-Backings zählen mit) — `==`/`!=`
-  funktionieren damit ohne manuelle Operatoren.
+  funktionieren damit ohne manuelle Operatoren. BCL jetzt 128 Klassen.
 - **LINQ-Schnellpfade für `Count()`/`Last()`:** Auf einer `List<T>` sind
   beide O(1) (Count-Property bzw. Indexer statt kompletter Durchläufe —
   `Last()` auf 100k Elementen: ~300 ms -> ~0 ms); für alle anderen

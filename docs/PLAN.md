@@ -40,7 +40,7 @@ echte Programme schreiben, testen, dokumentieren und debuggen lassen.
 ├────────────────────────────────────────────────────────────────┤
 │  Compiler                       Runtime                        │
 │  Lexer → Parser → Binder →      VM: Interpreter, Heap + GC,    │
-│  Emitter                        Ausnahmen, Debugger, 109       │
+│  Emitter                        Ausnahmen, Debugger, 141       │
 │                                 Intrinsics                     │
 ├────────────────────────────────────────────────────────────────┤
 │  .hxa-Archiv (ZIP): Manifest · .hxt-Typdefinitionen · Quellen   │
@@ -115,13 +115,16 @@ Mark-and-Sweep, stop-the-world, Schwellwert-triggered + `GC.Collect()`.
 Roots: lokale Slots aller Frames, statische Felder, Delegat-Targets,
 Debugger-Frames. Iteratives Marking (keine Rekursionsgrenze).
 
-## 7. Intrinsics (109, nur Irreduzibles)
+## 7. Intrinsics (141, nur Irreduzibles)
 
 Konsole · String-Rohoperationen (`Length`/`get_Item`/`Substring`) ·
 Zahlen-Parsing/Formatierung · `Math.Sqrt/Pow` · `GC.Collect` ·
 `Environment.Exit` · `Object.GetType` · Random · Datei-/Ordner-
 Operationen · Datei-Handles (FileStream) · `Path` · Datum/Zeit
-(Ticks + Formatierung) · Delegat-Info · Reflection-Metadaten.
+(Ticks + Formatierung) · Delegat-Info · Reflection-Metadaten ·
+Sockets (Connect/Listen/Accept/Send/Receive) · Prozess-Start ·
+Generatoren (yield) · `Environment.GetEnvironmentVariable/GetOsName` ·
+`Console.ReadKey` · `Stopwatch.GetTimestamp`.
 
 **Bewusst migriert zu HCS:** `ToUpper/ToLower/Contains/IndexOf/Replace/
 Trim/StartsWith/EndsWith/Split/CompareTo`, `char.Is*`, `Math.Abs/Floor/
@@ -191,7 +194,7 @@ JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
 
 ## 10. Qualitätsstandards (etabliert)
 
-- **Tests**: 59 End-to-End-Tests (eigener Runner ohne NuGet) — jede
+- **Tests**: 80 End-to-End-Tests (eigener Runner ohne NuGet) — jede
   Sprach- und BCL-Änderung kommt mit einem Test
 - **Konventionen**: Bezeichner englisch, Kommentare und Fehlermeldungen
   deutsch; ein Typ pro Datei (BCL); HCS-Dateien unter `bcl/` bzw. `src/`

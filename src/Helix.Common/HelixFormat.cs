@@ -49,5 +49,5 @@ public static class HelixFormat
     public const string CoreLibName = "core";
 
     /// <summary>Versionsangabe der Toolchain (für Manifest und CLI).</summary>
-    public const string ToolVersion = "1.0.0";
+    public const string ToolVersion = "2.0.0";
 }

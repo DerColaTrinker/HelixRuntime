@@ -200,6 +200,14 @@ public static class TestCommand
                 tests.RemoveAll(t => !t.Name.Contains(filter, StringComparison.Ordinal));
             }
 
+            // Isolation: Jeder Test läuft in einer EIGENEN VM (Timeout-
+            // Sicherheit, Crash-Isolation) — ein Hinweis, der vor
+            // testübergreifendem statischen Zustand warnt.
+            if (tests.Count > 0)
+            {
+                Console.WriteLine("Jeder Test läuft in einer eigenen VM — statischer Zustand wird nicht zwischen Tests geteilt.");
+            }
+
             // 2) Ignorierte Tests melden.
             int übersprungen = 0;
             foreach (var (name, grund) in ignorierte)
