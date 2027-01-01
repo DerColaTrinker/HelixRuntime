@@ -32,6 +32,18 @@ public sealed class ClassDeclarationSyntax : SyntaxNode
     /// <summary>Geschriebener Basisklassenname oder null.</summary>
     public string? BaseName { get; set; }
 
+    /// <summary>
+    /// Erweiterungsklasse: Geschriebener Empfänger-Typ ("string" in
+    /// "extension class X(string stg)") oder null.
+    /// </summary>
+    public TypeSyntax? ExtensionReceiverType { get; set; }
+
+    /// <summary>Erweiterungsklasse: Geschriebener Empfänger-Name ("stg").</summary>
+    public string? ExtensionReceiverName { get; set; }
+
+    /// <summary>true, wenn "extension" als Klassen-Modifikator geschrieben wurde.</summary>
+    public bool IsExtension => Modifiers.Any(m => m.Kind == HelixTokenKind.ExtensionKw);
+
     /// <summary>Geschriebene Interface-Namen ("class X : Base, I1, I2").</summary>
     public List<string> InterfaceNames { get; } = new();
 

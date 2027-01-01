@@ -135,8 +135,8 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | Feature | Ansatz | Status |
 |---|---|---|
 | **Capturing-Lambdas (Closures)** | Display-Klassen (`__Closure_N`), Lambda = Instanz-Methode, Delegat-Target = Instanz; `this0`-Feld; Parameter-Kopien im Prolog | ✅ erledigt |
-| **Erweiterungsmethoden** | `public extension class X(string stg)` — Primary-Constructor-Stil, Empfänger = Parameter 0, Lowering zu statischem Call | geplant |
-| **LINQ-Stil-APIs** (`Wo/Wandle/Erste/Anzahl`) | Erweiterungsmethoden + Closures + `Func` | geplant |
+| **Erweiterungsmethoden** | `public extension class X(string stg)` — Primary-Constructor-Stil, Empfänger = Parameter 0, Lowering zu statischem Call | ✅ erledigt |
+| **LINQ-Stil-APIs** (`First/Where/Select/Count/…`) | `System.Linq.EnumerableExtensions` als extension-Klasse auf `IEnumerable<T>` (eager) | ✅ erledigt |
 | **`out`-Parameter** | Slot-Referenzen in der VM; `TryGetValue`-Pattern | geplant |
 | **`?.` und `??`** | Desugaring im Binder | geplant |
 | **`is`-Muster** (`if (x is Hund h)`) | Prüfen + Casten in einem; nutzt bestehende `is`-Maschinerie | geplant |
@@ -146,9 +146,9 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | **Paketmanager** (`helix add`) | Basiert auf `.lib.hxa` + Manifest-Dependencies; Bytecode-Verifikation beim Laden | geplant |
 | Test-Runner: `--filter` | CLI-Ausbau | geplant |
 
-Reihenfolge: Closures ✅ → Erweiterungsmethoden → LINQ-Stil-APIs → JSON
-→ `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start` →
-Paketmanager.
+Reihenfolge: Closures ✅ → Erweiterungsmethoden ✅ → LINQ-Stil-APIs ✅ →
+JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
+→ Paketmanager.
 
 ### Kleine Restposten (beliebig einschiebbar)
 

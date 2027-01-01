@@ -678,6 +678,64 @@ Func<int, int> addiere = x => x + basis;  // Parameter + Capture gemischt
   einen Delegaten (`NewDelegate`) — zur Laufzeit identisch zu
   Methodengruppen
 
+## Erweiterungsmethoden — extension class
+
+Erweiterungsmethoden fügen bestehenden Typen neue Instanz-Methoden hinzu,
+ohne sie zu ändern. Die Klasse trägt den **Empfänger als Parameter am
+Klassenkopf** (Primary-Constructor-Stil); die Methoden sehen ihn als
+gewöhnliche Variable:
+
+```hx
+public extension class TextErweiterungen(string stg)
+{
+    /// Dreht den Text um.
+    public string Umkehren()
+    {
+        string ergebnis = "";
+        for (int i = stg.Length - 1; i >= 0; i--)
+        {
+            ergebnis = ergebnis + stg[i];
+        }
+        return ergebnis;
+    }
+
+    /// Zusätzliche Parameter sind normale Parameter.
+    public string Wiederhole(int n)
+    {
+        string ergebnis = "";
+        for (int i = 0; i < n; i++) { ergebnis = ergebnis + stg; }
+        return ergebnis;
+    }
+}
+```
+
+```hx
+// Nutzung — wie ein Instanz-Member:
+Console.WriteLine("Helix".Umkehren());       // xileH
+Console.WriteLine(name.Wiederhole(2));        // HelixHelix
+```
+
+Regeln:
+- **`extension` impliziert statisch**: keine Instanzen, keine Felder,
+  Properties oder Konstruktoren (Fehler HX2183–HX2185), keine
+  Basisklasse (HX2181)
+- **Öffentliche Methoden = Erweiterungen**: Der Compiler übersetzt
+  `x.M(a, b)` zu einem statischen Aufruf `M(x, a, b)` (Empfänger =
+  Parameter 0) — keine VM-Änderung
+- **Private Methoden = statische Helfer** ohne Empfänger; sie tauchen
+  nicht in der Extension-Suche auf
+- **Generische Empfänger**: `extension class Sammlung<T>(List<T> liste)`
+  — die Typparameter werden aus dem Empfänger-Typ abgeleitet, auch ohne
+  explizite Angabe (`extension class Seq(IEnumerable<T> quelle)`)
+- **Auffindbarkeit über `using`**: Die extension-Klasse muss per
+  Namespace-Import oder eigener Namespace sichtbar sein
+- **Instanz-Member gewinnen**: Eine echte Methode/Property des Typs
+  schlägt die Erweiterung — kein Shadowing. Ausnahme: `liste.Count()`
+  ruft die Erweiterungsmethode, obwohl eine `Count`-Property existiert
+  (Properties sind keine Aufrufziele — wie in C#)
+- **Auch auf Primitiven und Interfaces**: Empfänger kann `string`,
+  `IEnumerable<T>` (→ System.Linq) oder jeder Klassentyp sein
+
 ## String-Interpolation
 
 ```hx
@@ -833,6 +891,39 @@ Console.WriteLine(dauer.ToString());          // 03:00:00
 | `System.Collections.List<T>` | generische Liste: `Add`, `Count`, Indexer, `Contains`, `RemoveAt`, `Clear`, `GetEnumerator` |
 | `System.Collections.Dictionary<K, V>` | Schlüssel-Wert-Map: `Add`, Indexer (liest/schreibt), `ContainsKey`, `Remove`, `Clear`, `Count` |
 | `System.Collections.Generic.IEnumerable<T>` / `IEnumerator<T>` | foreach-Protokoll |
+
+### System.Linq — Erweiterungen für Sequenzen
+
+`System.Linq.EnumerableExtensions` liefert Erweiterungsmethoden für
+jedes `IEnumerable<T>` (z. B. `List<T>`) — `using System.Linq;` genügt:
+
+| Methode | Beschreibung |
+|---|---|
+| `First()` / `First(predicate)` | erstes (passendes) Element; `InvalidOperationException` bei leerer Sequenz |
+| `FirstOrDefault()` / `FirstOrDefault(predicate)` | erstes (passendes) Element oder Typ-Default (0/null) |
+| `Last()` | letztes Element |
+| `Where(predicate)` | filtert (liefert `List<T>`) |
+| `Select<R>(wandler)` | wandelt um (liefert `List<R>`; Typargument explizit angeben) |
+| `Count()` / `Count(predicate)` | zählt (alle/passende) Elemente |
+| `Any()` / `Any(predicate)` | true, wenn (ein) Element existiert |
+| `All(predicate)` | true, wenn alle Elemente erfüllen |
+| `Contains(item)` | true, wenn enthalten (Vergleich über `Equals`) |
+| `ToList()` / `ToArray()` | kopiert in `List<T>` / `T[]` |
+
+Alle Operationen sind **eager** (List-Ergebnisse) — faule Sequenzen
+(`yield`) folgen in einer späteren Version.
+
+```hx
+using System.Linq;
+
+List<int> zahlen = new List<int>();
+zahlen.Add(5); zahlen.Add(1); zahlen.Add(9);
+
+Console.WriteLine(zahlen.First(x => x > 2));        // 5
+Console.WriteLine(zahlen.Where(x => x > 2).Count()); // 2 — Kette
+List<string> texte = zahlen.Select<string>(x => "n" + x);
+Console.WriteLine(zahlen.All(x => x > 0));           // true
+```
 
 ### Ein-/Ausgabe
 

@@ -53,6 +53,8 @@ public static class EndToEndTests
         tests.Add(("Lambdas (=> Ausdruck/Block)", TestLambdas));
         tests.Add(("Capturing-Lambdas (Closures)", TestCapturingLambdas));
         tests.Add(("Closures in test-Methoden", TestClosuresInTests));
+        tests.Add(("Erweiterungsmethoden (extension class)", TestExtensionClasses));
+        tests.Add(("LINQ-Erweiterungen (System.Linq)", TestLinqExtensions));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
@@ -2604,6 +2606,165 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "1: 3\n2: 120\n3: 8\n4: 10\n5: 7\n6: 42\n7: 30\nALLE OK\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestExtensionClasses()
+    {
+        // Erweiterungsmethoden: Empfänger am Klassenkopf, Lowering zu
+        // statischem Call. Instanz-Member gewinnen, private Methoden sind
+        // statische Helfer, generische Empfänger unifizieren Typparameter.
+        string source = """
+            using System;
+            using Demo.Text;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    static int Main()
+                    {
+                        string name = "Helix";
+                        Console.WriteLine(name.Umkehren());
+                        Console.WriteLine(name.Wiederhole(2));
+                        Console.WriteLine(name.Trennen("-", 2));
+
+                        List<int> zahlen = new List<int>();
+                        zahlen.Add(5); zahlen.Add(1); zahlen.Add(9);
+                        Console.WriteLine(zahlen.Größter());
+                        return 0;
+                    }
+                }
+            }
+
+            namespace Demo.Text
+            {
+                public extension class TextErweiterungen(string stg)
+                {
+                    /// Dreht den Text um.
+                    public string Umkehren()
+                    {
+                        string ergebnis = "";
+                        for (int i = stg.Length - 1; i >= 0; i--)
+                        {
+                            ergebnis = ergebnis + stg[i];
+                        }
+                        return ergebnis;
+                    }
+
+                    /// Wiederholt den Text n-mal.
+                    public string Wiederhole(int n)
+                    {
+                        string ergebnis = "";
+                        for (int i = 0; i < n; i++) { ergebnis = ergebnis + stg; }
+                        return ergebnis;
+                    }
+
+                    /// Trennt den Text nach jeder n-ten Stelle.
+                    public string Trennen(string trenner, int stück)
+                    {
+                        string ergebnis = "";
+                        for (int i = 0; i < stg.Length; i++)
+                        {
+                            if (i > 0 && i % stück == 0) { ergebnis = ergebnis + trenner; }
+                            ergebnis = ergebnis + stg[i];
+                        }
+                        return ergebnis;
+                    }
+
+                    /// Privater Helfer — keine Erweiterung.
+                    private static string Verdoppeln(string s)
+                    {
+                        return s + s;
+                    }
+                }
+
+                public extension class SammlungErweiterungen<T>(List<T> liste)
+                {
+                    /// Größtes Element über die Textdarstellung (Demo).
+                    public T Größter()
+                    {
+                        T größtes = liste[0];
+                        for (int i = 1; i < liste.Count; i++)
+                        {
+                            if (Vergleiche(liste[i], größtes) > 0) { größtes = liste[i]; }
+                        }
+                        return größtes;
+                    }
+
+                    /// Privater Helfer: vergleicht die Textdarstellung.
+                    private static int Vergleiche(T a, T b)
+                    {
+                        string sa = a.ToString();
+                        string sb = b.ToString();
+                        if (sa.Length != sb.Length) { return sa.Length - sb.Length; }
+                        for (int i = 0; i < sa.Length; i++)
+                        {
+                            if (sa[i] != sb[i]) { return sa[i] - sb[i]; }
+                        }
+                        return 0;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "xileH\nHelixHelix\nHe-li-x\n9\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestLinqExtensions()
+    {
+        // System.Linq: Erweiterungen auf IEnumerable<T> — First/FirstOrDefault/
+        // Where/Select/Count/Any/All/Contains/ToList/ToArray/Last, auch
+        // verkettet (Count() gegen die Count-Property, wie in C#).
+        string source = """
+            using System;
+            using System.Linq;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    static int Main()
+                    {
+                        List<int> zahlen = new List<int>();
+                        zahlen.Add(5); zahlen.Add(1); zahlen.Add(9); zahlen.Add(3); zahlen.Add(7);
+
+                        Console.WriteLine(zahlen.First());
+                        Console.WriteLine(zahlen.First(x => x > 4));
+                        Console.WriteLine(zahlen.FirstOrDefault(x => x > 100) == 0);
+
+                        List<int> grosse = zahlen.Where(x => x > 2);
+                        Console.WriteLine(grosse.Count);
+                        Console.WriteLine(grosse.Any(x => x > 8));
+                        Console.WriteLine(zahlen.All(x => x > 0));
+                        Console.WriteLine(zahlen.Contains(9));
+                        Console.WriteLine(zahlen.Contains(99));
+
+                        List<string> texte = zahlen.Select<string>(x => "n" + x);
+                        Console.WriteLine(texte.First());
+
+                        int[] arr = zahlen.ToArray();
+                        Console.WriteLine(arr.Length);
+                        Console.WriteLine(zahlen.Last());
+
+                        List<string> namen = new List<string>();
+                        namen.Add("Anna"); namen.Add("Ben"); namen.Add("Clara");
+                        Console.WriteLine(namen.Where(n => n.Length > 3).Count());
+                        Console.WriteLine(namen.FirstOrDefault(n => n.StartsWith("B")));
+                        return 0;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "5\n5\nfalse\n4\ntrue\ntrue\ntrue\nfalse\nn5\n5\n7\n2\nBen\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

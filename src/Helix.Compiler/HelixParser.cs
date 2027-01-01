@@ -692,6 +692,44 @@ public sealed class HelixParser
         ns.Classes.Add(klasse);
     }
 
+    /// <summary>
+    /// Sammelt Typparameter-Namen aus einem generischen Empfänger-Typ:
+    /// "IEnumerable<T>" deklariert T, "List<List<K>>" deklariert K.
+    /// Qualifizierte Namen (System.String) sind keine Typparameter.
+    /// </summary>
+    private static void SammeleTypparameter(string written, List<string> into)
+    {
+        int lt = written.IndexOf('<');
+        if (lt < 0) return;
+        string argsText = written[(lt + 1)..^1];
+        int tiefe = 0;
+        int start = 0;
+        for (int i = 0; i <= argsText.Length; i++)
+        {
+            if (i < argsText.Length)
+            {
+                if (argsText[i] == '<') { tiefe++; continue; }
+                if (argsText[i] == '>') { tiefe--; continue; }
+                if (argsText[i] != ',' || tiefe > 0) { continue; }
+            }
+            string arg = argsText[start..i].Trim();
+            start = i + 1;
+            if (arg.Length == 0) continue;
+            if (arg.Contains('<'))
+            {
+                SammeleTypparameter(arg, into);
+                continue;
+            }
+            if (arg.Contains('.')) continue; // qualifizierter Typ, kein Typparameter
+            if (arg.EndsWith("[]")) { arg = arg[..^2]; }
+            if (!into.Contains(arg) && arg.Length > 0 && (char.IsLetter(arg[0]) || arg[0] == '_'))
+            {
+                bool allesOk = arg.All(c => char.IsLetterOrDigit(c) || c == '_');
+                if (allesOk) { into.Add(arg); }
+            }
+        }
+    }
+
     private ClassDeclarationSyntax ParseClass()
     {
         var start = Current;
@@ -713,6 +751,23 @@ public sealed class HelixParser
                 break;
             }
             Expect(HelixTokenKind.Gt);
+        }
+
+        // Erweiterungsklasse: Empfänger als Parameter am Klassenkopf —
+        // "extension class Text(string stg)". Die Methoden sehen ihn als
+        // gewöhnlichen Parameter; beim Aufruf liefert ihn der Empfängerwert.
+        if (classDecl.IsExtension && Current.Kind == HelixTokenKind.LParen)
+        {
+            Advance();
+            var receiverType = ParseTypeSyntax();
+            classDecl.ExtensionReceiverType = receiverType;
+            classDecl.ExtensionReceiverName = ExpectIdentifier("Empfängername").Text;
+
+            // Implizite Typparameter: "IEnumerable<T>" deklariert T als
+            // Typparameter der Klasse (C#-14-Stil; explizite "class X<T>"
+            // bleiben natürlich möglich).
+            SammeleTypparameter(receiverType.WrittenName, classDecl.TypeParameters);
+            Expect(HelixTokenKind.RParen);
         }
 
         if (Current.Kind == HelixTokenKind.Colon)
@@ -1814,7 +1869,7 @@ public sealed class HelixParser
         HelixTokenKind.PublicKw or HelixTokenKind.PrivateKw or HelixTokenKind.InternalKw or HelixTokenKind.ProtectedKw
         or HelixTokenKind.StaticKw or HelixTokenKind.VirtualKw or HelixTokenKind.OverrideKw or HelixTokenKind.AbstractKw
         or HelixTokenKind.SealedKw or HelixTokenKind.ReadOnlyKw or HelixTokenKind.ConstKw or HelixTokenKind.ExternKw
-        or HelixTokenKind.TestKw;
+        or HelixTokenKind.TestKw or HelixTokenKind.ExtensionKw;
 
     /// <summary>Steht hier der Anfang einer lokalen Variablendeklaration?</summary>
     private bool IsLocalDeclarationStart()

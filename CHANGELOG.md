@@ -7,6 +7,13 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
 
 ### Sprache
 
+- **Erweiterungsmethoden (`extension class`):** Neue public Methoden
+  auf bestehenden Typen — Empfänger als Parameter am Klassenkopf
+  (`public extension class X(string stg)`), C#-14-Stil. Lowering zu
+  statischem Call (keine VM-Änderung); generische Empfänger
+  (`IEnumerable<T>`) unifizieren Typparameter automatisch; private
+  Methoden sind statische Helfer; Instanz-Member gewinnen vor
+  Erweiterungen; Sichtbarkeit über `using`. Diagnosen HX2181–HX2185.
 - **Capturing-Lambdas (Closures):** Lambdas erfassen äußere Variablen —
   gelesen und geschrieben; Mutationen bleiben außen sichtbar und werden
   zwischen mehreren Lambdas derselben Methode geteilt (.NET-Semantik).
@@ -17,6 +24,20 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   catch-Variablen eingeschlossen. `base` im Lambda-Körper ist nicht
   erlaubt (HX2180). Display-Klassen tauchen weder in `helix doc` noch
   in `System.Reflection.Package.GetTypes()` auf.
+
+### Standardbibliothek
+
+- **`System.Linq.EnumerableExtensions`:** LINQ-Erweiterungsmethoden für
+  jedes `IEnumerable<T>` — `First`, `FirstOrDefault`, `Last`, `Where`,
+  `Select<R>`, `Count`, `Any`, `All`, `Contains`, `ToList`, `ToArray`
+  (eager, als BCL-Erweiterungsklasse in reinem HCS; 76 Klassen).
+- Erweiterungsmethoden auf `IEnumerable<T>` sind der erste BCL-Nutzer
+  des `extension`-Sprachfeatures.
+- Bindungs-Fixes, die dabei zutage traten: generische Instanz-Typen mit
+  Typparameter-Argumenten (`List<T>` im Methodenrumpf) und
+  Func-Varianten (`Func<T, TResult>`) lösen jetzt unabhängig vom
+  Namespace-Import auf; generische Instanz-Shells bekommen nachträglich
+  geladene Interfaces (Import-Reihenfolge).
 
 ## 1.0.0 — erste vollständige Version
 

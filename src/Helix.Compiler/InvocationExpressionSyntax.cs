@@ -3,6 +3,12 @@ namespace Helix.Compiler;
 /// <summary>Methodenaufruf: "Empfänger.Name(args)" oder "Name(args)" (statisch).</summary>
 public sealed class InvocationExpressionSyntax : ExpressionSyntax
 {
+    /// <summary>
+    /// Bei Erweiterungsaufrufen: Der Empfänger wurde bereits als Argument 0
+    /// eingefügt (schützt vor Doppel-Insert bei erneuter Bindung).
+    /// </summary>
+    public bool ExtensionReceiverInserted { get; set; }
+
     /// <summary>Empfänger: Bezeichner, Member-Zugriff, this/base-Zugriff.</summary>
     public ExpressionSyntax Receiver { get; }
 

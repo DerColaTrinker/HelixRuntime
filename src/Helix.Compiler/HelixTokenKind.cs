@@ -43,6 +43,7 @@ public enum HelixTokenKind
     DocComment,              // ///-Dokumentationskommentar (Text ohne ///)
     Arrow,                   // => (Lambda)
     TestKw,                  // test (Modifikator: Unit-Test-Methode/-Klasse)
+    ExtensionKw,             // extension (Modifikator: Erweiterungsklasse)
     PlusPlus, MinusMinus,    // ++ --
     Question,                // ? (ternärer Operator)
 }

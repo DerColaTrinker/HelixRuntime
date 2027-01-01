@@ -115,16 +115,33 @@ public sealed class TypeSymbol : Symbol
     {
         // For-Schleife: FillInstance kann NESTED generische Instanzen
         // erzeugen, die die Liste während des Durchlaufs verlängern.
+        // Zwei Fälle:
+        //   a) Ganz leere Shell + vollständige Definition -> komplett füllen.
+        //   b) Shell hat Member, aber die Definition bekam ihre Interfaces
+        //      erst später (Import-Reihenfolge) -> Interfaces nachziehen.
+        // Noch nicht füllbare Shells bleiben gemeldet — ein späterer Aufruf
+        // (z. B. in BindBodies) füllt sie.
         for (int i = 0; i < pendingInstances.Count; i++)
         {
             var (definition, instance, map) = pendingInstances[i];
-            if (instance.Methods.Count == 0 && instance.Fields.Count == 0 && instance.Properties.Count == 0
-                && (definition.Methods.Count > 0 || definition.Fields.Count > 0))
+            bool ganzLeer = instance.Methods.Count == 0 && instance.Fields.Count == 0 && instance.Properties.Count == 0;
+            bool interfacesFehlen = instance.Interfaces.Count == 0 && definition.Interfaces.Count > 0;
+            if (ganzLeer && (definition.Methods.Count > 0 || definition.Fields.Count > 0))
             {
                 FillInstance(definition, instance, map);
+                pendingInstances.RemoveAt(i);
+                i--;
+            }
+            else if (interfacesFehlen)
+            {
+                foreach (var iface in definition.Interfaces)
+                {
+                    instance.Interfaces.Add(SubstituteType(iface, map));
+                }
+                pendingInstances.RemoveAt(i);
+                i--;
             }
         }
-        pendingInstances.Clear();
     }
 
 

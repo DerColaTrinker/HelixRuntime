@@ -35,6 +35,12 @@ public enum TypeFlags : ushort
 
     /// <summary>test – Klasse, deren Methoden automatisch Unit-Tests sind.</summary>
     Test = 512,
+
+    /// <summary>
+    /// extension – Erweiterungsklasse: öffentliche Methoden sind
+    /// Erweiterungsmethoden auf dem Empfänger-Typ (Klassenkopf-Parameter).
+    /// </summary>
+    Extension = 1024,
 }
 
 /// <summary>

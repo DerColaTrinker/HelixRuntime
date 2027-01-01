@@ -1067,6 +1067,9 @@ public sealed class HelixBinder
                 HelixTokenKind.SealedKw => TypeFlags.Sealed,
                 HelixTokenKind.TestKw => TypeFlags.Test,
                 HelixTokenKind.StaticKw => TypeFlags.Static,
+                // extension impliziert statisch: Es gibt keine Instanzen —
+                // der Empfänger kommt immer vom Aufrufort.
+                HelixTokenKind.ExtensionKw => TypeFlags.Extension | TypeFlags.Static,
                 _ => 0,
             };
         }
@@ -1242,6 +1245,10 @@ public sealed class HelixBinder
         var (ns, usings) = _classFile[decl];
 
         ValidateClassModifiers(type, decl);
+        if (type.Flags.HasFlag(TypeFlags.Extension))
+        {
+            ValidateExtensionClass(type, decl, ns, usings);
+        }
 
         foreach (var memberDecl in decl.Members)
         {
@@ -1287,6 +1294,209 @@ public sealed class HelixBinder
             type.Methods.Add(ctor);
             _allBodies.Add(ctor);
         }
+    }
+
+    /// <summary>
+    /// Regeln für extension-Klassen: keine Instanzen (implizit statisch),
+    /// keine Basisklasse, nur Methoden als Member. Öffentliche Methoden sind
+    /// Erweiterungsmethoden auf dem Empfänger (Parameter am Klassenkopf).
+    /// </summary>
+    private void ValidateExtensionClass(TypeSymbol type, ClassDeclarationSyntax decl, string ns, List<string> usings)
+    {
+        if (decl.BaseName != null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2181",
+                $"Die Erweiterungsklasse '{type.FullName}' kann keine Basisklasse haben.", decl.Span);
+        }
+        if (decl.ExtensionReceiverType is null || decl.ExtensionReceiverName is null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2182",
+                $"Die Erweiterungsklasse '{type.FullName}' braucht einen Empfänger: 'extension class {decl.Name}(Typ name)'.",
+                decl.Span);
+            return;
+        }
+        foreach (var member in decl.Members)
+        {
+            switch (member)
+            {
+                case FieldDeclarationSyntax:
+                    _diag.Add(DiagnosticSeverity.Error, "HX2183",
+                        $"Erweiterungsklassen können keine Felder haben ('{type.FullName}').", member.Span);
+                    break;
+                case PropertyDeclarationSyntax:
+                    _diag.Add(DiagnosticSeverity.Error, "HX2184",
+                        $"Erweiterungsklassen können keine Properties haben ('{type.FullName}') — Erweiterungs-Properties kommen später.",
+                        member.Span);
+                    break;
+                case ConstructorDeclarationSyntax:
+                    _diag.Add(DiagnosticSeverity.Error, "HX2185",
+                        $"Erweiterungsklassen haben keine Konstruktoren ('{type.FullName}') — es gibt keine Instanzen.",
+                        member.Span);
+                    break;
+            }
+        }
+        // Empfänger-Typ jetzt auflösen (mit Klassen-Typparametern im Scope),
+        // damit Fehlermeldungen früh kommen.
+        _currentMethodTypeParams = null;
+        ResolveTypeSyntax(decl.ExtensionReceiverType, ns, usings, decl.Span);
+    }
+
+    /// <summary>
+    /// Extension-Suche: Findet in den sichtbaren extension-Klassen (eigenes
+    /// Archiv + referenzierte Bibliotheken, gefiltert über using/Namespace)
+    /// eine öffentliche Methode, deren Empfänger (Parameter 0) zum Wert-Typ
+    /// passt. Liefert die Methode mit substituierten Typparametern.
+    /// </summary>
+    public MethodSymbol? FindExtensionMethod(TypeSymbol wertTyp, string methodenName, string ns, List<string> usings,
+        out Dictionary<string, TypeSymbol>? substitutionsMap)
+    {
+        substitutionsMap = null;
+        foreach (var klasse in SichtbareExtensionKlassen(ns, usings))
+        {
+            foreach (var methode in klasse.Methods)
+            {
+                if (methode.Name != methodenName) continue;
+                if (!methode.IsStatic || !methode.Flags.HasFlag(MemberFlags.Public)) continue;
+                if (methode.Parameters.Count == 0) continue;
+                var map = MatchReceiver(methode.Parameters[0].Type, wertTyp);
+                if (map == null) continue;
+                if (map.Count == 0) return methode;
+                substitutionsMap = map;
+                return SubstituteReceiverArgs(methode, map);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Alle extension-Klassen, die im Kontext (using/Namespace) sichtbar sind.</summary>
+    private IEnumerable<TypeSymbol> SichtbareExtensionKlassen(string ns, List<string> usings)
+    {
+        foreach (var typ in _internalTypes)
+        {
+            if (!typ.Flags.HasFlag(TypeFlags.Extension)) continue;
+            if (IstExtensionSichtbar(typ, ns, usings)) yield return typ;
+        }
+        foreach (var typ in _externalByName.Values)
+        {
+            if (!typ.Flags.HasFlag(TypeFlags.Extension)) continue;
+            if (IstExtensionSichtbar(typ, ns, usings)) yield return typ;
+        }
+    }
+
+    /// <summary>
+    /// Sichtbar wie jeder Typ: über den eigenen Namespace-Aufwärtsweg oder
+    /// ein using (gleiche Auflösung wie ResolveWrittenName).
+    /// </summary>
+    private bool IstExtensionSichtbar(TypeSymbol typ, string ns, List<string> usings)
+    {
+        var kurzname = typ.FullName.Contains('<')
+            ? typ.FullName[..typ.FullName.IndexOf('<')]
+            : typ.FullName;
+        if (kurzname.Contains('.'))
+        {
+            kurzname = kurzname[(kurzname.LastIndexOf('.') + 1)..];
+        }
+        var parts = ns.Length == 0 ? Array.Empty<string>() : ns.Split('.');
+        for (int i = parts.Length; i >= 0; i--)
+        {
+            string candidate = i == 0 ? kurzname : string.Join(".", parts.Take(i)) + "." + kurzname;
+            if (IstRegistriert(_internalByName, candidate, typ)) return true;
+            if (IstRegistriert(_externalByName, candidate, typ)) return true;
+        }
+        foreach (string u in usings)
+        {
+            string candidate = u + "." + kurzname;
+            if (IstRegistriert(_internalByName, candidate, typ)) return true;
+            if (IstRegistriert(_externalByName, candidate, typ)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Sucht einen Typ unter seinem Namen (generische Klassen unter "Name&lt;T&gt;").</summary>
+    private static bool IstRegistriert(Dictionary<string, TypeSymbol> dict, string candidate, TypeSymbol typ)
+    {
+        if (dict.TryGetValue(candidate, out var t) && t == typ) return true;
+        foreach (var eintrag in dict)
+        {
+            if (eintrag.Key.Length > candidate.Length
+                && eintrag.Key.StartsWith(candidate + "<", StringComparison.Ordinal)
+                && eintrag.Value == typ)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Passt der Empfänger-Typ (Parameter 0) zum Wert-Typ? Liefert die
+    /// Substitutions-Map für Klassen-Typparameter (null = kein Match).
+    /// Generische Empfänger ("IEnumerable&lt;T&gt;") matchen über die
+    /// implementierten Interfaces des Wert-Typs (List&lt;int&gt; -> T=int).
+    /// </summary>
+    private Dictionary<string, TypeSymbol>? MatchReceiver(TypeSymbol empfänger, TypeSymbol wertTyp)
+    {
+        var map = new Dictionary<string, TypeSymbol>();
+
+        if (MatchReceiverExact(empfänger, wertTyp, map)) return map;
+
+        // Interface-Empfänger: Wert-Typ implementiert ihn (inkl. geerbter).
+        foreach (var iface in wertTyp.Interfaces)
+        {
+            map.Clear();
+            if (MatchReceiverExact(empfänger, iface, map)) return map;
+        }
+        return null;
+    }
+
+    /// <summary>Direkter Vergleich: identisch oder generische Unifikation.</summary>
+    private bool MatchReceiverExact(TypeSymbol empfänger, TypeSymbol wertTyp, Dictionary<string, TypeSymbol> map)
+    {
+        if (empfänger.FullName == wertTyp.FullName) return true;
+
+        // Generisch: "IEnumerable<T>" (Empfänger) vs. "IEnumerable<int>" (Wert).
+        if (empfänger.IsGenericInstance && wertTyp.IsGenericInstance
+            && empfänger.GenericDefinition == wertTyp.GenericDefinition)
+        {
+            for (int i = 0; i < empfänger.GenericArguments.Count; i++)
+            {
+                var empfangsArg = empfänger.GenericArguments[i];
+                var wertArg = wertTyp.GenericArguments[i];
+                if (empfangsArg.IsTypeParameter)
+                {
+                    map[empfangsArg.FullName] = wertArg;
+                }
+                else if (empfangsArg.FullName != wertArg.FullName)
+                {
+                    return false; // konkrete Argumente müssen übereinstimmen
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Substituiert Klassen-Typparameter in der Methoden-Signatur (wie InstantiateGenericMethod).</summary>
+    public MethodSymbol SubstituteReceiverArgs(MethodSymbol definition, Dictionary<string, TypeSymbol> map)
+    {
+        var instanz = new MethodSymbol(definition.Name,
+            TypeSymbol.SubstituteType(definition.ReturnType, map), definition.Flags, definition.Owner, definition.Body);
+        foreach (var param in definition.Parameters)
+        {
+            instanz.Parameters.Add(new ParameterSymbol(param.Name, TypeSymbol.SubstituteType(param.Type, map))
+            {
+                Slot = param.Slot,
+                DefaultValue = param.DefaultValue,
+            });
+        }
+        // Methoden-Typparameter bleiben (für die Inferenz am Aufrufort).
+        foreach (string tp in definition.TypeParameters)
+        {
+            instanz.TypeParameters.Add(tp);
+        }
+        instanz.IsParams = definition.IsParams;
+        instanz.GenericDefinition = definition; // Methoden-Ref zeigt auf die Definition
+        return instanz;
     }
 
     private void ValidateClassModifiers(TypeSymbol type, ClassDeclarationSyntax decl)
@@ -1443,6 +1653,28 @@ public sealed class HelixBinder
         foreach (string typparam in decl.TypeParameters)
         {
             method.TypeParameters.Add(typparam);
+        }
+
+        // Erweiterungsmethode: Der Empfänger (Klassenkopf-Parameter) wird zu
+        // Parameter 0 eines statischen Calls — "liste.Wo(p)" ruft später
+        // Wo(liste, p) auf. Private Methoden bleiben statische Helfer ohne
+        // Empfänger (sie tauchen nicht in der Extension-Suche auf).
+        bool istErweiterung = type.Flags.HasFlag(TypeFlags.Extension)
+            && method.Flags.HasFlag(MemberFlags.Public)
+            && !method.Flags.HasFlag(MemberFlags.Static);
+        if (istErweiterung)
+        {
+            method.Flags |= MemberFlags.Static; // Lowering: statischer Aufruf
+            var empfangsTyp = ResolveTypeSyntax(type.Declaration!.ExtensionReceiverType!, ns, usings, decl.Span);
+            if (empfangsTyp != null)
+            {
+                method.Parameters.Add(new ParameterSymbol(type.Declaration!.ExtensionReceiverName!, empfangsTyp));
+            }
+        }
+        else if (type.Flags.HasFlag(TypeFlags.Extension) && !method.Flags.HasFlag(MemberFlags.Static))
+        {
+            // Private Methoden einer extension-Klasse: statische Helfer.
+            method.Flags |= MemberFlags.Static;
         }
 
         if (!BindParameters(method, decl.Parameters, ns, usings, decl.Span))
@@ -1899,10 +2131,19 @@ public sealed class HelixBinder
             }
         }
 
+        // Shells aus unvollständigen Definitionen (Import-Reihenfolge)
+        // auffüllen: Jetzt sind alle externen Member geladen.
+        TypeSymbol.FillPendingInstances();
+
         // Snapshot der Typen: Lambdas und Mocks erzeugen während des
         // Bindens neue Typen/Methoden — die binden sich selbst direkt.
         foreach (var type in _internalTypes.ToList())
         {
+            // Typparameter der Klasse im Scope halten — auch generische
+            // INSTANZ-Typen im Rumpf ("List<T> ergebnis = ...") lösen ihre
+            // Argumente über den Besitzer auf.
+            _currentGenericOwner = type.IsGenericDefinition ? type : null;
+
             // Snapshot: Lambdas erzeugen versteckte Methoden im selben Typ
             // (Methods wird während des Bindens verlängert).
             foreach (var method in type.Methods.ToList())
@@ -1911,6 +2152,7 @@ public sealed class HelixBinder
                 BindMethodBody(type, method);
             }
         }
+        _currentGenericOwner = null;
     }
 
     private void BindMethodBody(TypeSymbol type, MethodSymbol method)
@@ -2542,6 +2784,27 @@ public sealed class HelixBinder
         }
         if (definition == null)
         {
+            // Seitenäste + Varianten: "System.Linq" -> "System.Collections.List"
+            // liegt nicht auf dem Aufwärtsweg; Func gibt es in mehreren
+            // Stelligkeiten. Suche über die registrierten Vollnamen (mit
+            // <Typparametern>) — wie beim externen Pfad.
+            var kandidatenArgs = SplitGenericArgs(argsText);
+            foreach (var kv in _internalByName)
+            {
+                int defLt = kv.Key.IndexOf('<');
+                if (defLt <= 0) continue;
+                string basis = kv.Key[..defLt];
+                if ((basis == baseName || basis.EndsWith("." + baseName, StringComparison.Ordinal))
+                    && kv.Value.IsGenericDefinition
+                    && kv.Value.GenericParameters.Count == kandidatenArgs.Count)
+                {
+                    definition = kv.Value;
+                    break;
+                }
+            }
+        }
+        if (definition == null)
+        {
             // Externe Archive: direkt über _externalByName suchen (das enthält
             // generische Definitionen unter ihrem vollen Namen mit <T>).
             // Mehrere Varianten mit gleichem Basisnamen sind möglich
@@ -2583,7 +2846,14 @@ public sealed class HelixBinder
         if (_genericInstances.TryGetValue(instanzName, out var cached)) return cached;
         var instanz = TypeSymbol.GenericInstance(definition, args);
         _genericInstances[instanzName] = instanz;
-        _internalByName[instanzName] = instanz;
+        // Die Definition behält ihren Platz: Eine Instanz mit Typparameter-
+        // Argumenten trägt denselben Namen ("List<T>" mit T als Typparameter)
+        // und dürfte die Definition nicht verdrängen — sonst scheitern
+        // spätere Auflösungen aus fremden Namespaces am Seitenast-Pfad.
+        if (!_internalByName.ContainsKey(instanzName))
+        {
+            _internalByName[instanzName] = instanz;
+        }
 
         // Externe Instanzen (z. B. List<int> aus der BCL) werden NICHT in das
         // App-Archiv emittiert – die Runtime instanziiert sie aus der

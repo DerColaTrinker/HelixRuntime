@@ -33,7 +33,9 @@ public sealed class ExpressionBinder
     /// </summary>
     private void BindForEachVariable(ForEachStatementSyntax foreachStmt, TypeSymbol elementTyp, BindingContext ctx)
     {
-        var varType = _binder.ResolveTypeSyntax(foreachStmt.VariableType, CurrentNamespace(ctx), ctx.Usings, foreachStmt.Span);
+        // Über ResolveTypeInContext: Typparameter der umgebenden generischen
+        // Klasse auflösen ("foreach (T x in quelle)" in List<T>).
+        var varType = ResolveTypeInContext(foreachStmt.VariableType, ctx, foreachStmt.Span);
         if (varType is null) return;
 
         if (ConversionCost(elementTyp, varType) >= 0)
@@ -1038,7 +1040,14 @@ public sealed class ExpressionBinder
 
             if (memberAccess.BoundSymbol is MethodSymbol method)
             {
-                ResolveOverloadAndSet(invocation, method, ctx);
+                // Extension-Aufruf: Der Empfänger wird zum Argument 0 —
+                // "liste.Wo(p)" bindet wie "Wo(liste, p)" (statisches Lowering).
+                if (memberAccess.BoundViaExtension && !invocation.ExtensionReceiverInserted)
+                {
+                    invocation.ExtensionReceiverInserted = true;
+                    invocation.Arguments.Insert(0, memberAccess.Receiver);
+                }
+                ResolveOverloadAndSet(invocation, method, ctx, memberAccess.BoundExtensionMap);
                 return invocation.BoundType; // bereits substituiert
             }
             if (memberAccess.BoundSymbol is BuiltinMemberSymbol builtin)
@@ -1050,6 +1059,29 @@ public sealed class ExpressionBinder
             }
             if (memberAccess.BoundSymbol is PropertySymbol prop)
             {
+                // Die Property ist kein Aufrufziel — eine Erweiterungsmethode
+                // mit demselben Namen darf trotzdem greifen ("liste.Count()"
+                // gegen die Count-Property, wie in C#).
+                var (extNs2, extUsings2) = _binder.GetFileScopeForContext(ctx);
+                var empfangsTyp2 = memberAccess.Receiver.BoundType;
+                if (empfangsTyp2 != null)
+                {
+                    var extMethode2 = _binder.FindExtensionMethod(empfangsTyp2, memberAccess.MemberName,
+                        extNs2, extUsings2, out var extMap2);
+                    if (extMethode2 != null)
+                    {
+                        memberAccess.BoundSymbol = extMethode2;
+                        memberAccess.BoundViaExtension = true;
+                        memberAccess.BoundExtensionMap = extMap2;
+                        if (!invocation.ExtensionReceiverInserted)
+                        {
+                            invocation.ExtensionReceiverInserted = true;
+                            invocation.Arguments.Insert(0, memberAccess.Receiver);
+                        }
+                        ResolveOverloadAndSet(invocation, extMethode2, ctx, extMap2);
+                        return invocation.BoundType;
+                    }
+                }
                 _diag.Add(DiagnosticSeverity.Error, "HX2089",
                     $"Die Property '{prop.Name}' kann nicht aufgerufen werden.", invocation.Span);
                 return _binder.ObjectType;
@@ -1159,13 +1191,22 @@ public sealed class ExpressionBinder
         return _binder.ObjectType;
     }
 
-    private void ResolveOverloadAndSet(InvocationExpressionSyntax invocation, MethodSymbol primary, BindingContext ctx)
+    private void ResolveOverloadAndSet(InvocationExpressionSyntax invocation, MethodSymbol primary, BindingContext ctx,
+        Dictionary<string, TypeSymbol>? klassenMap = null)
     {
         // Alle Überladungen desselben Namens sammeln (in der Besitzerklasse beginnend).
         var owner = primary.Owner;
         var candidates = owner.GetMethodCandidates(primary.Name)
             .Where(m => m.IsStatic == primary.IsStatic)
             .ToList();
+
+        // Extension-Aufruf mit generischer extension-Klasse: die Kandidaten
+        // mit der Empfänger-Map substituieren (T -> int), bevor die
+        // Überladungsprüfung die Signaturen vergleicht.
+        if (klassenMap != null && klassenMap.Count > 0)
+        {
+            candidates = candidates.Select(m => _binder.SubstituteReceiverArgs(m, klassenMap)).ToList();
+        }
 
         var argTypes = invocation.Arguments.Select(a => BindExpression(a, ctx)).ToList();
 
@@ -1529,6 +1570,7 @@ public sealed class ExpressionBinder
 
         // Primitive bekommen ihre Member über eine Brückenklasse aus der BCL
         // (int -> System.Int32, string -> System.String, object -> System.Object).
+        var wertTypVorBrücke = valueType;
         if (valueType.IsPrimitive && valueType.Primitive != HelixPrimitiveKind.Void)
         {
             var bridge = ResolveBridgeClass(valueType);
@@ -1594,6 +1636,22 @@ public sealed class ExpressionBinder
                     return invoke.ReturnType;
                 }
             }
+        }
+
+        // Erweiterungsmethoden: zuletzt — Instanz-Member des Empfängers
+        // gewinnen immer. Sichtbar über using/Namespace der extension-Klasse.
+        // Bei Primitiven zusätzlich den Primitive-Typ versuchen (die
+        // Brückenklasse "System.String" und der Primitive "string" sind
+        // dieselbe Sichtbarkeit).
+        var (extNs, extUsings) = _binder.GetFileScopeForContext(ctx);
+        var extension = _binder.FindExtensionMethod(valueType, node.MemberName, extNs, extUsings, out var extensionMap)
+            ?? _binder.FindExtensionMethod(wertTypVorBrücke, node.MemberName, extNs, extUsings, out extensionMap);
+        if (extension != null)
+        {
+            node.BoundSymbol = extension;
+            node.BoundViaExtension = true;
+            node.BoundExtensionMap = extensionMap;
+            return extension.ReturnType;
         }
 
         _diag.Add(DiagnosticSeverity.Error, "HX2101",
@@ -1812,6 +1870,9 @@ public sealed class ExpressionBinder
     /// </summary>
     private TypeSymbol BindLambdaPlaceholder(LambdaExpressionSyntax lambda, BindingContext ctx)
     {
+        // Bereits an einen Delegaten gebunden (Erneut-Bindung in verketteten
+        // Erweiterungsaufrufen): den gebundenen Delegattyp liefern.
+        if (lambda.BoundAsDelegate && lambda.BoundType != null) return lambda.BoundType;
         lambda.BoundType = _binder.ObjectType;
         return _binder.ObjectType;
     }
