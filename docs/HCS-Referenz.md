@@ -623,6 +623,38 @@ Jede delegate-Deklaration erbt implizit von `System.Delegate`:
 | `Func<T, TResult>` | `TResult (T)` | `Func<int, int> f = App.DoubleValue; f(21);` |
 | `Func<T1, T2, TResult>` | `TResult (T1, T2)` | `Func<int, int, int> sum = App.Add;` |
 
+## Lambdas — anonyme Funktionen
+
+Lambdas sind inline-Delegaten: `Parameter => Ausdruck` oder
+`Parameter => { Anweisungen }`. Die Parametertypen kommen vom
+**Delegat-Zieltyp** (typinferiert) oder werden explizit geschrieben.
+
+```hx
+Func<int, int> verdoppeln = x => x * 2;
+Func<int, int, int> addiere = (a, b) => a + b;
+Func<int, int, int> subtrahiere = (int a, int b) => a - b;   // explizite Typen
+
+// Blockkörper mit Anweisungen und return
+Func<int, int> fakultaet = n =>
+{
+    int ergebnis = 1;
+    for (int i = 2; i <= n; i++) { ergebnis = ergebnis * i; }
+    return ergebnis;
+};
+
+// Action (void) — auch als Anweisung inline nutzbar
+Assert.Throws(() => Rechner.Divide(1, 0));
+```
+
+Regeln (v1):
+- Das Lambda braucht einen **Delegat-Zieltyp** (Variable, Parameter,
+  Rückgabe) — daraus kommen Anzahl und Typen der Parameter
+- Lambdas **erfassen keine äußeren Variablen** (der Compiler meldet das
+  klar) — Werte gehen als Parameter hinein
+- Der Compiler erzeugt eine versteckte statische Methode (`<Lambda>N`)
+  und einen Delegaten (`NewDelegate`) — zur Laufzeit identisch zu
+  Methodengruppen
+
 ## String-Interpolation
 
 ```hx

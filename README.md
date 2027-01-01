@@ -119,7 +119,8 @@ String-Interpolation, Ausnahmen mit `finally` (inkl. `Exception.StackTrace`),
 Datum/Zeit, Datei-IO, Stream-System, Reflection über Packages,
 `Span<T>` (sichere Puffer-Sichten), bitweise Operatoren,
 `///`-Dokumentation + Attribute (per Reflection lesbar), Unit-Tests
-(`[Test]` + `helix test`), `long`/`byte`/`double`/`char`.
+(`[Test]` + `helix test` + `[Ignore]`), Lambdas (`x => x * 2`),
+`long`/`byte`/`double`/`char`.
 
 Alle Befehle der CLI (`new`, `build`, `run`, `debug`, `dump`, `test`) samt
 Optionen, Projekt-Konventionen (`src/`, `libs/`, `bin/`, `tests/`),

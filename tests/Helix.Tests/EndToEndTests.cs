@@ -50,6 +50,8 @@ public static class EndToEndTests
         tests.Add(("///-Dokumentation + Attribute (Reflection)", TestDocComments));
         tests.Add(("Unit-Tests ([Test] + Assert + Runner)", TestUnitTestSystem));
         tests.Add(("Normal-Build strippt [Test]-Code", TestTestStripping));
+        tests.Add(("Lambdas (=> Ausdruck/Block)", TestLambdas));
+        tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -2266,12 +2268,7 @@ public static class EndToEndTests
                     [Test]
                     public static void DivisionDurchNullWirft()
                     {
-                        Assert.Throws(RechnerTests.DividiereDurchNull);
-                    }
-
-                    private static void DividiereDurchNull()
-                    {
-                        Rechner.Divide(1, 0);
+                        Assert.Throws(() => Rechner.Divide(1, 0));
                     }
 
                     [Test]
@@ -2340,6 +2337,101 @@ public static class EndToEndTests
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == "2\n", "war: '" + outText + "'")
             && Check("[Test]-Code gestrippt", gestrippt, "Testcode im Archiv gefunden");
+    }
+
+
+    private static bool TestLambdas()
+    {
+        string source = """
+            using System;
+            using Helix.Test;
+
+            namespace Demo
+            {
+                public class Mathe
+                {
+                    public static int Dividiere(int a, int b) { return a / b; }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Expression-Body, typinferierte Parameter
+                        Func<int, int> verdoppeln = x => x * 2;
+                        Console.WriteLine(verdoppeln(21));
+
+                        // Zwei Parameter
+                        Func<int, int, int> addiere = (a, b) => a + b;
+                        Console.WriteLine(addiere(2, 3));
+
+                        // Explizite Parametertypen
+                        Func<int, int, int> subtrahiere = (int a, int b) => a - b;
+                        Console.WriteLine(subtrahiere(10, 4));
+
+                        // Blockkörper mit lokalen Variablen
+                        Func<int, int> fakultaet = n =>
+                        {
+                            int ergebnis = 1;
+                            for (int i = 2; i <= n; i++) { ergebnis = ergebnis * i; }
+                            return ergebnis;
+                        };
+                        Console.WriteLine(fakultaet(5));
+
+                        // Action als Variable, mehrfach aufrufbar
+                        Action begruessung = () => Console.WriteLine("Hallo vom Lambda!");
+                        begruessung();
+
+                        // Inline in Assert.Throws (keine Hilfsmethode nötig)
+                        Assert.Throws(() => Mathe.Dividiere(1, 0));
+                        Console.WriteLine("Throws inline OK");
+
+                        // Delegat-Alias
+                        Func<int, int> alias = verdoppeln;
+                        Console.WriteLine(alias(50));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "42\n5\n6\n120\nHallo vom Lambda!\nThrows inline OK\n100\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestIgnoreAttribute()
+    {
+        string source = """
+            using Helix.Test;
+
+            namespace Demo
+            {
+                public class Tests
+                {
+                    [Test]
+                    public static void Funktioniert()
+                    {
+                        Assert.True(1 + 1 == 2);
+                    }
+
+                    [Test]
+                    [Ignore("noch nicht fertig")]
+                    public static void InArbeit()
+                    {
+                        Assert.Fail("sollte nicht laufen");
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source, testMode: true);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        bool ausgabeOk = outText.Contains("⊘ Demo.Tests::InArbeit — übersprungen: noch nicht fertig")
+                         && outText.Contains("1 bestanden, 0 fehlgeschlagen, 1 übersprungen (1 gesamt)");
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", ausgabeOk, "war: '" + outText + "'");
     }
 
     private static bool TestAccessError()

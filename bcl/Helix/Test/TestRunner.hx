@@ -12,11 +12,13 @@ namespace Helix.Test
     {
         private List<string> names;
         private List<Action> tests;
+        private int skipped;
 
         public TestRunner()
         {
             this.names = new List<string>();
             this.tests = new List<Action>();
+            this.skipped = 0;
         }
 
         /// Registriert einen Test (Name nur für die Ausgabe).
@@ -24,6 +26,14 @@ namespace Helix.Test
         {
             this.names.Add(name);
             this.tests.Add(test);
+        }
+
+        /// Überspringt einen Test (z. B. per [Ignore("Grund")]) — zählt
+        /// weder als bestanden noch als fehlgeschlagen.
+        public void Skip(string name, string reason)
+        {
+            this.skipped = this.skipped + 1;
+            Console.WriteLine("  ⊘ " + name + " — übersprungen: " + reason);
         }
 
         /// Führt alle Tests aus und liefert die Anzahl der Fehlschläge.
@@ -51,8 +61,16 @@ namespace Helix.Test
                 }
             }
             Console.WriteLine("");
-            Console.WriteLine(bestanden + " bestanden, " + fehlgeschlagen + " fehlgeschlagen ("
-                + this.tests.Count + " gesamt).");
+            if (this.skipped > 0)
+            {
+                Console.WriteLine(bestanden + " bestanden, " + fehlgeschlagen + " fehlgeschlagen, "
+                    + this.skipped + " übersprungen (" + this.tests.Count + " gesamt).");
+            }
+            else
+            {
+                Console.WriteLine(bestanden + " bestanden, " + fehlgeschlagen + " fehlgeschlagen ("
+                    + this.tests.Count + " gesamt).");
+            }
             return fehlgeschlagen;
         }
     }

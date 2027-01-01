@@ -373,7 +373,14 @@ public sealed class HelixLexer
             case '*': return TwoChar('=', HelixTokenKind.StarAssign, '\0', HelixTokenKind.Star, default, span, c);
             case '/': return TwoChar('=', HelixTokenKind.SlashAssign, '\0', HelixTokenKind.Slash, default, span, c);
             case '%': return TwoChar('=', HelixTokenKind.PercentAssign, '\0', HelixTokenKind.Percent, default, span, c);
-            case '=': return TwoChar('=', HelixTokenKind.Eq, '\0', HelixTokenKind.Assign, default, span, c);
+            case '=':
+                // "=>" = Lambda-Pfeil (vor "==" prüfen — '>' ist nicht '=').
+                if (Peek() == '>')
+                {
+                    Advance();
+                    return new HelixToken(HelixTokenKind.Arrow, "=>", 0, "", span);
+                }
+                return TwoChar('=', HelixTokenKind.Eq, '\0', HelixTokenKind.Assign, default, span, c);
             case '!': return TwoChar('=', HelixTokenKind.Ne, '\0', HelixTokenKind.Not, default, span, c);
             case '<': return TwoChar('=', HelixTokenKind.Le, '\0', HelixTokenKind.Lt, default, span, c);
             case '>': return TwoChar('=', HelixTokenKind.Ge, '\0', HelixTokenKind.Gt, default, span, c);

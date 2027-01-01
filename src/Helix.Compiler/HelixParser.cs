@@ -64,6 +64,93 @@ public sealed class HelixParser
     }
 
     /// <summary>
+    /// Prüft per Lookahead, ob hier ein Lambda beginnt:
+    /// "( ... ) =>" — Klammerpaar finden, dann muss der Pfeil folgen.
+    /// </summary>
+    private bool IstLambdaStart()
+    {
+        int offset = 0;
+        if (Peek(offset).Kind != HelixTokenKind.LParen) return false;
+        int tiefe = 0;
+        while (true)
+        {
+            var kind = Peek(offset).Kind;
+            if (kind == HelixTokenKind.LParen) tiefe++;
+            else if (kind == HelixTokenKind.RParen)
+            {
+                tiefe--;
+                if (tiefe == 0) { offset++; break; }
+            }
+            else if (kind == HelixTokenKind.EndOfFile) return false;
+            offset++;
+        }
+        return Peek(offset).Kind == HelixTokenKind.Arrow;
+    }
+
+    /// <summary>Parst ein Lambda mit Parameterliste: "(int a, b) => ...".</summary>
+    private ExpressionSyntax ParseLambda()
+    {
+        var start = Current;
+        var lambda = new LambdaExpressionSyntax(Span(start));
+        Advance(); // (
+        while (Current.Kind != HelixTokenKind.RParen && Current.Kind != HelixTokenKind.EndOfFile)
+        {
+            // Ein Parameter: optional "Typ" + Name — Segment bis Komma/Klammer
+            // lesen und anhand der Tokenzahl entscheiden.
+            var segment = new List<HelixToken>();
+            while (Current.Kind != HelixTokenKind.Comma && Current.Kind != HelixTokenKind.RParen
+                   && Current.Kind != HelixTokenKind.EndOfFile)
+            {
+                segment.Add(Advance());
+            }
+            if (segment.Count == 0)
+            {
+                Error("Lambda-Parametername erwartet.", Span(start));
+                break;
+            }
+            if (segment.Count == 1)
+            {
+                // "x" — typinferiert.
+                lambda.Parameters.Add(new LambdaParameterSyntax(segment[0].Text, segment[0].Span));
+            }
+            else
+            {
+                // "int x" bzw. "int[] x" — Typ + Name.
+                var nameToken = segment[^1];
+                var typToken = segment[0];
+                string typName = typToken.Text;
+                if (segment.Count >= 3 && segment[1].Kind == HelixTokenKind.LBracket)
+                {
+                    typName += "[]"; // "int[] x"
+                }
+                lambda.Parameters.Add(new LambdaParameterSyntax(nameToken.Text, nameToken.Span)
+                {
+                    TypeName = typName,
+                });
+            }
+            if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
+            break;
+        }
+        Expect(HelixTokenKind.RParen);
+        Expect(HelixTokenKind.Arrow);
+        ParseLambdaBody(lambda);
+        return lambda;
+    }
+
+    /// <summary>Parst den Lambda-Körper: Block oder Ausdruck.</summary>
+    private void ParseLambdaBody(LambdaExpressionSyntax lambda)
+    {
+        if (Current.Kind == HelixTokenKind.LBrace)
+        {
+            lambda.BlockBody = ParseBlock();
+        }
+        else
+        {
+            lambda.ExpressionBody = ParseExpression();
+        }
+    }
+
+    /// <summary>
     /// Liefert die gesammelten ///-Zeilen als zusammengefassten Text
     /// (Zeilen mit \n verbunden) und leert die Sammlung.
     /// </summary>
@@ -1438,6 +1525,18 @@ public sealed class HelixParser
         var start = Current;
         switch (Current.Kind)
         {
+            case HelixTokenKind.Identifier when Peek(1).Kind == HelixTokenKind.Arrow:
+                // "x => ..." — einzelner typinferierter Parameter.
+                {
+                    var lambda = new LambdaExpressionSyntax(Span(start));
+                    lambda.Parameters.Add(new LambdaParameterSyntax(Advance().Text, start.Span));
+                    Advance(); // =>
+                    ParseLambdaBody(lambda);
+                    return lambda;
+                }
+            case HelixTokenKind.LParen when IstLambdaStart():
+                return ParseLambda();
+
             case HelixTokenKind.IntLiteral:
                 Advance();
                 return new LiteralExpressionSyntax(LiteralKind.Int, CurrentAt(start).IntValue, 0, '\0', "", Span(start));

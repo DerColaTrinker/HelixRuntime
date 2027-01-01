@@ -211,16 +211,28 @@ public sealed class HelixBinder
             new NewObjectExpressionSyntax("Helix.Test.TestRunner", SourceSpan.None), SourceSpan.None));
         mainBody.Statements.Add(runnerDecl);
 
-        // runner.Add("Owner.FullName::Name", Owner-Pfad.Methode);
+        // runner.Add("Owner.FullName::Name", Owner-Pfad.Methode); bzw.
+        // runner.Skip("...", "Grund") für [Ignore]-Tests.
         foreach (var (owner, method) in tests)
         {
             string name = owner.FullName + "::" + method.Name;
-            var add = new InvocationExpressionSyntax(
-                new MemberAccessExpressionSyntax(new IdentifierExpressionSyntax("runner", SourceSpan.None), "Add", SourceSpan.None),
+            var ignoriert = method.Attributes.FirstOrDefault(a => a.Name == "Ignore");
+            var methodenName = ignoriert != null ? "Skip" : "Add";
+            var aufruf = new InvocationExpressionSyntax(
+                new MemberAccessExpressionSyntax(new IdentifierExpressionSyntax("runner", SourceSpan.None), methodenName, SourceSpan.None),
                 SourceSpan.None);
-            add.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
-            add.Arguments.Add(MethodGroupAusdruck(owner, method.Name));
-            mainBody.Statements.Add(new ExpressionStatementSyntax(add, SourceSpan.None));
+            aufruf.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
+            if (ignoriert != null)
+            {
+                string grund = ignoriert.ValueAsText();
+                if (grund.Length == 0) { grund = "ohne Angabe"; }
+                aufruf.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', grund, SourceSpan.None));
+            }
+            else
+            {
+                aufruf.Arguments.Add(MethodGroupAusdruck(owner, method.Name));
+            }
+            mainBody.Statements.Add(new ExpressionStatementSyntax(aufruf, SourceSpan.None));
         }
 
         // "return runner.RunAll();"
@@ -1685,7 +1697,9 @@ public sealed class HelixBinder
 
         foreach (var type in _internalTypes)
         {
-            foreach (var method in type.Methods)
+            // Snapshot: Lambdas erzeugen versteckte Methoden im selben Typ
+            // (Methods wird während des Bindens verlängert).
+            foreach (var method in type.Methods.ToList())
             {
                 if (method.Body is null) continue;
                 BindMethodBody(type, method);
@@ -1769,7 +1783,7 @@ public sealed class HelixBinder
     /// Zweigen, eine endlose Schleife ohne break oder ein try, bei dem Rumpf
     /// und alle Handler garantiert weiterlaufen.
     /// </summary>
-    private static bool AlwaysExits(StatementSyntax statement)
+    internal static bool AlwaysExits(StatementSyntax statement)
     {
         switch (statement)
         {
@@ -1936,6 +1950,10 @@ public sealed class HelixBinder
         {
             // Externe Archive: direkt über _externalByName suchen (das enthält
             // generische Definitionen unter ihrem vollen Namen mit <T>).
+            // Mehrere Varianten mit gleichem Basisnamen sind möglich
+            // (Func<TResult>, Func<T, TResult>, Func<T1, T2, TResult>) —
+            // die richtige hat so viele Typparameter wie angegebene Argumente.
+            var argStringsVorab = SplitGenericArgs(argsText);
             foreach (var kv in _externalByName)
             {
                 int extLt = kv.Key.IndexOf('<');
@@ -1943,8 +1961,12 @@ public sealed class HelixBinder
                 string extBasis = kv.Key[..extLt];
                 if (extBasis == baseName || extBasis.EndsWith("." + baseName))
                 {
-                    definition = kv.Value;
-                    break;
+                    if (kv.Value.IsGenericDefinition
+                        && kv.Value.GenericParameters.Count == argStringsVorab.Count)
+                    {
+                        definition = kv.Value;
+                        break;
+                    }
                 }
             }
         }

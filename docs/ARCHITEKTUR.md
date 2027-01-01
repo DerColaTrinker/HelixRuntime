@@ -354,6 +354,20 @@ Object
 | Stapel-VM statt Register-VM | Einfach zu emittieren, zu debuggen und zu verstehen (Lernprojekt) |
 | Quelltexte optional im Archiv | Debugger-Komfort (`list`, Fehleranzeige); `--no-src` für schlanke Deploy-Archive |
 
+## Lambdas
+
+Ein Lambda (`x => x * 2`) wird zur Kompilierzeit in eine **versteckte
+statische Methode** (`<Lambda>N`, im umgebenden Typ) übersetzt; der
+Ausdruck selbst wird zum `NewDelegate` auf diese Methode — identisch zur
+Methodengruppen-Konvertierung, keine VM-Änderung. Die Parametertypen
+stammen aus dem Delegat-Zieltyp (`.invoke`-Signatur): Der Binder bindet
+Lambda-Argumente deshalb erst am Konvertierungspunkt (Delegat-Parameter
+des Aufrufs, Zuweisung, Lokale, Rückgabe). Blockkörper werden wie
+Methodenrümpfe gebunden (inkl. Rückgabe-Pfad-Prüfung). **Capture ist in
+v1 nicht erlaubt** — der Binder erkennt erfasste Variablen und meldet
+das mit einer eigenen Diagnose (HX2167); eine spätere Erweiterung würde
+Display-Klassen erzeugen.
+
 ## Test-System
 
 `[Test]`-Methoden (statisch) werden vom Compiler erkannt:
@@ -367,6 +381,9 @@ Object
 - Assertions und Runner leben in der BCL (`Helix.Test.*`) — der generierte
   Lauf nutzt Delegates (Methodengruppen → `Action`), keine Compiler-Magie
   im Rumpf
+- `[Ignore("Grund")]` überspringt den Test: der generierte Lauf ruft
+  `TestRunner.Skip` statt `Add`; die Zusammenfassung weist übersprungene
+  Tests separat aus
 
 ## Bewusste Vereinfachungen
 

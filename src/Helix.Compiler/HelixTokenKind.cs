@@ -41,6 +41,7 @@ public enum HelixTokenKind
     AndAnd, OrOr, Not,       // && || !
     Amp, Pipe, Caret, Tilde, // & | ^ ~ (bitweise Operatoren)
     DocComment,              // ///-Dokumentationskommentar (Text ohne ///)
+    Arrow,                   // => (Lambda)
     PlusPlus, MinusMinus,    // ++ --
     Question,                // ? (ternärer Operator)
 }

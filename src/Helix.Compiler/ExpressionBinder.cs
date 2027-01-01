@@ -409,6 +409,7 @@ public sealed class ExpressionBinder
             InvocationExpressionSyntax invocation => BindInvocation(invocation, ctx),
             MemberAccessExpressionSyntax memberAccess => BindMemberAccess(memberAccess, ctx),
             ElementAccessExpressionSyntax elementAccess => BindElementAccess(elementAccess, ctx),
+            LambdaExpressionSyntax lambda => BindLambdaPlaceholder(lambda, ctx),
             NewObjectExpressionSyntax newObject => BindNewObject(newObject, ctx),
             ArrayCreationExpressionSyntax arrayCreation => BindArrayCreation(arrayCreation, ctx),
             CastExpressionSyntax cast => BindCast(cast, ctx),
@@ -1181,6 +1182,10 @@ public sealed class ExpressionBinder
                 {
                     ConvertMethodGroup(arg, gruppe, param.Type);
                 }
+                else if (arg is LambdaExpressionSyntax lambda && !lambda.BoundAsDelegate)
+                {
+                    BindLambdaAsDelegate(lambda, param.Type, ctx);
+                }
             }
         }
 
@@ -1196,6 +1201,18 @@ public sealed class ExpressionBinder
             invocation.BoundType = substitution != null
                 ? TypeSymbol.SubstituteType(best.ReturnType, substitution)
                 : best.ReturnType;
+
+            // Lambdas, die an keinen Delegat-Parameter gebunden wurden
+            // (z. B. Parameter ist object), sind in v1 nicht nutzbar.
+            foreach (var arg in invocation.Arguments)
+            {
+                if (arg is LambdaExpressionSyntax restLambda && !restLambda.BoundAsDelegate)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2163",
+                        "Ein Lambda braucht einen Delegat-Zieltyp (z. B. Action oder Func<...>) — der Parameter ist hier kein Delegat.",
+                        arg.Span);
+                }
+            }
         }
         else
         {
@@ -1750,6 +1767,157 @@ public sealed class ExpressionBinder
         return _binder.ObjectType;
     }
 
+    /// <summary>
+    /// Lambdas binden erst mit ihrem Delegat-Zieltyp (dort stehen die
+    /// Parametertypen). Bis dahin gilt der Ausdruck als object-Platzhalter;
+    /// die Konvertierung passiert in den Delegat-Parametern der Aufrufe
+    /// oder in RequireConvertible (Zuweisung, Lokale, Rückgabe).
+    /// </summary>
+    private TypeSymbol BindLambdaPlaceholder(LambdaExpressionSyntax lambda, BindingContext ctx)
+    {
+        lambda.BoundType = _binder.ObjectType;
+        return _binder.ObjectType;
+    }
+
+    /// <summary>
+    /// Bindet ein Lambda an einen Delegatentyp: Parameter(typen) kommen aus
+    /// der .invoke-Signatur, der Körper wird in eine versteckte statische
+    /// Methode ("&lt;Lambda&gt;N") übersetzt, der Knoten als
+    /// Delegatkonvertierung markiert (Emitter: NewDelegate).
+    /// </summary>
+    private void BindLambdaAsDelegate(LambdaExpressionSyntax lambda, TypeSymbol delegatTyp, BindingContext umgebung)
+    {
+        if (lambda.BoundAsDelegate) return;
+        var invoke = FindInvokeSignature(delegatTyp);
+        if (invoke == null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2164",
+                $"Der Typ '{delegatTyp.FullName}' ist kein Delegat — ein Lambda braucht einen Delegat-Zieltyp.", lambda.Span);
+            return;
+        }
+        if (lambda.Parameters.Count != invoke.Parameters.Count)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2165",
+                $"Das Lambda hat {lambda.Parameters.Count} Parameter, der Delegat '{delegatTyp.FullName}' erwartet {invoke.Parameters.Count}.",
+                lambda.Span);
+            return;
+        }
+
+        // Parametertypen: vom Delegat übernehmen (typinferiert) oder gegen
+        // die geschriebenen Typen prüfen.
+        var parameter = new List<ParameterSymbol>();
+        var (ns, usings) = _binder.GetFileScopeForContext(umgebung);
+        for (int i = 0; i < lambda.Parameters.Count; i++)
+        {
+            var zielTyp = invoke.Parameters[i].Type;
+            var gesch = lambda.Parameters[i];
+            if (gesch.TypeName != null)
+            {
+                var geschrieben = _binder.ResolveWrittenName(gesch.TypeName, ns, usings);
+                if (geschrieben is null)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2041",
+                        $"Der Typ '{gesch.TypeName}' wurde nicht gefunden.", gesch.Span);
+                    return;
+                }
+                if (geschrieben.FullName != zielTyp.FullName)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2166",
+                        $"Der Lambda-Parameter '{gesch.Name}' hat den Typ '{geschrieben.FullName}', der Delegat erwartet '{zielTyp.FullName}'.",
+                        gesch.Span);
+                    return;
+                }
+            }
+            parameter.Add(new ParameterSymbol(gesch.Name, zielTyp));
+        }
+
+        // Versteckte statische Methode im umgebenden Typ. Der Block wird
+        // VOR der Methodenerzeugung angelegt und später gefüllt (Body ist
+        // nur über den Konstruktor setzbar).
+        var block = new BlockSyntax { Span = lambda.Span };
+        _lambdaNummer++;
+        var methode = new MethodSymbol("<Lambda>" + _lambdaNummer, invoke.ReturnType,
+            MemberFlags.Static | MemberFlags.Public, umgebung.CurrentType, block);
+        for (int i = 0; i < parameter.Count; i++)
+        {
+            parameter[i].Slot = i; // statisch: kein this-Slot
+            methode.Parameters.Add(parameter[i]);
+        }
+
+        // Körper in frischem Kontext binden (Parameter als Locales).
+        var ctx = new BindingContext
+        {
+            CurrentType = umgebung.CurrentType,
+            CurrentMethod = methode,
+        };
+        foreach (var param in parameter)
+        {
+            ctx.DeclareLocal(new LocalSymbol(param.Name, param.Type, param.Slot));
+        }
+        ctx.NextSlot = parameter.Count; // Parameter belegen die ersten Slots
+
+        int diagVorher = _diag.Items.Count;
+
+        if (lambda.BlockBody != null)
+        {
+            foreach (var stmt in lambda.BlockBody.Statements)
+            {
+                BindStatement(stmt, ctx);
+                block.Statements.Add(stmt);
+            }
+            // "Nicht alle Pfade geben einen Wert zurück" wie bei Methoden.
+            if (invoke.ReturnType.Primitive != HelixPrimitiveKind.Void && !HelixBinder.AlwaysExits(lambda.BlockBody))
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2128",
+                    "Nicht alle Pfade des Lambda-Körpers geben einen Wert zurück.", lambda.Span);
+            }
+        }
+        else
+        {
+            var wertTyp = BindExpression(lambda.ExpressionBody!, ctx);
+            if (invoke.ReturnType.Primitive == HelixPrimitiveKind.Void)
+            {
+                // Ausdruck als Anweisung ausführen (bei Wert-Ausdrücken
+                // verwirft der Emitter den Stapelwert), dann plain return.
+                block.Statements.Add(new ExpressionStatementSyntax(lambda.ExpressionBody!, lambda.Span));
+                block.Statements.Add(new ReturnStatementSyntax(null, lambda.Span));
+            }
+            else
+            {
+                RequireConvertible(wertTyp, invoke.ReturnType, lambda.ExpressionBody!, ctx,
+                    "Der Lambda-Rückgabewert passt nicht zum Delegat.");
+                block.Statements.Add(new ReturnStatementSyntax(lambda.ExpressionBody, lambda.Span));
+            }
+        }
+
+        // Capture-Erkennung: Fehler über unbekannte Namen, die in der
+        // UMGEBUNG existieren, sind erfasste Variablen (v1 nicht erlaubt).
+        for (int i = _diag.Items.Count - 1; i >= diagVorher; i--)
+        {
+            var meldung = _diag.Items[i];
+            if (meldung.Code != "HX2066") continue;
+            foreach (var lokalName in umgebung.Locals.Keys)
+            {
+                if (meldung.Message.Contains("'" + lokalName + "'"))
+                {
+                    _diag.RemoveFrom(i);
+                    _diag.Add(DiagnosticSeverity.Error, "HX2167",
+                        $"Das Lambda erfasst die äußere Variable '{lokalName}' — Lambdas können in dieser Version keine Variablen erfassen. Übergib sie als Parameter oder nutze eine benannte Methode.",
+                        lambda.Span);
+                    break;
+                }
+            }
+        }
+
+        methode.TotalLocalSlots = ctx.NextSlot;
+        umgebung.CurrentType.Methods.Add(methode);
+        lambda.BoundAsDelegate = true;
+        lambda.BoundSymbol = new DelegateConversionSymbol(methode, delegatTyp, implicitThis: false);
+        lambda.BoundType = delegatTyp;
+    }
+
+    private int _lambdaNummer;
+
     private TypeSymbol BindNewObject(NewObjectExpressionSyntax node, BindingContext ctx)
     {
         var (ns, usings) = _binder.GetFileScopeForContext(ctx);
@@ -2002,6 +2170,14 @@ public sealed class ExpressionBinder
         if (to.IsDelegateType && expr.BoundSymbol is MethodSymbol gruppe)
         {
             ConvertMethodGroup(expr, gruppe, to);
+            return;
+        }
+
+        // Lambda -> Delegat: "Action a = () => ...;" — Parametertypen
+        // kommen vom Delegat-Zieltyp.
+        if (to.IsDelegateType && expr is LambdaExpressionSyntax lambda)
+        {
+            BindLambdaAsDelegate(lambda, to, ctx);
             return;
         }
 
