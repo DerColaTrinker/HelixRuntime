@@ -17,6 +17,31 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   für Referenz-Typen; Wertetypen werden abgelehnt (HX2192). In dieser
   Version deklarativ (Null-Zulässigkeit ist die Norm), Syntax reserviert
   für spätere Null-Analysen.
+- **`Process.Start` (System.Diagnostics):** externe Programme über
+  Handles — Start(fileName, arguments), WaitForExit() (Exit-Code) und
+  ReadOutput() (gesammelte Standard-Ausgabe). Die VM leitet stdout um und
+  sammelt über OutputDataReceived parallel zum Warten (kein
+  Pipe-Puffer-Deadlock bei viel Ausgabe).
+- **Paketmanager (`helix add`):** installiert eine Bibliothek
+  (.lib.hxa) ins Projekt — bytecode-verifiziert (siehe unten), name +
+  Version aus dem Manifest, versioniert abgelegt als
+  `libs/<name>-<version>.lib.hxa` (--force zum Aktualisieren). Der Build
+  bettet alles aus `libs/` automatisch in die App-`.hxa` ein — `helix run
+  bin/app.hxa` läuft damit standalone. Bei mehreren Versionen derselben
+  Bibliothek in `libs/` fangen die Typnamen-Konflikte beim Laden.
+- **Bytecode-Verifikation beim Laden:** der BytecodeVerifier prüft jedes
+  Archiv auf Strukturfehler — unbekannte Opcodes, Referenz-Indizes
+  außerhalb der String-/Typ-/Feld-/Methoden-Tabellen, abgeschnittene
+  Operanden, Sprungziele und Exception-Bereiche außerhalb des Bytecodes.
+  ArchiveSet.Create reiht die Fehler in die Archiv-Fehler ein (CLI-Build,
+  Tests und VM-Laden schlagen hart fehl statt manipulierte Archive
+  auszuführen).
+- **`helix test --filter <muster>`:** führt nur Tests aus, deren Name das
+  Muster enthält (Substring) — Filter-Modus im generierten Runner
+  (Exit 1 bei mindestens einem Fehler) plus Filterung in der CLI
+  (Ignorierte-Meldung mitgefiltert).
+- **String.Trim: Leerraum wie in .NET** — Trim entfernt jetzt auch
+  Zeilenumbrüche und Tabs (vorher nur Leerzeichen).
 - **Frame-Pool (VM):** Methodenaufrufe geben ihre Frames nach der
   Ausführung in einen LIFO-Pool zurück (Limit 128) statt Locals- und
   Stapel-Arrays neu zu allozieren. Beim Zurückgeben werden die Arrays

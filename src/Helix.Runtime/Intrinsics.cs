@@ -167,6 +167,46 @@ public static class BuiltinIntrinsics
             return (long)System.Diagnostics.Stopwatch.GetTimestamp();
         });
 
+        // ---- System.Diagnostics.Process (externe Programme über Handles) ----
+        registry.Register("System.Diagnostics.Process::Start", 2, (machine, args) =>
+        {
+            string datei = (string)args[0]!;
+            string argumente = (string)args[1]!;
+            try
+            {
+                int handle = machine.ProzessStarten(datei, argumente);
+                return machine.CreateInstanceWithFields("System.Diagnostics.Process", handle);
+            }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.InvalidOperationException",
+                    $"Prozess '{datei} {argumente}' konnte nicht gestartet werden: {ex.Message}");
+            }
+        });
+
+        registry.Register("System.Diagnostics.Process::WaitForExit", 1, (machine, args) =>
+        {
+            int handle = HandleVon(args[0]);
+            var zustand = machine.ProzessAbrufen(handle);
+            try
+            {
+                zustand.Prozess.WaitForExit();
+                return zustand.Prozess.ExitCode;
+            }
+            catch (Exception ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.InvalidOperationException",
+                    "Warten auf den Prozess fehlgeschlagen: " + ex.Message);
+            }
+        });
+
+        registry.Register("System.Diagnostics.Process::ReadOutput", 1, (machine, args) =>
+        {
+            int handle = HandleVon(args[0]);
+            var zustand = machine.ProzessAbrufen(handle);
+            return zustand.Ausgabe.ToString();
+        });
+
         // ---- System.Object ------------------------------------------------
         registry.Register("System.Object::GetType", 1, (machine, args) =>
         {

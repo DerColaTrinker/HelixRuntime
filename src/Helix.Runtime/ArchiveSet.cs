@@ -33,6 +33,9 @@ public sealed class ArchiveSet : IDisposable
         foreach (var archive in archives)
         {
             set._archives.Add(archive);
+            // Bytecode-Verifikation beim Laden: Strukturfehler (manipulierte/
+            // korrupte Archive) laufen nicht in die VM.
+            set.Errors.AddRange(archive.VerifyAll());
             foreach (string typeName in archive.TypeNames)
             {
                 // Generische Definitionen ("Demo.List<T>") für die Laufzeit-

@@ -1,3 +1,5 @@
+using Helix.Cli;
+using Helix.Common;
 using Helix.Compiler;
 using Helix.Runtime;
 
@@ -72,6 +74,9 @@ public static class EndToEndTests
         tests.Add(("HttpClient (GET/chunked/POST)", TestHttpClient));
         tests.Add(("Restposten: Stack/Queue/HashSet/Sort", TestStackQueueHashSort));
         tests.Add(("Restposten: Pad/Reverse/Stopwatch/Struct-Equality", TestRestpostenExtras));
+        tests.Add(("Process.Start (externes Programm)", TestProcessStart));
+        tests.Add(("Test-Runner --filter", TestRunnerFilter));
+        tests.Add(("Bytecode-Verifikation + helix add", TestBytecodeVerification));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -3807,6 +3812,163 @@ public static class EndToEndTests
         string erwartet = "true\ntrue\nfalse\ntrue\n007\n   abc\nabc..\ncba\ntrue\ntrue\ntrue\ntrue\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+    }
+
+
+    private static bool TestProcessStart()
+    {
+        string source = """
+            using System;
+            using System.Diagnostics;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Ausgabe eines externen Programms lesen.
+                        Process prozess = Process.Start("/bin/sh", "-c \"echo HalloVonExtern\"");
+                        int exit = prozess.WaitForExit();
+                        Console.WriteLine(exit);
+                        Console.WriteLine(prozess.ReadOutput().Trim());
+
+                        // Exit-Code durchreichen.
+                        Process fehlerhaft = Process.Start("/bin/sh", "-c \"exit 42\"");
+                        Console.WriteLine(fehlerhaft.WaitForExit());
+                    }
+                }
+            }
+            """;
+        // /bin/sh gibt es nur auf POSIX-Systemen — andernfalls überspringen.
+        if (!File.Exists("/bin/sh")) { return true; }
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string erwartet = "0\nHalloVonExtern\n42\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+    }
+
+    private static bool TestRunnerFilter()
+    {
+        string source = """
+            using System;
+            using System.UnitTest;
+
+            namespace Demo
+            {
+                public class Rechner
+                {
+                    public static int Add(int a, int b) { return a + b; }
+                }
+
+                public class Tests
+                {
+                    test public static void AddiertKorrekt()
+                    {
+                        Assert.Equal(4, Rechner.Add(2, 2));
+                    }
+
+                    test public static void SubtrahiertKorrekt()
+                    {
+                        Assert.Equal(5, Rechner.Add(3, 2));
+                    }
+
+                    test public static void VölligAnderes()
+                    {
+                        Assert.True(true);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source, testMode: true);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+
+        // Ohne Filter: alle drei.
+        var (_, alles, _) = TestHost.Run(archive!);
+        bool alleDrei = alles.Contains("AddiertKorrekt") && alles.Contains("SubtrahiertKorrekt") && alles.Contains("VölligAnderes");
+        if (!alleDrei) return Fail("Ohne Filter laufen nicht alle Tests", alles);
+
+        // Mit Filter: nur der passende.
+        var (exit, outText, errText) = TestHost.Run(archive!, new[] { "--filter", "Subtrahiert" });
+        bool nurEiner = outText.Contains("SubtrahiertKorrekt")
+            && !outText.Contains("AddiertKorrekt")
+            && !outText.Contains("VölligAnderes");
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Filter trifft nur SubtrahiertKorrekt", nurEiner, "war: '" + outText + "'");
+    }
+
+    private static bool TestBytecodeVerification()
+    {
+        // Positiv: ein frisch kompiliertes Archiv besteht die Verifikation.
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        List<int> liste = new List<int>();
+                        liste.Add(1);
+                        Console.WriteLine(liste[0]);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        using var reader = new ArchiveReader(archive!, "test-app");
+        var fehler = reader.VerifyAll();
+        if (fehler.Count > 0) return Fail("Korrektes Archiv wurde als ungültig markiert", string.Join("\n", fehler));
+
+        // Negativ: eine Methode mit einem unbekannten Opcode (Byte 200)
+        // und einer Slot-Referenz außerhalb der Locals — per Hand gebaut.
+        var def = new TypeDefinition { FullName = "Demo.Böse" };
+        var methode = new MethodDefinition
+        {
+            Name = "Kaputt",
+            ReturnTypeRef = "void",
+            LocalCount = 1,
+            MaxStack = 8,
+            Code = new byte[] { (byte)HelixOpCode.GeneratorFrame, 200, 5, 0, 0, (byte)HelixOpCode.Ret },
+        };
+        def.Methods.Add(methode);
+        var verifikationsFehler = BytecodeVerifier.Verify(def);
+        bool unbekannterOpcodeGefunden = verifikationsFehler.Any(f => f.Contains("Unbekannter Opcode 200"));
+        if (!unbekannterOpcodeGefunden) return Fail("Der unbekannte Opcode wurde nicht erkannt", string.Join("\n", verifikationsFehler));
+
+        // Slot außerhalb der Locals.
+        methode.Code = new byte[] { (byte)HelixOpCode.GeneratorFrame, (byte)HelixOpCode.LdLoc, 99, 0, (byte)HelixOpCode.Ret };
+        verifikationsFehler = BytecodeVerifier.Verify(def);
+        bool slotGefunden = verifikationsFehler.Any(f => f.Contains("Slot 99"));
+        if (!slotGefunden) return Fail("Der Slot-Überlauf wurde nicht erkannt", string.Join("\n", verifikationsFehler));
+
+        // helix add: installiert eine Bibliothek versioniert in libs/.
+        string libSource = """
+            namespace MeineBib
+            {
+                public class Werkzeug
+                {
+                    public static int Verdoppeln(int wert) { return wert * 2; }
+                }
+            }
+            """;
+        var (libSuccess, libDiag, libArchive) = TestHost.Compile(libSource, asLibrary: true);
+        if (!libSuccess) return Fail("Bibliothek-Kompilierung fehlgeschlagen", libDiag);
+        string libPfad = Path.Combine(Path.GetTempPath(), "helix-add-test-" + Guid.NewGuid().ToString("N") + ".lib.hxa");
+        File.WriteAllBytes(libPfad, libArchive!);
+
+        var cliArgs = CliArguments.Parse(new[] { "add", libPfad, "--project", Path.Combine(Path.GetTempPath(), "helix-add-projekt-" + Guid.NewGuid().ToString("N")) });
+        int addExit = Helix.Cli.AddCommand.Run(cliArgs);
+        if (addExit != 0) return Fail("helix add fehlgeschlagen", "Exit-Code " + addExit.ToString());
+        bool installiert = Directory.GetFiles(Path.Combine(cliArgs.Option("project")!, "libs")).Length == 1;
+        return Check("Bibliothek installiert", installiert, "")
+            && Check("Korrektes Archiv verifiziert", fehler.Count == 0, "")
+            && Check("Unbekannter Opcode erkannt", unbekannterOpcodeGefunden, "")
+            && Check("Slot-Überlauf erkannt", slotGefunden, "");
     }
 
     private static bool TestAccessError()

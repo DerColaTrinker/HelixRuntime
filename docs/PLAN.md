@@ -146,10 +146,12 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | **Operatoren + Konvertierungen** | C#-Syntax in jedem Typ (`operator +`, `implicit`/`explicit operator …`) — nutzerdefinierte Konvertierungen mit Vorrang vor den eingebauten Formen | ✅ erledigt |
 | **yield-Iteratoren** | Lazy-Pull über eingefrorene VM-Frames; Where/Select/Take/Skip als Iterator-Methoden (Ketten = 1 Durchlauf) | ✅ erledigt |
 | **JSON** (`JsonReader`/`JsonWriter`) | Reine HCS auf `Dictionary`/`List` — Baum aus 6 Knoten-Typen, Musterproben, LINQ-fähige Arrays | ✅ erledigt |
-| **`Process.Start`** | 2–3 Intrinsics (Start/Wait/ReadOutput) | geplant |
+| **`Process.Start`** | 3 Intrinsics (Start/WaitForExit/ReadOutput) — Prozess mit umgeleiteter Ausgabe über Handles (OutputDataReceived sammelt parallel zum Warten, kein Pipe-Deadlock) | ✅ erledigt |
 | **Sockets + Mini-HTTP** | Socket-Intrinsics (Blocking-Modell passt zur single-threaded VM) + TcpClient/TcpListener/NetworkStream/HttpClient in HCS — GET/chunked/POST | ✅ erledigt |
-| **Paketmanager** (`helix add`) | Basiert auf `.lib.hxa` + Manifest-Dependencies; Bytecode-Verifikation beim Laden | geplant |
-| Test-Runner: `--filter` | CLI-Ausbau | geplant |
+| **Paketmanager** (`helix add`) | Bibliothek wird bytecode-verifiziert, versioniert nach `libs/<name>-<version>.lib.hxa` installiert; der Build bettet alles aus `libs/` in die App-`.hxa` ein; Verifikation auch beim Laden (ArchiveSet) | ✅ erledigt |
+| **Bytecode-Verifikation** | BytecodeVerifier: unbekannte Opcodes, Referenz-Indizes außerhalb der Tabellen, Sprungziele/Exception-Bereiche außerhalb des Codes — beim LADEN jedes Archivs | ✅ erledigt |
+| Test-Runner: `--filter` | ✅ `helix test --filter <muster>` + Filter-Modus im generierten Runner (Exit 1 bei Fehlern) | ✅ erledigt |
+| String.Trim: Whitespace (\n, \r, \t) | ✅ Trim kennt jetzt Leerraum wie in .NET | ✅ erledigt |
 
 Reihenfolge: Closures ✅ → Erweiterungsmethoden ✅ → LINQ-Stil-APIs ✅ →
 JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`

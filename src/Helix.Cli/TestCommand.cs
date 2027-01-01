@@ -193,10 +193,18 @@ public static class TestCommand
                 return 0;
             }
 
+            // 1b) --filter <muster>: nur Tests, deren Name das Muster enthält.
+            string? filter = args.Option("filter");
+            if (filter != null)
+            {
+                tests.RemoveAll(t => !t.Name.Contains(filter, StringComparison.Ordinal));
+            }
+
             // 2) Ignorierte Tests melden.
             int übersprungen = 0;
             foreach (var (name, grund) in ignorierte)
             {
+                if (filter != null && !name.Contains(filter, StringComparison.Ordinal)) { continue; }
                 Console.WriteLine("  ⊘ " + name + " — übersprungen: " + grund);
                 übersprungen++;
             }

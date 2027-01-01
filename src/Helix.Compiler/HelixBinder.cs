@@ -321,6 +321,85 @@ public sealed class HelixBinder
             argsBlock.Statements.Add(indexIf);
         }
 
+        // --filter <muster>: nur Tests, deren Name das Muster enthält.
+        // Ein sinnvoller Filter läuft alle passenden Tests und meldet über
+        // den Exit-Code, ob mindestens einer fehlgeschlagen ist.
+        var filterIf = new IfStatementSyntax(
+            new BinaryExpressionSyntax(BinaryOperatorKind.AndAnd,
+                new BinaryExpressionSyntax(BinaryOperatorKind.Gt,
+                    new MemberAccessExpressionSyntax(
+                        new IdentifierExpressionSyntax("args", SourceSpan.None), "Length", SourceSpan.None),
+                    new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", SourceSpan.None),
+                    SourceSpan.None),
+                new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
+                    new ElementAccessExpressionSyntax(
+                        new IdentifierExpressionSyntax("args", SourceSpan.None),
+                        new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None),
+                        SourceSpan.None),
+                    new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "--filter", SourceSpan.None),
+                    SourceSpan.None),
+                SourceSpan.None),
+            new BlockSyntax
+            {
+                Span = SourceSpan.None,
+                Statements =
+                {
+                    new LocalDeclarationStatementSyntax(new TypeSyntax("string", false, SourceSpan.None), SourceSpan.None)
+                    {
+                        Declarators = { new VariableDeclaratorSyntax("muster",
+                            new ElementAccessExpressionSyntax(
+                                new IdentifierExpressionSyntax("args", SourceSpan.None),
+                                new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", SourceSpan.None),
+                                SourceSpan.None), SourceSpan.None) },
+                    },
+                    new LocalDeclarationStatementSyntax(new TypeSyntax("int", false, SourceSpan.None), SourceSpan.None)
+                    {
+                        Declarators = { new VariableDeclaratorSyntax("fehlgeschlagen",
+                            new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None), SourceSpan.None) },
+                    },
+                },
+            }, null, SourceSpan.None);
+        foreach (var (nr, name, timeout) in einträge)
+        {
+            var enthaeltIf = new IfStatementSyntax(
+                new InvocationExpressionSyntax(
+                    new MemberAccessExpressionSyntax(
+                        // Der Testname liegt als Literal vor — die 'name'-Lokale
+                        // existiert erst im Nachfolge-Block (Normalmodus).
+                        new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None),
+                        "Contains", SourceSpan.None),
+                    SourceSpan.None),
+                new BlockSyntax
+                {
+                    Span = SourceSpan.None,
+                    Statements =
+                    {
+                        new ExpressionStatementSyntax(new AssignmentExpressionSyntax(
+                            AssignmentOperatorKind.Assign,
+                            new IdentifierExpressionSyntax("fehlgeschlagen", SourceSpan.None),
+                            new BinaryExpressionSyntax(BinaryOperatorKind.Add,
+                                new IdentifierExpressionSyntax("fehlgeschlagen", SourceSpan.None),
+                                new InvocationExpressionSyntax(
+                                    new IdentifierExpressionSyntax("Führe" + nr, SourceSpan.None), SourceSpan.None),
+                                SourceSpan.None),
+                            SourceSpan.None), SourceSpan.None),
+                    },
+                }, null, SourceSpan.None);
+            ((InvocationExpressionSyntax)enthaeltIf.Condition).Arguments.Add(new IdentifierExpressionSyntax("muster", SourceSpan.None));
+            ((BlockSyntax)filterIf.Then).Statements.Add(enthaeltIf);
+        }
+        ((BlockSyntax)filterIf.Then).Statements.Add(new IfStatementSyntax(
+            new BinaryExpressionSyntax(BinaryOperatorKind.Gt,
+                new IdentifierExpressionSyntax("fehlgeschlagen", SourceSpan.None),
+                new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None),
+                SourceSpan.None),
+            new BlockSyntax { Span = SourceSpan.None, Statements = { new ReturnStatementSyntax(
+                new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", SourceSpan.None), SourceSpan.None) } },
+            null, SourceSpan.None));
+        ((BlockSyntax)filterIf.Then).Statements.Add(new ReturnStatementSyntax(
+            new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None), SourceSpan.None));
+        argsBlock.Statements.Add(filterIf);
+
         // Unbekannter Index: Exit 2.
         argsBlock.Statements.Add(new ReturnStatementSyntax(
             new LiteralExpressionSyntax(LiteralKind.Int, 2, 0, '\0', "", SourceSpan.None), SourceSpan.None));

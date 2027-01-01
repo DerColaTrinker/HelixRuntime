@@ -52,6 +52,8 @@ public static class Program
                 return DocCommand.Run(parsed);
             case "test":
                 return TestCommand.Run(parsed);
+            case "add":
+                return AddCommand.Run(parsed);
             default:
                 Console.Error.WriteLine($"Unbekannter Befehl '{parsed.Command}'.");
                 Console.Error.WriteLine();
@@ -69,6 +71,7 @@ public static class Program
               helix new <name> [--lib]         Neues Projekt anlegen (src/Main.hx)
               helix build [path]               Projekt kompilieren -> bin/<name>.hxa
               helix run <app.hxa> [-- args]    Archiv ausführen
+              helix add <lib.hxa>              Bibliothek ins Projekt installieren
               helix debug <app.hxa>            Im Debugger ausführen
               helix dump <archiv> [--code]     archiveContent/Bytecode anzeigen
               helix doc <archiv> [--out <md>]  Markdown-Doku aus ///-Kommentaren

@@ -139,9 +139,15 @@ namespace System
         {
             int start = 0;
             int ende = this.Length;
-            while (start < ende && this[start] == ' ') { start++; }
-            while (ende > start && this[ende - 1] == ' ') { ende--; }
+            while (start < ende && IstLeerraum(this[start])) { start++; }
+            while (ende > start && IstLeerraum(this[ende - 1])) { ende--; }
             return this.Substring(start, ende - start);
+        }
+
+        // Leerraum wie in .NET: Leerzeichen, Tab, Zeilenumbruch, Wagenrücklauf.
+        private static bool IstLeerraum(char zeichen)
+        {
+            return zeichen == ' ' || zeichen == '\t' || zeichen == '\n' || zeichen == '\r';
         }
 
         public bool StartsWith(string value)

@@ -37,7 +37,7 @@ public sealed class CliArguments
     /// <summary>Optionen, die einen Wert erwarten (auch getrennt: "--out datei").</summary>
     private static readonly HashSet<string> ValueFlags = new(StringComparer.Ordinal)
     {
-        "ref", "bcl", "out", "name",
+        "ref", "bcl", "out", "name", "project", "filter",
     };
 
     /// <summary>Parst die Befehlszeile.</summary>

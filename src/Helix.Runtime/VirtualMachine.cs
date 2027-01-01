@@ -1433,6 +1433,45 @@ public sealed class VirtualMachine
         return handle;
     }
 
+    // ---- Externe Prozesse ---------------------------------------------------
+
+    internal sealed class LaufenderProzess
+    {
+        public System.Diagnostics.Process Prozess = null!;
+        public System.Text.StringBuilder Ausgabe = new();
+    }
+
+    private readonly Dictionary<int, LaufenderProzess> _laufendeProzesse = new();
+    private int _naechsterProzessHandle = 1;
+
+    internal int ProzessStarten(string fileName, string arguments)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo(fileName, arguments)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        };
+        var prozess = new System.Diagnostics.Process { StartInfo = psi };
+        var zustand = new LaufenderProzess { Prozess = prozess };
+        prozess.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data != null) { zustand.Ausgabe.AppendLine(e.Data); }
+        };
+        prozess.Start();
+        prozess.BeginOutputReadLine();
+        int handle = _naechsterProzessHandle;
+        _naechsterProzessHandle = _naechsterProzessHandle + 1;
+        _laufendeProzesse[handle] = zustand;
+        return handle;
+    }
+
+    internal LaufenderProzess ProzessAbrufen(int handle)
+    {
+        if (!_laufendeProzesse.TryGetValue(handle, out var zustand) || zustand == null)
+            throw new HelixRuntimeException($"Ungültiger Prozess-Handle {handle}.");
+        return zustand;
+    }
+
     /// <summary>Setzt einen eingefrorenen Generator-Frame fort (MoveNext):
     /// true = neues Element (steht danach in Fields[1] des Enumerators),
     /// false = der Iterator ist zu Ende.</summary>

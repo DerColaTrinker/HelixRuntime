@@ -120,5 +120,25 @@ public sealed class ArchiveReader : IDisposable
     /// <summary>Anzeigename des Archivs (Pfad oder eingebetteter Name).</summary>
     public string DisplayName => _pathOrName;
 
+    /// <summary>
+    /// Bytecode-Verifikation: alle Typen des Archivs auf Strukturfehler
+    /// prüfen (unbekannte Opcodes, Referenz-Indizes außerhalb der Tabellen,
+    /// Sprungziele/Exception-Bereiche außerhalb des Codes).
+    /// </summary>
+    public List<string> VerifyAll()
+    {
+        var fehler = new List<string>();
+        foreach (string typeName in TypeNames)
+        {
+            var def = TryReadType(typeName);
+            if (def is null) continue;
+            foreach (string meldung in BytecodeVerifier.Verify(def))
+            {
+                fehler.Add($"[{DisplayName}] {meldung}");
+            }
+        }
+        return fehler;
+    }
+
     public void Dispose() => _zip.Dispose();
 }
