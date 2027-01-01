@@ -56,6 +56,7 @@ public static class EndToEndTests
         tests.Add(("Erweiterungsmethoden (extension class)", TestExtensionClasses));
         tests.Add(("LINQ-Erweiterungen (System.Linq)", TestLinqExtensions));
         tests.Add(("LINQ: OrderBy/ThenBy + Mengen-Operationen", TestLinqSortAndSets));
+        tests.Add(("Expression-Bäume (Expression<T>)", TestExpressionTrees));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
@@ -2848,6 +2849,72 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "Anna@28\nClara@28\nBen@31\nDieter@35\n1,2,3\n3\n3\n2\n1\n3x1y\n2\n2\n1\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestExpressionTrees()
+    {
+        // Lambdas an Expression<T> bauen einen inspizierbaren BCL-Baum
+        // (kein Bytecode): NodeType, Parameter, Member, erfasste Variablen
+        // (Member über die Display-Constant, .NET-artig) und Formatter.
+        string source = """
+            using System;
+            using System.Linq.Expressions;
+
+            namespace Demo
+            {
+                public class Person
+                {
+                    public string Name;
+                    public int Alter;
+
+                    public Person(string name, int alter)
+                    {
+                        this.Name = name;
+                        this.Alter = alter;
+                    }
+                }
+
+                public class Program
+                {
+                    static int Main()
+                    {
+                        Expression<Func<int, bool>> f = x => x > 5 && x < 100;
+                        LambdaExpression lam = f;
+                        Console.WriteLine(lam.NodeType == ExpressionType.Lambda);
+                        Console.WriteLine(lam.Parameters.Length);
+                        Console.WriteLine(lam.Parameters[0].Name);
+
+                        BinaryExpression body = (BinaryExpression)lam.Body;
+                        Console.WriteLine(body.NodeType == ExpressionType.AndAlso);
+                        Console.WriteLine(ExpressionFormatter.Format(f));
+
+                        // Member + erfasste Variable (.NET-artig über die Display-Constant)
+                        int grenzwert = 30;
+                        Expression<Func<Person, bool>> filter = p => p.Alter > grenzwert;
+                        BinaryExpression vergleich = (BinaryExpression)((LambdaExpression)filter).Body;
+                        MemberExpression member = (MemberExpression)vergleich.Left;
+                        Console.WriteLine(member.MemberName);
+                        Console.WriteLine(member.Target.NodeType == ExpressionType.Parameter);
+                        MemberExpression erfasst = (MemberExpression)vergleich.Right;
+                        Console.WriteLine(erfasst.Target.NodeType == ExpressionType.Constant);
+
+                        // Ternär + Binary mit Call
+                        Expression<Func<int, string>> beschreibung = n => n > 0 ? "positiv" : "sonst";
+                        Console.WriteLine(ExpressionFormatter.Format(beschreibung));
+                        Expression<Func<string, int>> laenge = s => s.Length * 2;
+                        Console.WriteLine(ExpressionFormatter.Format(laenge));
+                        return 0;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "true\n1\nx\ntrue\n(x) => ((x > 5) && (x < 100))\nAlter\ntrue\ntrue\n"
+            + "(n) => ((n > 0) ? positiv : sonst)\n(s) => (s.Length * 2)\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

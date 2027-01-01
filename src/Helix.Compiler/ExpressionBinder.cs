@@ -1246,6 +1246,11 @@ public sealed class ExpressionBinder
                 {
                     ConvertMethodGroup(arg, gruppe, param.Type);
                 }
+                else if (IsExpressionTreeType(param.Type) && arg is LambdaExpressionSyntax treeLambda
+                         && !treeLambda.BoundAsDelegate && !treeLambda.BoundAsExpressionTree)
+                {
+                    BindLambdaAsExpressionTree(treeLambda, param.Type, ctx);
+                }
                 else if (arg is LambdaExpressionSyntax lambda && !lambda.BoundAsDelegate && !lambdaBound)
                 {
                     int diagBeforeProbe = _diag.Items.Count;
@@ -1951,6 +1956,43 @@ public sealed class ExpressionBinder
     }
 
     /// <summary>
+    /// true, wenn der Typ ein Expression&lt;T&gt; ist (Basis
+    /// "System.Linq.Expressions.Expression" mit Typparameter).
+    /// </summary>
+    private static bool IsExpressionTreeType(TypeSymbol typ)
+    {
+        return typ.IsGenericInstance && GenericBase(typ) == "System.Linq.Expressions.Expression";
+    }
+
+    /// <summary>
+    /// Bindet ein Lambda als Ausdrucksbaum: Der innere Delegattyp
+    /// ("Expression&lt;Func&lt;int, bool&gt;&gt;" -> Func&lt;int, bool&gt;) gibt die
+    /// Parametertypen vor, der Körper wird typgeprüft gebunden — der Emitter
+    /// baut dann BCL-Knoten-Objekte statt Bytecode.
+    /// </summary>
+    private void BindLambdaAsExpressionTree(LambdaExpressionSyntax lambda, TypeSymbol expressionTyp, BindingContext ctx)
+    {
+        var delegatTyp = expressionTyp.GenericArguments[0];
+        if (!delegatTyp.IsDelegateType)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2186",
+                $"Der Typparameter von '{expressionTyp.FullName}' muss ein Delegattyp sein (Func<…>/Action<…>), nicht '{delegatTyp.FullName}'.",
+                lambda.Span);
+            return;
+        }
+        if (lambda.BlockBody != null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2187",
+                "Blockkörper werden in Expression-Bäumen nicht unterstützt — nutze einen Ausdruckskörper ('x => x > 5').",
+                lambda.Span);
+            return;
+        }
+        BindLambdaAsDelegate(lambda, delegatTyp, ctx);
+        lambda.BoundAsExpressionTree = true;
+        lambda.BoundExpressionTreeTarget = expressionTyp;
+    }
+
+    /// <summary>
     /// Bindet ein Lambda an einen Delegatentyp: Parameter(typen) kommen aus
     /// der .invoke-Signatur, der Körper wird in eine versteckte statische
     /// Methode ("&lt;Lambda&gt;N") übersetzt, der Knoten als
@@ -2355,6 +2397,12 @@ public sealed class ExpressionBinder
     private int ConversionCost(TypeSymbol from, TypeSymbol to)
     {
         if (from.FullName == to.FullName) return 0;
+        // Lambda -> Expression<T>-Baum: Der Baum entsteht direkt aus dem
+        // Lambda — das Lambda trägt den inneren Delegattyp als BoundType.
+        if (IsExpressionTreeType(to) && from.IsDelegateType)
+        {
+            return from.FullName == to.GenericArguments[0].FullName ? 0 : -1;
+        }
         // Typparameter (generische Methoden): die VM ist dynamisch getypt,
         // daher passt ein Wert vom Typ T zu jedem Zieltyp (Kosten 1).
         if (from.IsTypeParameter || to.IsTypeParameter) return 1;
@@ -2394,6 +2442,13 @@ public sealed class ExpressionBinder
         if (to.IsDelegateType && expr.BoundSymbol is MethodSymbol gruppe)
         {
             ConvertMethodGroup(expr, gruppe, to);
+            return;
+        }
+
+        // Lambda -> Expression<T>-Baum: kein Bytecode, sondern Knoten-Objekte.
+        if (IsExpressionTreeType(to) && expr is LambdaExpressionSyntax treeLambda)
+        {
+            BindLambdaAsExpressionTree(treeLambda, to, ctx);
             return;
         }
 

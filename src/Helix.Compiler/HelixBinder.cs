@@ -700,7 +700,12 @@ public sealed class HelixBinder
             {
                 var fieldType = LeseTyp(fieldDef.TypeRef);
                 if (fieldType is null) continue;
-                type.Fields.Add(new FieldSymbol(fieldDef.Name, fieldType, fieldDef.Flags, type));
+                // Enum-Konstanten mitnehmen (der Emitter liest sie für
+                // ExpressionType-Werte; die Runtime für const-Referenzen).
+                type.Fields.Add(new FieldSymbol(fieldDef.Name, fieldType, fieldDef.Flags, type)
+                {
+                    ConstValue = fieldDef.Constant,
+                });
             }
             foreach (var methodDef in def.Methods)
             {
@@ -2779,18 +2784,32 @@ public sealed class HelixBinder
             if (_internalByName.TryGetValue(candidate, out var c)) return c;
         }
 
-        // Definition suchen (intern und extern).
+        // Definition suchen (intern und extern) — aritätsbewusst: Varianten
+        // desselben Basis-Namens ("Func<TResult>", "Func<T1, T2, TResult>")
+        // teilen sich einen Registry-Schlüssel; ein Aritätmismatch darf die
+        // Suche NICHT beenden, sonst fällt die Seitenast-Suche nie an.
         TypeSymbol? definition = null;
+        int zielArity = SplitGenericArgs(argsText).Count;
         for (int i = parts0.Length; i >= 0; i--)
         {
             string candidate = i == 0 ? baseName : string.Join(".", parts0.Take(i)) + "." + baseName;
-            if (_genericDefinitions.TryGetValue(candidate, out var def)) { definition = def; break; }
+            if (_genericDefinitions.TryGetValue(candidate, out var def)
+                && def.GenericParameters.Count == zielArity)
+            {
+                definition = def;
+                break;
+            }
         }
         if (definition == null)
         {
             foreach (string u in usings)
             {
-                if (_genericDefinitions.TryGetValue(u + "." + baseName, out var def)) { definition = def; break; }
+                if (_genericDefinitions.TryGetValue(u + "." + baseName, out var def)
+                    && def.GenericParameters.Count == zielArity)
+                {
+                    definition = def;
+                    break;
+                }
             }
         }
         if (definition == null)

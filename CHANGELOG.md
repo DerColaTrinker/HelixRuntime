@@ -25,6 +25,20 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   erlaubt (HX2180). Display-Klassen tauchen weder in `helix doc` noch
   in `System.Reflection.Package.GetTypes()` auf.
 
+### Sprache
+
+- **Ausdrucksbäume (`Expression<T>`):** Lambdas an
+  `Expression<Func<…>>`/`Expression<Action<…>>` erzeugen keinen Bytecode,
+  sondern einen inspizierbaren Baum aus BCL-Knoten
+  (`System.Linq.Expressions`) — typgeprüft, .NET-Semantik. Knoten:
+  Parameter, Constant, Binary (19 Operatoren), Unary, Conditional,
+  Member, Call, Invoke, Index, New, NewArray, TypeBinary, Lambda — alle
+  unveränderlich mit get-only Properties; `ExpressionFormatter.Format`
+  liefert die Debug-Ansicht. Erfasste Variablen erscheinen .NET-artig
+  als Member über die Display-Constant. `Compile()` (Baum → Delegat)
+  und Blockkörper sind bewusst noch nicht dabei (HX2186/HX2187).
+  Basis für O/R-Mapper und Code-Generierung.
+
 ### Standardbibliothek
 
 - **Namespace-Änderung (Bruch):** `IEnumerable<T>`/`IEnumerator<T>` liegen

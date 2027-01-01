@@ -633,6 +633,13 @@ public sealed class VirtualMachine
                             };
                             if (bridgeName != null)
                             {
+                                // String.ToString() liefert den String selbst
+                                // (die BCL-Brücke hat kein ToString-Member).
+                                if (receiver is string s2 && declared.Name == "ToString")
+                                {
+                                    frame.Push(s2);
+                                    break;
+                                }
                                 var bridge = Archives.FindType(bridgeName);
                                 var gefunden = bridge?.FindMethodInChain(declared.Name, sanitizedRefs);
                                 if (gefunden != null) method = gefunden;

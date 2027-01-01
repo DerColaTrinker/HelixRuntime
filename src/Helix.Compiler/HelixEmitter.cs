@@ -936,6 +936,14 @@ public sealed class HelixEmitter
 
     private void EmitExpression(ExpressionSyntax expr, CodeBuffer code, Action<SourceSpan> recordLine)
     {
+        // Ausdrucksbaum (Expression<T>): statt Delegat-Bytecode entstehen
+        // BCL-Knoten-Objekte ("x => x > 5" -> LambdaExpression-Baum).
+        if (expr is LambdaExpressionSyntax treeLambda && treeLambda.BoundAsExpressionTree)
+        {
+            EmitExpressionTree(treeLambda, code, recordLine);
+            return;
+        }
+
         // Methodengruppe -> Delegat ("v = Werkzeuge.Max;"): NewDelegate.
         if (expr.BoundSymbol is DelegateConversionSymbol konvertierung)
         {
@@ -1971,4 +1979,410 @@ public sealed class HelixEmitter
             }
         }
     }
+
+    // ==================================================================
+    // Ausdrucksbäume (Expression<T>): Statt Bytecode entstehen BCL-Knoten
+    // ==================================================================
+
+    private readonly Dictionary<string, MethodSymbol> _expressionCtorCache = new();
+    private readonly Dictionary<string, int> _expressionTypeValueCache = new();
+
+    /// <summary>Löst den Konstruktor einer Expression-Knoten-Klasse auf (gecacht).</summary>
+    private MethodSymbol ExpressionCtor(string klassenName)
+    {
+        if (_expressionCtorCache.TryGetValue(klassenName, out var vorhanden)) return vorhanden;
+        var typ = _binder.ResolveWrittenName("System.Linq.Expressions." + klassenName, "", new List<string>())!;
+        var ctor = typ.Methods.First(m => m.IsConstructor);
+        _expressionCtorCache[klassenName] = ctor;
+        return ctor;
+    }
+
+    /// <summary>Lädt einen ExpressionType-Wert (enum-Feld, gecacht).</summary>
+    private void EmitExpressionTypeArg(string enumName, CodeBuffer code)
+    {
+        if (!_expressionTypeValueCache.TryGetValue(enumName, out var wert))
+        {
+            var typ = _binder.ResolveWrittenName("System.Linq.Expressions.ExpressionType", "", new List<string>());
+            if (typ == null)
+            {
+                throw new InvalidOperationException($"ExpressionType-Aufloesung fehlgeschlagen (enumName={enumName})");
+            }
+            var feld = typ.FindField(enumName);
+            if (feld == null)
+            {
+                throw new InvalidOperationException($"ExpressionType-Feld fehlt: {enumName} in {typ.FullName} (Felder: {string.Join(", ", typ.Fields.Select(f => f.Name))})");
+            }
+            wert = (int)feld.ConstValue!;
+            _expressionTypeValueCache[enumName] = wert;
+        }
+        code.Op(HelixOpCode.LdcI4);
+        code.I4(wert);
+    }
+
+    /// <summary>
+    /// Baut den kompletten Ausdrucksbaum eines Lambdas: Parameter-Knoten
+    /// (identitätsstabil in Extra-Slots), Parameter-Array, Körper-Baum und
+    /// die Expression&lt;T&gt;-Wurzel.
+    /// </summary>
+    private void EmitExpressionTree(LambdaExpressionSyntax lambda, CodeBuffer code, Action<SourceSpan> recordLine)
+    {
+        var konvertierung = (DelegateConversionSymbol)lambda.BoundSymbol!;
+        var methode = konvertierung.Method;
+        var paramTyp = _binder.ResolveWrittenName("System.Linq.Expressions.ParameterExpression", "", new List<string>())!;
+        var paramSlots = new List<int>();
+
+        // 1) Parameter-Knoten erzeugen (je ein NewObj, in Extra-Slots gesichert).
+        foreach (var parameter in methode.Parameters)
+        {
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(parameter.Name));
+            EmitExpressionTypeArg("Parameter", code);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(parameter.Type.FullName));
+            code.Op(HelixOpCode.NewObj);
+            code.U32(AddMethodRef(ExpressionCtor("ParameterExpression")));
+            int slot = AllocateExtraSlot();
+            code.Op(HelixOpCode.StLoc);
+            code.U16((ushort)slot);
+            paramSlots.Add(slot);
+        }
+
+        // 2) Parameter-Array.
+        code.Op(HelixOpCode.LdcI4);
+        code.I4(paramSlots.Count);
+        code.Op(HelixOpCode.NewArr);
+        code.U32(AddTypeRef(paramTyp));
+        for (int i = 0; i < paramSlots.Count; i++)
+        {
+            code.Op(HelixOpCode.Dup);
+            code.Op(HelixOpCode.LdcI4);
+            code.I4(i);
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)paramSlots[i]);
+            code.Op(HelixOpCode.StElem);
+        }
+
+        // 3) Körper-Baum.
+        EmitTreeExpression(lambda.ExpressionBody!, code, recordLine, methode, paramSlots);
+
+        // 4) Wurzel: Expression<T> (nodeType = Lambda, typeName = Delegattyp).
+        EmitExpressionTypeArg("Lambda", code);
+        code.Op(HelixOpCode.LdcStr);
+        code.U32(AddString(lambda.BoundType?.FullName ?? "object"));
+        code.Op(HelixOpCode.NewObj);
+        code.U32(AddMethodRef(ExpressionTreeCtor(lambda)));
+    }
+
+    /// <summary>Der Konstruktor der Expression&lt;T&gt;-Wurzel-Klasse.</summary>
+    private MethodSymbol ExpressionTreeCtor(LambdaExpressionSyntax lambda)
+    {
+        var ziel = lambda.BoundExpressionTreeTarget!;
+        var definition = ziel.GenericDefinition!;
+        return definition.Methods.First(m => m.IsConstructor);
+    }
+
+    /// <summary>
+    /// Übersetzt einen gebundenen Ausdruck rekursiv in Knoten-Objekte. Die
+    /// Bindung (BoundSymbol/BoundType) liefert alle Metadaten; die Laufzeit
+    /// arbeitet typgelöscht.
+    /// </summary>
+    private void EmitTreeExpression(ExpressionSyntax expr, CodeBuffer code, Action<SourceSpan> recordLine,
+        MethodSymbol lambdaMethode, List<int> paramSlots)
+    {
+        string typeName = expr.BoundType?.FullName ?? "object";
+
+        switch (expr)
+        {
+            case LiteralExpressionSyntax:
+                EmitConstant(expr, code);
+                EmitExpressionTypeArg("Constant", code);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(typeName));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("ConstantExpression")));
+                break;
+
+            case IdentifierExpressionSyntax identifier:
+                EmitTreeIdentifier(identifier, code, lambdaMethode, paramSlots);
+                break;
+
+            case ThisExpressionSyntax:
+                // this im Baum: Constant der Display-Instanz (trägt this0).
+                EmitClosureConstant(code, lambdaMethode);
+                break;
+
+            case MemberAccessExpressionSyntax memberAccess:
+                if (memberAccess.BoundSymbol is FieldSymbol memberFeld)
+                {
+                    EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethode, paramSlots);
+                    code.Op(HelixOpCode.LdcStr);
+                    code.U32(AddString(memberFeld.Name));
+                    EmitExpressionTypeArg("MemberAccess", code);
+                    code.Op(HelixOpCode.LdcStr);
+                    code.U32(AddString(typeName));
+                    code.Op(HelixOpCode.NewObj);
+                    code.U32(AddMethodRef(ExpressionCtor("MemberExpression")));
+                    break;
+                }
+                if (memberAccess.BoundSymbol is PropertySymbol memberProp)
+                {
+                    EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethode, paramSlots);
+                    code.Op(HelixOpCode.LdcStr);
+                    code.U32(AddString(memberProp.Name));
+                    EmitExpressionTypeArg("MemberAccess", code);
+                    code.Op(HelixOpCode.LdcStr);
+                    code.U32(AddString(typeName));
+                    code.Op(HelixOpCode.NewObj);
+                    code.U32(AddMethodRef(ExpressionCtor("MemberExpression")));
+                    break;
+                }
+                break;
+
+            case InvocationExpressionSyntax invocation:
+                EmitTreeInvocation(invocation, code, recordLine, lambdaMethode, paramSlots);
+                break;
+
+            case BinaryExpressionSyntax binary:
+                EmitTreeExpression(binary.Left, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(binary.Right, code, recordLine, lambdaMethode, paramSlots);
+                EmitBinaryTypeArg(binary.Op, code);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(typeName));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("BinaryExpression")));
+                break;
+
+            case UnaryExpressionSyntax unary:
+                EmitTreeExpression(unary.Operand, code, recordLine, lambdaMethode, paramSlots);
+                if (unary.Op == UnaryOperatorKind.Not || unary.Op == UnaryOperatorKind.Tilde)
+                {
+                    EmitExpressionTypeArg("Not", code);
+                }
+                else
+                {
+                    EmitExpressionTypeArg("Negate", code);
+                }
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(typeName));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("UnaryExpression")));
+                break;
+
+            case TernaryExpressionSyntax ternary:
+                EmitTreeExpression(ternary.Condition, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(ternary.WhenTrue, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(ternary.WhenFalse, code, recordLine, lambdaMethode, paramSlots);
+                EmitExpressionTypeArg("Conditional", code);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(typeName));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("ConditionalExpression")));
+                break;
+
+            case IsExpressionSyntax isExpr:
+                EmitTreeExpression(isExpr.Expression, code, recordLine, lambdaMethode, paramSlots);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(isExpr.BoundTargetType?.FullName ?? "object"));
+                EmitExpressionTypeArg("TypeIs", code);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(typeName));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("TypeBinaryExpression")));
+                break;
+
+            case CastExpressionSyntax cast:
+                EmitTreeExpression(cast.Expression, code, recordLine, lambdaMethode, paramSlots);
+                EmitExpressionTypeArg("Convert", code);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(cast.BoundTargetType?.FullName ?? "object"));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("UnaryExpression")));
+                break;
+
+            case ElementAccessExpressionSyntax elementAccess:
+                EmitTreeExpression(elementAccess.Receiver, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeArguments(new List<ExpressionSyntax> { elementAccess.Index }, code, recordLine,
+                    lambdaMethode, paramSlots);
+                EmitExpressionTypeArg("Index", code);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(typeName));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("IndexExpression")));
+                break;
+
+            case NewObjectExpressionSyntax newObject:
+                EmitTreeArguments(newObject.Arguments, code, recordLine, lambdaMethode, paramSlots);
+                EmitExpressionTypeArg("New", code);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(typeName));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("NewExpression")));
+                break;
+
+            case ArrayCreationExpressionSyntax arrayCreation:
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(arrayCreation.BoundElementType?.FullName ?? "object"));
+                if (arrayCreation.Size != null)
+                {
+                    EmitTreeExpression(arrayCreation.Size, code, recordLine, lambdaMethode, paramSlots);
+                    code.Op(HelixOpCode.LdcNull);
+                }
+                else
+                {
+                    code.Op(HelixOpCode.LdcNull);
+                    EmitTreeArguments(arrayCreation.Initializer ?? new List<ExpressionSyntax>(), code, recordLine,
+                        lambdaMethode, paramSlots);
+                }
+                EmitExpressionTypeArg("NewArray", code);
+                code.Op(HelixOpCode.LdcStr);
+                code.U32(AddString(typeName));
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(ExpressionCtor("NewArrayExpression")));
+                break;
+        }
+    }
+
+    /// <summary>Identifier im Baum: Parameter-Knoten (Slot), erfasste Variable oder
+    /// implizites this-Feld — jeweils als Member über die Display-Instanz.</summary>
+    private void EmitTreeIdentifier(IdentifierExpressionSyntax identifier, CodeBuffer code,
+        MethodSymbol lambdaMethode, List<int> paramSlots)
+    {
+        // Parameter der Lambda-Ebene: die Parameter-LOCALS tragen IsParameter
+        // und Slot >= 1 (this = Slot 0) — der Knoten liegt in paramSlots[idx].
+        if (identifier.BoundSymbol is LocalSymbol parameterLocal && parameterLocal.IsParameter
+            && parameterLocal.Slot >= 1 && parameterLocal.Slot - 1 < paramSlots.Count)
+        {
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)paramSlots[parameterLocal.Slot - 1]);
+            return;
+        }
+        string? memberName = null;
+        if (identifier.BoundSymbol is FieldSymbol feld) { memberName = feld.Name; }
+        if (identifier.BoundSymbol is LocalSymbol local && local.CapturedField != null) { memberName = local.CapturedField.Name; }
+        if (memberName == null) return;
+
+        // Member über die Display-Instanz (wie .NET: Constant des Closure-Objekts).
+        EmitClosureConstant(code, lambdaMethode);
+        code.Op(HelixOpCode.LdcStr);
+        code.U32(AddString(memberName));
+        EmitExpressionTypeArg("MemberAccess", code);
+        code.Op(HelixOpCode.LdcStr);
+        code.U32(AddString(identifier.BoundType?.FullName ?? "object"));
+        code.Op(HelixOpCode.NewObj);
+        code.U32(AddMethodRef(ExpressionCtor("MemberExpression")));
+    }
+
+    /// <summary>Das Ziel eines Aufrufs im Baum: null (statisch), Constant der
+    /// Display-Instanz (implizites this) oder der Empfänger-Baum.</summary>
+    private void EmitTreeCallTarget(InvocationExpressionSyntax invocation, MethodSymbol method,
+        CodeBuffer code, Action<SourceSpan> recordLine, MethodSymbol lambdaMethode, List<int> paramSlots)
+    {
+        if (method.IsStatic)
+        {
+            code.Op(HelixOpCode.LdcNull);
+            return;
+        }
+        if (invocation.BoundImplicitThisCall)
+        {
+            EmitClosureConstant(code, lambdaMethode);
+            return;
+        }
+        if (invocation.Receiver is MemberAccessExpressionSyntax memberAccess)
+        {
+            EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethode, paramSlots);
+            return;
+        }
+        EmitTreeExpression(invocation.Receiver, code, recordLine, lambdaMethode, paramSlots);
+    }
+
+    /// <summary>Aufruf im Baum: Methodenaufrufe werden CallExpression, Delegat-Aufrufe
+    /// InvokeExpression.</summary>
+    private void EmitTreeInvocation(InvocationExpressionSyntax invocation, CodeBuffer code,
+        Action<SourceSpan> recordLine, MethodSymbol lambdaMethode, List<int> paramSlots)
+    {
+        if (invocation.BoundSymbol is MethodSymbol method && method.Owner.IsDelegateType)
+        {
+            // Delegat-Aufruf: Ziel ist die Delegat-Expression selbst.
+            EmitTreeCallTarget(invocation, method, code, recordLine, lambdaMethode, paramSlots);
+            EmitTreeArguments(invocation.Arguments, code, recordLine, lambdaMethode, paramSlots);
+            EmitExpressionTypeArg("Invoke", code);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(invocation.BoundType?.FullName ?? "object"));
+            code.Op(HelixOpCode.NewObj);
+            code.U32(AddMethodRef(ExpressionCtor("InvokeExpression")));
+            return;
+        }
+        if (invocation.BoundSymbol is MethodSymbol aufruf)
+        {
+            EmitTreeCallTarget(invocation, aufruf, code, recordLine, lambdaMethode, paramSlots);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(aufruf.Name));
+            EmitTreeArguments(invocation.Arguments, code, recordLine, lambdaMethode, paramSlots);
+            EmitExpressionTypeArg("Call", code);
+            code.Op(HelixOpCode.LdcStr);
+            code.U32(AddString(invocation.BoundType?.FullName ?? "object"));
+            code.Op(HelixOpCode.NewObj);
+            code.U32(AddMethodRef(ExpressionCtor("CallExpression")));
+        }
+    }
+
+    /// <summary>Argument-Liste als Array von Unter-Bäumen (NewArr + StElem-Tanz).</summary>
+    private void EmitTreeArguments(List<ExpressionSyntax> argumente, CodeBuffer code,
+        Action<SourceSpan> recordLine, MethodSymbol lambdaMethode, List<int> paramSlots)
+    {
+        var expressionTyp = _binder.ResolveWrittenName("System.Linq.Expressions.Expression", "", new List<string>())!;
+        code.Op(HelixOpCode.LdcI4);
+        code.I4(argumente.Count);
+        code.Op(HelixOpCode.NewArr);
+        code.U32(AddTypeRef(expressionTyp));
+        for (int i = 0; i < argumente.Count; i++)
+        {
+            code.Op(HelixOpCode.Dup);
+            code.Op(HelixOpCode.LdcI4);
+            code.I4(i);
+            EmitTreeExpression(argumente[i], code, recordLine, lambdaMethode, paramSlots);
+            code.Op(HelixOpCode.StElem);
+        }
+    }
+
+    /// <summary>Constant-Knoten mit der Display-Instanz als Wert (Target für erfasste
+    /// Variablen und implizite this-Member — wie das Closure-Objekt in .NET).</summary>
+    private void EmitClosureConstant(CodeBuffer code, MethodSymbol lambdaMethode)
+    {
+        EmitClosureInstance(code);
+        EmitExpressionTypeArg("Constant", code);
+        code.Op(HelixOpCode.LdcStr);
+        code.U32(AddString(lambdaMethode.Owner.FullName));
+        code.Op(HelixOpCode.NewObj);
+        code.U32(AddMethodRef(ExpressionCtor("ConstantExpression")));
+    }
+
+    /// <summary>Binär-Operator als ExpressionType-Argument.</summary>
+    private void EmitBinaryTypeArg(BinaryOperatorKind op, CodeBuffer code)
+    {
+        string name = op switch
+        {
+            BinaryOperatorKind.Add => "Add",
+            BinaryOperatorKind.Sub => "Subtract",
+            BinaryOperatorKind.Mul => "Multiply",
+            BinaryOperatorKind.Div => "Divide",
+            BinaryOperatorKind.Mod => "Modulo",
+            BinaryOperatorKind.Eq => "Equal",
+            BinaryOperatorKind.Ne => "NotEqual",
+            BinaryOperatorKind.Lt => "LessThan",
+            BinaryOperatorKind.Gt => "GreaterThan",
+            BinaryOperatorKind.Le => "LessThanOrEqual",
+            BinaryOperatorKind.Ge => "GreaterThanOrEqual",
+            BinaryOperatorKind.AndAnd => "AndAlso",
+            BinaryOperatorKind.OrOr => "OrElse",
+            BinaryOperatorKind.Shl => "Shl",
+            BinaryOperatorKind.Shr => "Shr",
+            BinaryOperatorKind.BitAnd => "BitAnd",
+            BinaryOperatorKind.BitOr => "BitOr",
+            BinaryOperatorKind.BitXor => "BitXor",
+            _ => "Add",
+        };
+        EmitExpressionTypeArg(name, code);
+    }
 }
+

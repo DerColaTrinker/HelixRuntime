@@ -40,6 +40,19 @@ public sealed class LambdaExpressionSyntax : ExpressionSyntax
     /// <summary>Vom Binder gesetzt: das Lambda wurde als Delegat gebunden.</summary>
     public bool BoundAsDelegate { get; set; }
 
+    /// <summary>
+    /// Das Lambda ist als AUSDRUCKSBAUM gebunden (Zieltyp Expression&lt;T&gt;):
+    /// Der Emitter erzeugt BCL-Knoten-Objekte statt Bytecode/Delegat.
+    /// </summary>
+    public bool BoundAsExpressionTree { get; set; }
+
+    /// <summary>
+    /// Bei Ausdrucksbaum-Bindung: der Ziel-Typ (Expression&lt;T&gt;), damit der
+    /// Emitter die richtige Wurzel-Klasse instanziert.
+    /// </summary>
+    public TypeSymbol? BoundExpressionTreeTarget { get; set; }
+
+
     public LambdaExpressionSyntax(SourceSpan span)
     {
         Span = span;

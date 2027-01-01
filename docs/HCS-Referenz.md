@@ -678,6 +678,56 @@ Func<int, int> addiere = x => x + basis;  // Parameter + Capture gemischt
   einen Delegaten (`NewDelegate`) — zur Laufzeit identisch zu
   Methodengruppen
 
+## Ausdrucksbäume — Expression<T>
+
+Wird ein Lambda an einen `Expression<T>` gebunden (Variable, Parameter
+oder Rückgabe), übersetzt der Compiler es **nicht in Bytecode**, sondern
+baut einen inspizierbaren **Ausdrucksbaum** aus BCL-Knoten
+(`System.Linq.Expressions`) — wie in .NET. Der Körper wird trotzdem
+vollständig typgeprüft: Der Baum ist daten, nicht Text.
+
+```hx
+using System.Linq.Expressions;
+
+Expression<Func<int, bool>> f = x => x > 5 && x < 100;
+LambdaExpression lam = f;
+
+lam.NodeType == ExpressionType.Lambda;        // true
+lam.Parameters.Length;                        // 1
+lam.Parameters[0].Name;                       // "x"
+BinaryExpression body = (BinaryExpression)lam.Body;
+body.NodeType;                                // ExpressionType.AndAlso
+body.Left;                                    // BinaryExpression (x > 5)
+
+Console.WriteLine(ExpressionFormatter.Format(f));
+// (x) => ((x > 5) && (x < 100))
+```
+
+**Knoten** (alle unveränderlich, Werte nur über Konstruktoren, lesbar
+über Properties): `ParameterExpression` (Name), `ConstantExpression`
+(Value), `BinaryExpression` (Left/Right, 19 Operatoren von `Add` bis
+`BitXor`), `UnaryExpression` (Not/Negate/Convert), `ConditionalExpression`
+(Ternär), `MemberExpression` (Felder/Properties), `CallExpression`
+(Methode + Ziel + Argumente), `InvokeExpression` (Delegat-Aufrufe),
+`IndexExpression` (Indexer), `NewExpression`, `NewArrayExpression`,
+`TypeBinaryExpression` (`is`), `LambdaExpression` und `Expression<T>`
+als Wurzel. `ExpressionFormatter.Format(...)` liefert die lesbare
+Debug-Ansicht.
+
+**Erfasste Variablen** erscheinen .NET-artig: als `MemberExpression`
+über eine `ConstantExpression` der Display-Instanz
+(`p.Alter > grenzwert` → `p.Alter > Display.grenzwert_3`); `this`-Zugriffe
+ebenso. Mutations-Sichtbarkeit bleibt erhalten (die Constant trägt die
+Display-Instanz, nicht den Wert).
+
+**Grenzen in dieser Version:**
+- Nur Ausdruckskörper (`x => x > 5`); Blockkörper werden mit HX2187
+  abgelehnt
+- `Compile()` (Baum → aufrufbarer Delegat) existiert noch nicht — der
+  Baum ist rein inspizierbar (Basis für spätere Code-Generierung)
+- Die Typparameter-Inferenz leitet `T` nicht aus Lambda-Körpern ab:
+  `Test(x => x > 5)` braucht `Test<int>(x => x > 5)` (wie in C#)
+
 ## Erweiterungsmethoden — extension class
 
 Erweiterungsmethoden fügen bestehenden Typen neue Instanz-Methoden hinzu,
