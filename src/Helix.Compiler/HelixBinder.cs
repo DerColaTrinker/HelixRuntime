@@ -534,8 +534,10 @@ public sealed class HelixBinder
         foreach (var a in quelle) ziel.Add(AttributeFromSyntax(a));
     }
 
-    /// <summary>Löst einen geschriebenen Typnamen auf (Primitives, intern, extern, Arrays).</summary>
-    public TypeSymbol? TryResolveTypeName(string written)
+    /// <summary>Löst einen geschriebenen Typnamen auf (Primitives, intern, extern, Arrays).
+    /// primitiveAlias=false liefert die rohen Brückenklassen (für die interne
+    /// Member-Suche der Primitives).</summary>
+    public TypeSymbol? TryResolveTypeName(string written, bool primitiveAlias = true)
     {
         switch (written)
         {
@@ -564,9 +566,30 @@ public sealed class HelixBinder
             if (instanz != null) return instanz;
         }
 
-        if (_internalByName.TryGetValue(written, out var internalType)) return internalType;
-        if (_externalByName.TryGetValue(written, out var externalType)) return externalType;
+        if (_internalByName.TryGetValue(written, out var internalType)) return primitiveAlias ? WithPrimitiveAlias(internalType) : internalType;
+        if (_externalByName.TryGetValue(written, out var externalType)) return primitiveAlias ? WithPrimitiveAlias(externalType) : externalType;
         return null;
+    }
+
+    /// <summary>
+    /// .NET-Aliase: Die Brückenklassen-Namen sind dieselben Typen wie die
+    /// Primitives (in C# sind "int" und "System.Int32" identisch). Der Alias
+    /// greift nur für die BCL-Brückenklassen selbst — gleichnamige Nutzertypen
+    /// bleiben unangetastet.
+    /// </summary>
+    private TypeSymbol WithPrimitiveAlias(TypeSymbol typ)
+    {
+        return typ.FullName switch
+        {
+            "System.String" => _stringType,
+            "System.Int32" => _intType,
+            "System.Int64" => _longType,
+            "System.Double" => _doubleType,
+            "System.Char" => _charType,
+            "System.Boolean" => _boolType,
+            "System.Byte" => _byteType,
+            _ => typ,
+        };
     }
 
     // ==================================================================
@@ -2997,14 +3020,14 @@ public sealed class HelixBinder
             for (int i = parts.Length; i >= 0; i--)
             {
                 string candidate = i == 0 ? written : string.Join(".", parts.Take(i)) + "." + written;
-                if (_internalByName.TryGetValue(candidate, out var t)) return t;
-                if (_externalByName.TryGetValue(candidate, out var e)) return e;
+                if (_internalByName.TryGetValue(candidate, out var t)) return WithPrimitiveAlias(t);
+                if (_externalByName.TryGetValue(candidate, out var e)) return WithPrimitiveAlias(e);
             }
             foreach (string u in usings)
             {
                 string candidate = u + "." + written;
-                if (_internalByName.TryGetValue(candidate, out var t)) return t;
-                if (_externalByName.TryGetValue(candidate, out var e)) return e;
+                if (_internalByName.TryGetValue(candidate, out var t)) return WithPrimitiveAlias(t);
+                if (_externalByName.TryGetValue(candidate, out var e)) return WithPrimitiveAlias(e);
             }
         }
         return null;

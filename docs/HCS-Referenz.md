@@ -148,6 +148,13 @@ namespace Demo.Unterpaket            // Punkte im Namen
 | `object` | Basistyp aller Werte | Klassen, Arrays, Primitives |
 | `void` | Kein Wert | nur als Rückgabetyp |
 
+Die .NET-Namen sind **Aliase derselben Typen** (wie in C#): `Int32` =
+`int`, `Int64` = `long`, `Double` = `double`, `Char` = `char`,
+`Boolean` = `bool`, `Byte` = `byte`, `String` = `string`. Operatoren,
+Casts und Member verhalten sich genau wie bei den Schlüsselwörtern
+(`Int32.Parse("42")`, `l.ToString()`); ein gleichnamiger Nutzertyp hat
+Vorrang vor dem Alias.
+
 ### Implizite und explizite Umwandlungen
 
 ```

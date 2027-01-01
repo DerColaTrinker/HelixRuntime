@@ -1978,6 +1978,8 @@ public sealed class ExpressionBinder
         string? className = primitive.Primitive switch
         {
             HelixPrimitiveKind.Int => "System.Int32",
+            HelixPrimitiveKind.Long => "System.Int64",
+            HelixPrimitiveKind.Byte => "System.Byte",
             HelixPrimitiveKind.Double => "System.Double",
             HelixPrimitiveKind.Char => "System.Char",
             HelixPrimitiveKind.String => "System.String",
@@ -1986,7 +1988,7 @@ public sealed class ExpressionBinder
             _ => null,
         };
         if (className is null) return null;
-        var bridge = _binder.TryResolveTypeName(className);
+        var bridge = _binder.TryResolveTypeName(className, primitiveAlias: false);
         return bridge != null && bridge.IsClass ? bridge : null;
     }
 

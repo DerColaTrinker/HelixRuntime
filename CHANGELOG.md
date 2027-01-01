@@ -40,6 +40,18 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   `explicit operator double(Fracht f)` nur per Cast — nutzerdefinierte
   Konvertierungen haben Vorrang vor den eingebauten Formen. Der Emitter
   erzeugt statische op_-Aufrufe statt CastClass.
+- **BCL-Operatoren ergänzt:** `DateTime + TimeSpan`, `DateTime -
+  TimeSpan`, `DateTime - DateTime → TimeSpan` sowie `TimeSpan * double`,
+  `TimeSpan / double` und `TimeSpan / TimeSpan → double` — die
+  arithmetischen Operatoren der Datums-/Zeit-Typen (Vergleiche und
+  TimeSpan ± TimeSpan gab es bereits seit 1.0).
+- **Primitive-Aliase:** `Int32`, `Int64`, `Double`, `Char`, `Boolean`,
+  `Byte` und `String` sind jetzt dieselben Typen wie die Schlüsselwörter
+  (`int`, `long`, `double`, …) — wie in C#. Zuweisungen (`Int32 x = 5;`),
+  Operatoren, Casts und Member (`Int32.Parse("42")`, `l.ToString()`)
+  verhalten sich genau wie bei den Primitives; gleichnamige Nutzertypen
+  behalten Vorrang. Damit erreicht: `long`/`byte` nutzen ihre bislang
+  unerreichbaren Brückenklassen (System.Int64/System.Byte).
 - **Erweiterungsmethoden (`extension class`):** Neue public Methoden
   auf bestehenden Typen — Empfänger als Parameter am Klassenkopf
   (`public extension class X(string stg)`), C#-14-Stil. Lowering zu

@@ -65,6 +65,7 @@ public static class EndToEndTests
         tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
         tests.Add(("FileStream + using-Blöcke", TestFileStreamAndUsing));
         tests.Add(("TimeSpan + DateTime-Arithmetik + Path", TestTimeSpanUndPath));
+        tests.Add(("Primitive-Aliase (Int32, Double, String, …)", TestPrimitiveAliases));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -3328,6 +3329,45 @@ public static class EndToEndTests
         if (fertig) return Fail("Der hängende Test hat NICHT den Timeout ausgelöst", "Task beendete sich");
 
         return Check("Timeout bricht hängenden Test ab", !fertig, "");
+    }
+
+    private static bool TestPrimitiveAliases()
+    {
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Int32 x = 5;
+                        Console.WriteLine(x + 1);
+                        Double d = 1.5;
+                        Console.WriteLine(d * 2);
+                        Int64 l = 7;
+                        Console.WriteLine(l + 1);
+                        Console.WriteLine(l.ToString());
+                        Char c = 'a';
+                        Console.WriteLine(c < 'b');
+                        Byte b = 3;
+                        Console.WriteLine(b + 1);
+                        Boolean bo = true;
+                        Console.WriteLine(!bo);
+                        String s = "hi";
+                        Console.WriteLine(s + "!");
+                        Console.WriteLine(Int32.Parse("42"));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string erwartet = "6\n3\n8\n7\ntrue\n4\nfalse\nhi!\n42\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
     }
 
     private static bool TestAccessError()

@@ -71,6 +71,9 @@ namespace System
 
         public static TimeSpan operator +(TimeSpan a, TimeSpan b) { return new TimeSpan(a.ticks + b.ticks); }
         public static TimeSpan operator -(TimeSpan a, TimeSpan b) { return new TimeSpan(a.ticks - b.ticks); }
+        public static TimeSpan operator *(TimeSpan a, double faktor) { return new TimeSpan((long)(a.ticks * faktor)); }
+        public static TimeSpan operator /(TimeSpan a, double faktor) { return new TimeSpan((long)(a.ticks / faktor)); }
+        public static double operator /(TimeSpan a, TimeSpan b) { return (double)a.ticks / (double)b.ticks; }
         public static bool operator ==(TimeSpan a, TimeSpan b) { return a.ticks == b.ticks; }
         public static bool operator !=(TimeSpan a, TimeSpan b) { return !(a == b); }
         public static bool operator <(TimeSpan a, TimeSpan b) { return a.ticks < b.ticks; }
