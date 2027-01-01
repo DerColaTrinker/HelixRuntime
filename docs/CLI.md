@@ -186,24 +186,26 @@ helix test pfad/projekt
 helix test pfad/zur/datei.hx     # Datei + alle .hx im selben Ordner
 ```
 
-Führt **Unit-Tests** aus: statische Methoden mit dem `[Test]`-Attribut
-(Bibliothek `Helix.Test` ist Teil der BCL):
+Führt **Unit-Tests** aus: statische Methoden mit dem `test`-Modifikator
+(bzw. alle Methoden einer `test`-Klasse). Die Bibliothek `Helix.Test`
+(Assert, AssertCollection, Verify, Mocks) ist Teil der BCL:
 
 ```hx
 using Helix.Test;
 
-[Test]
-public static void AddiertKorrekt()
+test public static void AddiertKorrekt()
 {
     Assert.Equal(4, Rechner.Add(2, 2));
 }
 ```
 
-- Der Compiler erzeugt den Testlauf: jeder `[Test]` wird einzeln aufgerufen
-  (ein Fehler stoppt die übrigen nicht)
-- Ausgabe: `✓ Name` / `✗ Name — Grund` + Zusammenfassung
+- Die **komplette Anwendung wird kompiliert** (inkl. `Main`); der Testlauf
+  führt nur die Tests aus — `Main` läuft nicht
+- Der Compiler erzeugt den Testlauf: jede Test-Methode wird einzeln
+  aufgerufen (ein Fehler stoppt die übrigen nicht)
+- Ausgabe: `✓ Name` / `✗ Name — Grund` / `⊘ Name — übersprungen` + Zusammenfassung
 - **Exit-Code = Anzahl fehlgeschlagener Tests** (0 = alles bestanden)
-- `[Test]`-Member werden im Normal-Build (`helix build`) **nicht** ins
+- `test`-Member werden im Normal-Build (`helix build`) **nicht** ins
   Archiv kompiliert
 
 | Option | Wirkung |

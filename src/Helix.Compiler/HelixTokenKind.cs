@@ -42,6 +42,7 @@ public enum HelixTokenKind
     Amp, Pipe, Caret, Tilde, // & | ^ ~ (bitweise Operatoren)
     DocComment,              // ///-Dokumentationskommentar (Text ohne ///)
     Arrow,                   // => (Lambda)
+    TestKw,                  // test (Modifikator: Unit-Test-Methode/-Klasse)
     PlusPlus, MinusMinus,    // ++ --
     Question,                // ? (ternärer Operator)
 }

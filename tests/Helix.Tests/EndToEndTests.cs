@@ -48,10 +48,11 @@ public static class EndToEndTests
         tests.Add(("Stream-System (Memory/Text/Binary)", TestStreamSystem));
         tests.Add(("Span<T> (sichere Puffer-Sichten)", TestSpanViews));
         tests.Add(("///-Dokumentation + Attribute (Reflection)", TestDocComments));
-        tests.Add(("Unit-Tests ([Test] + Assert + Runner)", TestUnitTestSystem));
-        tests.Add(("Normal-Build strippt [Test]-Code", TestTestStripping));
+        tests.Add(("Unit-Tests (test + Assert + Runner)", TestUnitTestSystem));
+        tests.Add(("Normal-Build strippt test-Code", TestTestStripping));
         tests.Add(("Lambdas (=> Ausdruck/Block)", TestLambdas));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
+        tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -2237,7 +2238,7 @@ public static class EndToEndTests
 
     private static bool TestUnitTestSystem()
     {
-        // Test-Modus: [Test]-Methoden werden entdeckt, der Compiler erzeugt
+        // Test-Modus: test-Methoden werden entdeckt, der Compiler erzeugt
         // den Lauf; ein absichtlich fehlschlagender Test zaehlt als Fehlschlag.
         string source = """
             using Helix.Test;
@@ -2252,27 +2253,23 @@ public static class EndToEndTests
 
                 public class RechnerTests
                 {
-                    [Test]
-                    public static void AddiertKorrekt()
+                    test public static void AddiertKorrekt()
                     {
                         Assert.Equal(4, Rechner.Add(2, 2));
                         Assert.Equal(0, Rechner.Add(0, 0));
                     }
 
-                    [Test]
-                    public static void NegativeZahlen()
+                    test public static void NegativeZahlen()
                     {
                         Assert.Equal(-3, Rechner.Add(-1, -2));
                     }
 
-                    [Test]
-                    public static void DivisionDurchNullWirft()
+                    test public static void DivisionDurchNullWirft()
                     {
                         Assert.Throws(() => Rechner.Divide(1, 0));
                     }
 
-                    [Test]
-                    public static void AbsichtlichFalsch()
+                    test public static void AbsichtlichFalsch()
                     {
                         Assert.Equal(5, Rechner.Add(2, 2));
                     }
@@ -2289,9 +2286,107 @@ public static class EndToEndTests
             && Check("Ausgabe", ausgabeOk, "war: '" + outText + "'");
     }
 
+    private static bool TestTestModifierUndMocks()
+    {
+        // test-Klasse (alle Methoden automatisch Tests) + test-Methoden +
+        // Main läuft beim Testlauf NICHT + Interface- und Klassen-Mocks +
+        // AssertCollection/Verify.
+        string source = """
+            using System;
+            using Helix.Test;
+
+            namespace Demo
+            {
+                public interface ISpeicher
+                {
+                    string Lesen(string schlüssel);
+                    void Schreiben(string schlüssel, string wert);
+                }
+
+                public class Tier
+                {
+                    public virtual string Laut() { return "Wuff"; }
+                }
+
+                test public class RechnerTests
+                {
+                    public static void AddiertKorrekt()
+                    {
+                        Assert.Equal(4, Rechner.Add(2, 2));
+                    }
+
+                    [Ignore("später")]
+                    public static void NochNicht()
+                    {
+                        Assert.Fail("läuft nicht");
+                    }
+                }
+
+                public class Rechner
+                {
+                    public static int Add(int a, int b) { return a + b; }
+                    public static int Divide(int a, int b) { return a / b; }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Console.WriteLine("Main lief!");
+                    }
+
+                    test public static void InterfaceMock()
+                    {
+                        Mock<ISpeicher> speicher = new Mock<ISpeicher>();
+                        speicher.BeiLesen((string k) => "Wert");
+
+                        ISpeicher ersatz = speicher;
+                        Assert.Equal("Wert", ersatz.Lesen("k"));
+
+                        ersatz.Schreiben("a", "b");
+                        Verify.Gerufen(speicher.Protokoll(), "Lesen");
+                        Verify.Anzahl(speicher.Protokoll(), "Schreiben", 1);
+                    }
+
+                    test public static void KlassenMock()
+                    {
+                        Mock<Tier> tier = new Mock<Tier>();
+                        tier.BeiLaut(() => "Miau!");
+                        Tier hund = tier;
+                        Assert.Equal("Miau!", hund.Laut());
+                    }
+
+                    test public static void Sammlungen()
+                    {
+                        int[] erwartet = new int[] { 1, 2, 3 };
+                        int[] tatsächlich = new int[] { 1, 2, 3 };
+                        AssertCollection.Equal(erwartet, tatsächlich);
+
+                        List<string> namen = new List<string>();
+                        namen.Add("Anna");
+                        AssertCollection.Enthält(namen, "Anna");
+                        AssertCollection.Anzahl(namen, 1);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source, testMode: true);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        bool ausgabeOk = outText.Contains("✓ Demo.RechnerTests::AddiertKorrekt")
+                         && outText.Contains("⊘ Demo.RechnerTests::NochNicht — übersprungen: später")
+                         && outText.Contains("✓ Demo.Program::InterfaceMock")
+                         && outText.Contains("✓ Demo.Program::KlassenMock")
+                         && outText.Contains("✓ Demo.Program::Sammlungen")
+                         && outText.Contains("4 bestanden, 0 fehlgeschlagen, 1 übersprungen (4 gesamt).")
+                         && !outText.Contains("Main lief!");
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe (Main lief nicht)", ausgabeOk, "war: '" + outText + "'");
+    }
+
     private static bool TestTestStripping()
     {
-        // Normal-Build: [Test]-Member duerfen nicht im Archiv landen.
+        // Normal-Build: test-Member duerfen nicht im Archiv landen.
         string source = """
             using System;
             using Helix.Test;
@@ -2303,16 +2398,14 @@ public static class EndToEndTests
                     public static int Add(int a, int b) { return a + b; }
                 }
 
-                [Test]
-                public class TestHelfer
+                test public class TestHelfer
                 {
                     public static int HelperWert() { return 42; }
                 }
 
                 public class Tests
                 {
-                    [Test]
-                    public static void AddiertKorrekt()
+                    test public static void AddiertKorrekt()
                     {
                         Assert.Equal(4, Rechner.Add(2, 2));
                     }
@@ -2336,7 +2429,7 @@ public static class EndToEndTests
         bool gestrippt = !alsText.Contains("AddiertKorrekt") && !alsText.Contains("TestHelfer");
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == "2\n", "war: '" + outText + "'")
-            && Check("[Test]-Code gestrippt", gestrippt, "Testcode im Archiv gefunden");
+            && Check("test-Code gestrippt", gestrippt, "Testcode im Archiv gefunden");
     }
 
 
@@ -2410,15 +2503,13 @@ public static class EndToEndTests
             {
                 public class Tests
                 {
-                    [Test]
-                    public static void Funktioniert()
+                    test public static void Funktioniert()
                     {
                         Assert.True(1 + 1 == 2);
                     }
 
-                    [Test]
                     [Ignore("noch nicht fertig")]
-                    public static void InArbeit()
+                    test public static void InArbeit()
                     {
                         Assert.Fail("sollte nicht laufen");
                     }

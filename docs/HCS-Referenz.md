@@ -405,11 +405,12 @@ public class Dog : Animal                       // Vererbung (einfach)
 ```
 
 **Klassen-Modifier:** `public`, `internal` (Standard), `abstract`,
-`sealed`, `static` (enthält nur statische Member, z. B. `System.Console`).
+`sealed`, `static` (enthält nur statische Member, z. B. `System.Console`),
+`test` (alle Methoden sind automatisch Unit-Tests).
 
 **Member-Modifier:** `public`, `private` (Standard), `internal`,
 `protected`, `static`, `virtual`, `override`, `abstract`, `sealed`,
-`readonly`, `const`, `extern`.
+`readonly`, `const`, `extern`, `test` (Unit-Test-Methode).
 
 **Optionale Parameter und params:**
 

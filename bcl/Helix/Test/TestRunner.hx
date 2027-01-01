@@ -22,10 +22,10 @@ namespace Helix.Test
         }
 
         /// Registriert einen Test (Name nur für die Ausgabe).
-        public void Add(string name, Action test)
+        public void Add(string name, Action action)
         {
             this.names.Add(name);
-            this.tests.Add(test);
+            this.tests.Add(action);
         }
 
         /// Überspringt einen Test (z. B. per [Ignore("Grund")]) — zählt

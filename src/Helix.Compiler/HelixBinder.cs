@@ -141,6 +141,19 @@ public sealed class HelixBinder
         }
     }
 
+    /// <summary>
+    /// Spezielle Methoden (Konstruktoren, Accessoren, Operatoren, versteckte
+    /// Lambda-Methoden) sind keine Test-Methoden — auch nicht in test-Klassen.
+    /// </summary>
+    private static bool IstSpezialMethode(MethodSymbol method)
+    {
+        if (method.IsConstructor || method.IsStaticConstructor) return true;
+        if (method.Name.StartsWith("get_") || method.Name.StartsWith("set_")) return true;
+        if (method.Name.StartsWith("op_")) return true;
+        if (method.Name.StartsWith("<Lambda>")) return true;
+        return false;
+    }
+
     /// <summary>true, wenn das Attribut mit dem Namen vorhanden ist.</summary>
     private static bool HasAttribute(List<Helix.Common.AttributeEntry> attributes, string name)
         => attributes.Any(a => a.Name == name);
@@ -150,48 +163,60 @@ public sealed class HelixBinder
         => attributes.Any(a => a.Name == name);
 
     /// <summary>
-    /// Normal-Build: [Test]-Methoden und [Test]-Klassen werden aus dem Archiv
+    /// Normal-Build: test-Methoden und test-Klassen werden aus dem Archiv
     /// entfernt — Testcode gehört nicht in eine ausgelieferte Anwendung.
     /// </summary>
     private void StripTestMembers()
     {
         foreach (var type in _internalTypes.ToList())
         {
-            if (type.Declaration != null && HasSyntaxAttribute(type.Declaration.Attributes, "Test"))
+            if (type.Flags.HasFlag(TypeFlags.Test) || type.FullName.StartsWith("__Mock_")
+                || type.FullName.StartsWith("__Delegate_"))
             {
                 _internalTypes.Remove(type);
                 _internalByName.Remove(type.FullName);
                 continue;
             }
-            type.Methods.RemoveAll(m => HasAttribute(m.Attributes, "Test"));
+            type.Methods.RemoveAll(m => m.Flags.HasFlag(MemberFlags.Test));
         }
     }
 
     /// <summary>
-    /// Test-Modus: sammelt alle [Test]-Methoden (statisch) und erzeugt eine
-    /// synthetische Klasse mit Main, die jeden Test über die TestRunner-
-    /// Bibliothek ausführt. Der Rückgabewert (Anzahl Fehlschläge) wird zum
-    /// Exit-Code.
+    /// Test-Modus: sammelt alle test-Methoden (Modifikator) bzw. alle
+    /// Methoden test-Klassen und erzeugt eine synthetische Klasse mit Main,
+    /// die jeden Test über die TestRunner-Bibliothek ausführt. Der
+    /// Rückgabewert (Anzahl Fehlschläge) wird zum Exit-Code.
     /// </summary>
     private void GenerateTestRunner()
     {
         var tests = new List<(TypeSymbol Owner, MethodSymbol Method)>();
         foreach (var type in _internalTypes)
         {
-            if (type.Declaration != null && HasSyntaxAttribute(type.Declaration.Attributes, "Test")) continue;
+            bool testKlasse = type.Flags.HasFlag(TypeFlags.Test);
             foreach (var method in type.Methods)
             {
-                if (!HasAttribute(method.Attributes, "Test")) continue;
+                bool istTest = method.Flags.HasFlag(MemberFlags.Test);
+                if (!istTest && !testKlasse) continue;
+                // In test-Klassen sind alle Methoden automatisch Tests —
+                // aber keine Konstruktoren, Accessoren, Operatoren oder
+                // versteckten Lambda-Methoden.
+                if (testKlasse && !istTest && IstSpezialMethode(method)) continue;
                 if (!method.IsStatic)
                 {
                     _diag.Add(DiagnosticSeverity.Error, "HX2161",
-                        $"Die [Test]-Methode '{type.FullName}::{method.Name}' muss statisch sein.", method.Body?.Span ?? SourceSpan.None);
+                        $"Die Test-Methode '{type.FullName}::{method.Name}' muss statisch sein.", method.Body?.Span ?? SourceSpan.None);
                     continue;
                 }
                 if (method.Parameters.Count != 0)
                 {
                     _diag.Add(DiagnosticSeverity.Error, "HX2162",
-                        $"Die [Test]-Methode '{type.FullName}::{method.Name}' darf keine Parameter haben.", method.Body?.Span ?? SourceSpan.None);
+                        $"Die Test-Methode '{type.FullName}::{method.Name}' darf keine Parameter haben.", method.Body?.Span ?? SourceSpan.None);
+                    continue;
+                }
+                if (method.ReturnType.Primitive != HelixPrimitiveKind.Void)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2168",
+                        $"Die Test-Methode '{type.FullName}::{method.Name}' muss void zurückgeben.", method.Body?.Span ?? SourceSpan.None);
                     continue;
                 }
                 tests.Add((type, method));
@@ -862,6 +887,7 @@ public sealed class HelixBinder
                 HelixTokenKind.InternalKw => TypeFlags.Internal,
                 HelixTokenKind.AbstractKw => TypeFlags.Abstract,
                 HelixTokenKind.SealedKw => TypeFlags.Sealed,
+                HelixTokenKind.TestKw => TypeFlags.Test,
                 HelixTokenKind.StaticKw => TypeFlags.Static,
                 _ => 0,
             };
@@ -1695,7 +1721,9 @@ public sealed class HelixBinder
             }
         }
 
-        foreach (var type in _internalTypes)
+        // Snapshot der Typen: Lambdas und Mocks erzeugen während des
+        // Bindens neue Typen/Methoden — die binden sich selbst direkt.
+        foreach (var type in _internalTypes.ToList())
         {
             // Snapshot: Lambdas erzeugen versteckte Methoden im selben Typ
             // (Methods wird während des Bindens verlängert).
@@ -1886,6 +1914,323 @@ public sealed class HelixBinder
     // Phase 7: Einstiegspunkt
     // ==================================================================
 
+
+    // ==================================================================
+    // Mock-Erzeugung: "new Mock<T>()" erzeugt zur Kompilierzeit eine
+    // Mock-Klasse __Mock_<T> (Interface: Implementierung aller Methoden;
+    // Klasse: Subklasse mit Override aller virtuellen Methoden). Jeder
+    // Aufruf wird im Protokoll aufgezeichnet; Verhalten kann pro Methode
+    // per Bei<M>(lambda) gesetzt werden, sonst Standardwerte.
+    // ==================================================================
+
+    private readonly Dictionary<string, TypeSymbol> _mockControllers = new();
+    private int _mockNummer;
+
+    /// <summary>Ist das ein Mock-Typname ("Mock<ISpeicher>")?</summary>
+    public static bool IstMockTypName(string written)
+        => written.StartsWith("Mock<") && written.EndsWith(">");
+
+    /// <summary>
+    /// Löst "Mock&lt;T&gt;" auf: liefert die generierte Mock-Klasse (Cache pro T).
+    /// </summary>
+    private TypeSymbol? ResolveMockType(string written, string ns, List<string> usings, SourceSpan span)
+    {
+        string tName = written[5..^1].Trim();
+        var t = ResolveWrittenName(tName, ns, usings);
+        if (t is null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2041",
+                $"Der Mock-Zieltyp '{tName}' wurde nicht gefunden.", span);
+            return null;
+        }
+        return MockTypeFür(t, span);
+    }
+
+    /// <summary>Liefert die Mock-Klasse für T (erzeugt sie bei Bedarf).</summary>
+    private TypeSymbol? MockTypeFür(TypeSymbol t, SourceSpan span)
+    {
+        if (_mockControllers.TryGetValue(t.FullName, out var vorhandener)) return vorhandener;
+
+        // T validieren: Interface oder nicht-siegele, nicht-statische Klasse.
+        bool istKlasse = !t.IsInterface;
+        if (t.IsValueType || t.IsEnum || t.IsDelegateType || t.IsInterface == false && t.IsStaticClass)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2171",
+                $"Mock<T>: '{t.FullName}' kann nicht gemockt werden (nur Interfaces und nicht-siegele Klassen).", span);
+            return null;
+        }
+        if (istKlasse && t.IsSealedClass)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2171",
+                $"Mock<T>: Die Klasse '{t.FullName}' ist sealed und kann nicht gemockt werden.", span);
+            return null;
+        }
+        if (istKlasse && !t.GetMethodCandidates(".ctor").Any(m => m.Parameters.Count == 0))
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2171",
+                $"Mock<T>: Die Klasse '{t.FullName}' hat keinen parameterlosen Konstruktor (für Mocks erforderlich).", span);
+            return null;
+        }
+
+        // Zu mockende Methoden sammeln.
+        var methoden = new List<MethodSymbol>();
+        if (t.IsInterface)
+        {
+            SammleInterfaceMethoden(t, methoden);
+        }
+        else
+        {
+            for (TypeSymbol? k = t; k != null; k = k.BaseType)
+            {
+                foreach (var m in k.Methods)
+                {
+                    if (!m.IsVirtual && !m.IsAbstract) continue;
+                    if (m.Flags.HasFlag(MemberFlags.Sealed) || m.IsStatic || m.IsConstructor) continue;
+                    if (IstSpezialMethode(m)) continue;
+                    methoden.Add(m);
+                }
+            }
+        }
+
+        // Überladene Namen: die generierten Bei<M>-Member würden kollidieren.
+        var namen = methoden.Select(m => m.Name).ToList();
+        foreach (string name in namen)
+        {
+            if (namen.Count(n => n == name) > 1)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2172",
+                    $"Mock<T>: '{t.FullName}' hat überladene Methoden ('{name}') — Mocks unterstützen in dieser Version keine Überladungen.",
+                    span);
+                return null;
+            }
+        }
+
+        // Mock-Klasse aufbauen (Symbols + Syntax-Körper).
+        string basisName = t.FullName[(t.FullName.LastIndexOf('.') + 1)..];
+        var klasse = new ClassDeclarationSyntax { Name = "__Mock_" + basisName, Span = SourceSpan.None };
+        var typ = TypeSymbol.InternalClass("__Mock_" + basisName, "", klasse);
+        typ.Flags |= TypeFlags.Public | TypeFlags.Sealed;
+        if (istKlasse)
+        {
+            typ.BaseType = t;              // Subklasse: erbt und überschreibt
+        }
+        else
+        {
+            typ.BaseType = SystemObjectClass;
+            typ.Interfaces.Add(t);         // Interface wird implementiert
+        }
+
+        _internalByName[typ.FullName] = typ;
+        _internalTypes.Add(typ);
+        _classFile[klasse] = ("", new List<string>());
+        _mockControllers[t.FullName] = typ;
+
+        // Protokoll-Feld: List<string> aus der BCL (extern auflösen).
+        var listenTyp = ResolveWrittenName("System.Collections.List<string>", "", new List<string>());
+        var protokollFeld = new FieldSymbol("protokoll", listenTyp!, MemberFlags.Private, typ);
+        typ.Fields.Add(protokollFeld);
+
+        // Pro Methode: Delegattyp, Handler-Feld, Implementierung, Bei<M>.
+        foreach (var methode in methoden)
+        {
+            _mockNummer++;
+            string delegatName = "__Delegate_" + basisName + "_" + methode.Name + "_" + _mockNummer;
+            var delegatTyp = ErzeugeMockDelegat(delegatName, methode);
+
+            var handlerFeld = new FieldSymbol("bei" + methode.Name, delegatTyp, MemberFlags.Private, typ);
+            typ.Fields.Add(handlerFeld);
+
+            typ.Methods.Add(ErzeugeMockImplementierung(typ, methode, handlerFeld, protokollFeld, istKlasse));
+            typ.Methods.Add(ErzeugeMockSetup(typ, methode.Name, delegatTyp, handlerFeld));
+        }
+
+        // Steuerungs-Member: Protokoll() + Standard-Konstruktor.
+        var protokollMethode = new MethodSymbol("Protokoll", listenTyp!,
+            MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
+        protokollMethode.Body!.Statements.Add(
+            new ReturnStatementSyntax(new IdentifierExpressionSyntax("protokoll", SourceSpan.None), SourceSpan.None));
+        protokollMethode.TotalLocalSlots = 1;
+        typ.Methods.Add(protokollMethode);
+
+        var standardCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
+        // Protokoll-Feld im Konstruktor initialisieren (VOR dem Binden,
+        // damit die Anweisung gebunden wird).
+        standardCtor.Body!.Statements.Add(new ExpressionStatementSyntax(
+            new AssignmentExpressionSyntax(AssignmentOperatorKind.Assign,
+                new IdentifierExpressionSyntax(protokollFeld.Name, SourceSpan.None),
+                new NewObjectExpressionSyntax(listenTyp!.FullName, SourceSpan.None),
+                SourceSpan.None),
+            SourceSpan.None));
+        typ.Methods.Add(standardCtor);
+
+        // Körper binden (Implementierungen + Bei + Protokoll + Konstruktor).
+        foreach (var methode in typ.Methods.ToList())
+        {
+            if (methode.Body is null) continue;
+            BindMethodBody(typ, methode);
+        }
+
+        return typ;
+    }
+
+    /// <summary>Sammelt alle Methoden eines Interfaces inkl. Basis-Interfaces.</summary>
+    private void SammleInterfaceMethoden(TypeSymbol iface, List<MethodSymbol> ziel)
+    {
+        foreach (var m in iface.Methods)
+        {
+            if (IstSpezialMethode(m)) continue;
+            ziel.Add(m);
+        }
+        foreach (var basis in iface.Interfaces)
+        {
+            SammleInterfaceMethoden(basis, ziel);
+        }
+    }
+
+    /// <summary>Erzeugt den Delegattyp für einen Mock-Methoden-Handler.</summary>
+    private TypeSymbol ErzeugeMockDelegat(string name, MethodSymbol methode)
+    {
+        var decl = new ClassDeclarationSyntax { Name = name, IsDelegate = true, Span = SourceSpan.None };
+        var invoke = new MethodDeclarationSyntax(
+            new TypeSyntax(methode.ReturnType.FullName, false, SourceSpan.None), ".invoke", null, SourceSpan.None);
+        foreach (var param in methode.Parameters)
+        {
+            invoke.Parameters.Add(new ParameterSyntax(
+                new TypeSyntax(param.Type.FullName, false, SourceSpan.None), param.Name, SourceSpan.None));
+        }
+        decl.Members.Add(invoke);
+
+        var typ = TypeSymbol.InternalClass(name, "", decl);
+        typ.Flags |= TypeFlags.Public | TypeFlags.Sealed | TypeFlags.Delegate;
+        _internalByName[typ.FullName] = typ;
+        _internalTypes.Add(typ);
+
+        // .invoke-Signatur als Symbol (benutzerdefinierte Delegates bekommen
+        // dieses über DeclareClass — generierte hier direkt).
+        var invokeSymbol = new MethodSymbol(".invoke", methode.ReturnType,
+            MemberFlags.Public | MemberFlags.Extern, typ, body: null);
+        foreach (var param in methode.Parameters)
+        {
+            invokeSymbol.Parameters.Add(new ParameterSymbol(param.Name, param.Type));
+        }
+        typ.Methods.Add(invokeSymbol);
+        return typ;
+    }
+
+    /// <summary>
+    /// Erzeugt die Mock-Implementierung einer Methode: Protokoll-Eintrag,
+    /// Handler-Aufruf (falls gesetzt), sonst Standard-Rückgabe.
+    /// </summary>
+    private MethodSymbol ErzeugeMockImplementierung(TypeSymbol typ, MethodSymbol methode,
+        FieldSymbol handlerFeld, FieldSymbol protokollFeld, bool istKlasse)
+    {
+        var span = SourceSpan.None;
+        var flags = MemberFlags.Public | (istKlasse ? MemberFlags.Override : MemberFlags.None);
+        var block = new BlockSyntax { Span = span };
+        var impl = new MethodSymbol(methode.Name, methode.ReturnType, flags, typ, block);
+
+        // Parameter übernehmen (gleiche Typen/Namen/Slots).
+        int slot = 0;
+        foreach (var param in methode.Parameters)
+        {
+            impl.Parameters.Add(new ParameterSymbol(param.Name, param.Type) { Slot = slot++ });
+        }
+
+        // protokoll.Add("Name(a, b)");
+        ExpressionSyntax text = new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0',
+            methode.Name + "(", span);
+        foreach (var param in impl.Parameters)
+        {
+            text = new BinaryExpressionSyntax(BinaryOperatorKind.Add, text,
+                new IdentifierExpressionSyntax(param.Name, span), span);
+            text = new BinaryExpressionSyntax(BinaryOperatorKind.Add, text,
+                new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', ", ", span), span);
+        }
+        text = new BinaryExpressionSyntax(BinaryOperatorKind.Add, text,
+            new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', ")", span), span);
+        var addAufruf = new InvocationExpressionSyntax(
+            new MemberAccessExpressionSyntax(
+                new IdentifierExpressionSyntax(protokollFeld.Name, span), "Add", span), span);
+        addAufruf.Arguments.Add(text);
+        block.Statements.Add(new ExpressionStatementSyntax(addAufruf, span));
+
+        // if (beiM != null) { return beiM(a, b); }  bzw. beiM(a, b);
+        var handlerZugriff = new IdentifierExpressionSyntax(handlerFeld.Name, span);
+        var bedingung = new BinaryExpressionSyntax(BinaryOperatorKind.Ne, handlerZugriff,
+            new LiteralExpressionSyntax(LiteralKind.Null, 0, 0, '\0', "", span), span);
+        var handlerAufruf = new InvocationExpressionSyntax(handlerZugriff, span);
+        foreach (var param in impl.Parameters)
+        {
+            handlerAufruf.Arguments.Add(new IdentifierExpressionSyntax(param.Name, span));
+        }
+        StatementSyntax handlerZweig = impl.ReturnType.Primitive == HelixPrimitiveKind.Void
+            ? new ExpressionStatementSyntax(handlerAufruf, span)
+            : new ReturnStatementSyntax(handlerAufruf, span);
+        var thenBlock = new BlockSyntax { Span = span };
+        thenBlock.Statements.Add(handlerZweig);
+        block.Statements.Add(new IfStatementSyntax(bedingung, thenBlock, null, span));
+
+        // return <Standardwert>; (void: nichts)
+        if (impl.ReturnType.Primitive != HelixPrimitiveKind.Void)
+        {
+            block.Statements.Add(new ReturnStatementSyntax(StandardWertAusdruck(impl.ReturnType, span), span));
+        }
+
+        impl.TotalLocalSlots = impl.Parameters.Count + 1; // this + Parameter
+        return impl;
+    }
+
+    /// <summary>Standardwert-Ausdruck für einen Typ (null/0/false/new T()).</summary>
+    private ExpressionSyntax StandardWertAusdruck(TypeSymbol typ, SourceSpan span)
+    {
+        switch (typ.Primitive)
+        {
+            case HelixPrimitiveKind.Int or HelixPrimitiveKind.Byte:
+                return new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", span);
+            case HelixPrimitiveKind.Long:
+                return new LiteralExpressionSyntax(LiteralKind.Long, 0, 0, '\0', "", span);
+            case HelixPrimitiveKind.Double:
+                return new LiteralExpressionSyntax(LiteralKind.Double, 0, 0, '\0', "", span);
+            case HelixPrimitiveKind.Char:
+                return new LiteralExpressionSyntax(LiteralKind.Char, 0, 0, '\0', "", span);
+            case HelixPrimitiveKind.Bool:
+                return new LiteralExpressionSyntax(LiteralKind.False, 0, 0, '\0', "", span);
+            case HelixPrimitiveKind.String:
+            case HelixPrimitiveKind.Object:
+                return new LiteralExpressionSyntax(LiteralKind.Null, 0, 0, '\0', "", span);
+        }
+        if (typ.IsArray || typ.IsClass || typ.IsInterface || typ.IsDelegateType)
+        {
+            return new LiteralExpressionSyntax(LiteralKind.Null, 0, 0, '\0', "", span);
+        }
+        if (typ.IsEnum)
+        {
+            return new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", span);
+        }
+        // Struct: parameterloser Konstruktor.
+        return new NewObjectExpressionSyntax(typ.FullName, span);
+    }
+
+    /// <summary>Erzeugt das Bei&lt;M&gt;-Setup-Member (Handler-Feld setzen).</summary>
+    private MethodSymbol ErzeugeMockSetup(TypeSymbol typ, string methodenName, TypeSymbol delegatTyp, FieldSymbol handlerFeld)
+    {
+        var span = SourceSpan.None;
+        var block = new BlockSyntax { Span = span };
+        var methode = new MethodSymbol("Bei" + methodenName, _voidType, MemberFlags.Public, typ, block);
+        var param = new ParameterSymbol("handler", delegatTyp) { Slot = 0 };
+        methode.Parameters.Add(param);
+
+        // this.beiM = handler;  (Feldzuweisung über Identifier)
+        block.Statements.Add(new ExpressionStatementSyntax(
+            new AssignmentExpressionSyntax(AssignmentOperatorKind.Assign,
+                new IdentifierExpressionSyntax(handlerFeld.Name, span),
+                new IdentifierExpressionSyntax("handler", span),
+                span),
+            span));
+        methode.TotalLocalSlots = 2; // this + handler
+        return methode;
+    }
+
     private void FindEntryPoint()
     {
         var candidates = new List<MethodSymbol>();
@@ -2032,6 +2377,12 @@ public sealed class HelixBinder
             if (instanz != null) return instanz;
         }
 
+        // Mock<T>: compiler-generierte Mock-Klasse (nur in Tests instanziierbar).
+        if (IstMockTypName(written))
+        {
+            return ResolveMockType(written, ns, usings, SourceSpan.None);
+        }
+
         // Typparameter der gerade gebundenen generischen Methode ("T", "T[]").
         if (_currentMethodTypeParams != null)
         {
@@ -2154,6 +2505,7 @@ public sealed class HelixBinder
                 case HelixTokenKind.ReadOnlyKw: flags |= MemberFlags.ReadOnly; break;
                 case HelixTokenKind.ConstKw: flags |= MemberFlags.Const; break;
                 case HelixTokenKind.ExternKw: flags |= MemberFlags.Extern; break;
+                case HelixTokenKind.TestKw: flags |= MemberFlags.Test; break;
             }
         }
         // C#-Standard für Klassen-Member: private.

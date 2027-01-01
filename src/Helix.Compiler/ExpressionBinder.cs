@@ -1258,17 +1258,39 @@ public sealed class ExpressionBinder
         for (int i = 0; i < n; i++)
         {
             var paramTyp = methode.Parameters[i].Type;
-            if (!paramTyp.IsTypeParameter) continue;
             var argTyp = argTypes[i];
             if (argTyp.IsTypeParameter) continue; // T bleibt unbestimmt
-            if (map.TryGetValue(paramTyp.FullName, out var vorhanden) && vorhanden.FullName != argTyp.FullName)
+            if (paramTyp.IsTypeParameter)
             {
-                _diag.Add(DiagnosticSeverity.Error, "HX2154",
-                    $"Das Typargument '{paramTyp.FullName}' ist widersprüchlich: '{vorhanden.FullName}' und '{argTyp.FullName}'.",
-                    invocation.Span);
-                return null;
+                if (map.TryGetValue(paramTyp.FullName, out var vorhanden) && vorhanden.FullName != argTyp.FullName)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2154",
+                        $"Das Typargument '{paramTyp.FullName}' ist widersprüchlich: '{vorhanden.FullName}' und '{argTyp.FullName}'.",
+                        invocation.Span);
+                    return null;
+                }
+                map[paramTyp.FullName] = argTyp;
+                continue;
             }
-            map[paramTyp.FullName] = argTyp;
+            // Generische Instanzen: "List<T>" + List<string>-Argument -> T = string.
+            if (paramTyp.IsGenericInstance && argTyp.IsGenericInstance
+                && ReferenceEquals(paramTyp.GenericDefinition, argTyp.GenericDefinition))
+            {
+                for (int k = 0; k < paramTyp.GenericArguments.Count; k++)
+                {
+                    var ziel = paramTyp.GenericArguments[k];
+                    var quelle = argTyp.GenericArguments[k];
+                    if (!ziel.IsTypeParameter || quelle.IsTypeParameter) continue;
+                    if (map.TryGetValue(ziel.FullName, out var vorhanden2) && vorhanden2.FullName != quelle.FullName)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2154",
+                            $"Das Typargument '{ziel.FullName}' ist widersprüchlich: '{vorhanden2.FullName}' und '{quelle.FullName}'.",
+                            invocation.Span);
+                        return null;
+                    }
+                    map[ziel.FullName] = quelle;
+                }
+            }
         }
 
         // 3) Unbestimmte Typparameter: Fehler (v1 kennt keine Constraints).
@@ -1943,6 +1965,15 @@ public sealed class ExpressionBinder
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2112",
                 $"Die statische Klasse '{type.FullName}' kann nicht instanziiert werden.", node.Span);
+        }
+
+        // Mocks werden nur in test-Methoden erzeugt — im Normal-Build
+        // werden sie zusammen mit den Testmethoden entfernt.
+        if (type.FullName.StartsWith("__Mock_") && !ctx.CurrentMethod.Flags.HasFlag(MemberFlags.Test))
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2170",
+                "Mocks dürfen nur in test-Methoden erzeugt werden (im Normal-Build werden sie entfernt).",
+                node.Span);
         }
 
         var argTypes = node.Arguments.Select(a => BindExpression(a, ctx)).ToList();

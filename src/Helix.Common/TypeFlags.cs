@@ -32,6 +32,9 @@ public enum TypeFlags : ushort
 
     /// <summary>delegate – Methodensignatur als Typ (Callback-Typ).</summary>
     Delegate = 256,
+
+    /// <summary>test – Klasse, deren Methoden automatisch Unit-Tests sind.</summary>
+    Test = 512,
 }
 
 /// <summary>
@@ -56,6 +59,9 @@ public enum MemberFlags : ushort
 
     /// <summary>params – letzter Parameter ist ein Variablen-Array.</summary>
     Params = 4096,
+
+    /// <summary>test – Unit-Test-Methode (wird im Normal-Build aus dem Archiv entfernt).</summary>
+    Test = 8192,
 }
 
 /// <summary>

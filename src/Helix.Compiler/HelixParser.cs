@@ -1765,7 +1765,8 @@ public sealed class HelixParser
     private static bool IsModifier(HelixTokenKind kind) => kind is
         HelixTokenKind.PublicKw or HelixTokenKind.PrivateKw or HelixTokenKind.InternalKw or HelixTokenKind.ProtectedKw
         or HelixTokenKind.StaticKw or HelixTokenKind.VirtualKw or HelixTokenKind.OverrideKw or HelixTokenKind.AbstractKw
-        or HelixTokenKind.SealedKw or HelixTokenKind.ReadOnlyKw or HelixTokenKind.ConstKw or HelixTokenKind.ExternKw;
+        or HelixTokenKind.SealedKw or HelixTokenKind.ReadOnlyKw or HelixTokenKind.ConstKw or HelixTokenKind.ExternKw
+        or HelixTokenKind.TestKw;
 
     /// <summary>Steht hier der Anfang einer lokalen Variablendeklaration?</summary>
     private bool IsLocalDeclarationStart()

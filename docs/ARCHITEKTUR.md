@@ -370,20 +370,40 @@ Display-Klassen erzeugen.
 
 ## Test-System
 
-`[Test]`-Methoden (statisch) werden vom Compiler erkannt:
+Test-Methoden tragen den **`test`-Modifikator**; eine `test`-Klasse macht
+alle ihre Methoden automatisch zu Tests:
 
-- **Normal-Build**: `[Test]`-Member und `[Test]`-Klassen werden nach dem
+- **Normal-Build**: `test`-Member und `test`-Klassen werden nach dem
   Binden aus dem Typsystem entfernt — sie landen nicht im Archiv
-- **Test-Modus** (`helix test`): der Binder erzeugt eine synthetische
-  Klasse `__TestRunner` mit `Main`, die jeden Test als Delegat an
+- **Test-Modus** (`helix test`): die Anwendung wird **komplett**
+  kompiliert (inkl. `Main`); der Binder erzeugt eine synthetische Klasse
+  `__TestRunner` mit `Main`, die jeden Test als Delegat an
   `Helix.Test.TestRunner.Add` übergibt und `RunAll()` als Exit-Code
-  zurückgibt (Anzahl Fehlschläge)
+  zurückgibt (Anzahl Fehlschläge). `Main` läuft beim Testlauf nicht.
 - Assertions und Runner leben in der BCL (`Helix.Test.*`) — der generierte
   Lauf nutzt Delegates (Methodengruppen → `Action`), keine Compiler-Magie
   im Rumpf
 - `[Ignore("Grund")]` überspringt den Test: der generierte Lauf ruft
   `TestRunner.Skip` statt `Add`; die Zusammenfassung weist übersprungene
   Tests separat aus
+
+## Mocks (compiler-generiert)
+
+`new Mock<T>()` wird vom Binder erkannt und erzeugt eine Mock-Klasse
+`__Mock_<T>`:
+
+- **Interface**: implementiert alle Methoden (inkl. geerbter Interfaces)
+- **Klasse**: Subklasse, die alle virtuellen/abstrakten Methoden der
+  Kette überschreibt (nicht-virtuelle Methoden bleiben echt);
+  parameterloser Konstruktor erforderlich, `sealed`/`static` abgelehnt
+- Jede Mock-Methode: **Protokoll-Eintrag** (`"Methode(arg1, arg2)"`),
+  dann Handler-Aufruf (falls per `Bei<M>(lambda)` gesetzt — der Binder
+  generiert pro Methode einen **Delegattyp** `__Delegate_*` und ein
+  typsicheres `Bei<M>`-Member), sonst Standardwert (`null`/`0`/`false`/
+  `new T()` für structs)
+- Mocks sind nur in `test`-Methoden instanziierbar (HX2170) und werden im
+  Normal-Build mit entfernt; generierte Delegattypen ebenso
+- `Verify` (BCL) prüft Protokolle: `Gerufen`, `Anzahl`, `Niemals`
 
 ## Bewusste Vereinfachungen
 
