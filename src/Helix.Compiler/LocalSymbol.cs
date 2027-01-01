@@ -9,6 +9,13 @@ public sealed class LocalSymbol : Symbol
     /// </summary>
     public FieldSymbol? CapturedField { get; set; }
 
+    /// <summary>
+    /// Bei out/ref-Parametern: das Value-Feld der OutRef&lt;T&gt;-Box. Der
+    /// Emitter leitet Zugriffe auf die Variable über dieses Feld (LdLoc +
+    /// LdFld/StFld) — die Box liegt im lokalen Slot.
+    /// </summary>
+    public FieldSymbol? OutRefField { get; set; }
+
     /// <summary>true bei der Lambda-seitigen Referenz auf eine erfasste Variable.</summary>
     public bool CapturedRef { get; set; }
 

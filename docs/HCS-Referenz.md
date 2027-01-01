@@ -268,6 +268,76 @@ List<int>? cache = null;          // auch generische Typen
 int[]? feld = null;               // auch Arrays
 ```
 
+## ?? und ?. — Null-coalescing und Null-conditional
+
+```hx
+string? name = null;
+Console.WriteLine(name ?? "standard");    // "standard" — links ist null
+name = "Anna";
+Console.WriteLine(name ?? "standard");    // "Anna" — links ist gesetzt
+
+Console.WriteLine(person?.Name);          // null, wenn person null ist
+person?.Begruessen();                     // Aufruf nur bei non-null
+var laenge = person?.Name.Length;         // Ketten: jede Stufe kann null liefern
+```
+
+- `??` liefert den rechten Wert, wenn links `null` ist (der linke
+  Ausdruck wird nur einmal ausgewertet; Kurzschluss)
+- `?.` liefert `null`, wenn der Empfänger `null` ist — für Felder,
+  Properties und Methoden-Aufrufe; Ketten brechen bei der ersten `null`
+  ab
+- `?.` ist nur für Referenz-Typen sinnvoll; das Ergebnis kann `null`
+  sein (für Wertetypen wäre eine `?`-Annotation nötig — die gibt es
+  nicht)
+
+## out und ref — Parameter mit Rückgabe-Effekt
+
+out/ref-Parameter geben Werte an den Aufrufer zurück. Der Compiler
+desugart sie über eine `OutRef<T>`-Box (die VM bleibt unberührt):
+
+```hx
+public static int DivisionMitRest(int dividend, int divisor, out int rest)
+{
+    int quotient = dividend / divisor;
+    rest = dividend - quotient * divisor;
+    return quotient;
+}
+
+int quotient = DivisionMitRest(17, 5, out int rest);   // Inline-Deklaration
+DivisionMitRest(20, 6, out r);                          // bestehende Variable
+Verdopple(ref wert);                                    // ref: lesen + schreiben
+```
+
+- **out**: die Methode schreibt den Wert; der Aufrufer liest ihn nach
+  dem Aufruf (der vorherige Wert der Variable ist egal)
+- **ref**: wie out, aber die Methode darf den Anfangswert lesen (der
+  Aufrufer muss initialisieren — der Compiler initialisiert die Box
+  mit dem aktuellen Wert)
+- Inline-Deklarationen (`out int x`, `out var x`) und bestehende
+  Variablen (`out x`) sind beide erlaubt; das Ziel muss eine lokale
+  Variable sein
+- `out`/`ref` für Felder, Properties, Arrays-Elemente und Parameter von
+  Delegaten werden in dieser Version nicht unterstützt
+
+## is-Muster — Typprüfung mit Variable
+
+`is` prüft den Typ und bindet den gecasteten Wert an eine Variable im
+Then-Zweig:
+
+```hx
+if (form is Kreis k)
+{
+    Console.WriteLine(k.Radius);
+}
+else
+{
+    // k ist hier nicht sichtbar
+}
+```
+
+Nur in `if`-Bedingungen; `while`/`for` mit Mustern und `is not`
+kommen später.
+
 ## Variablen und Konstanten
 
 ```hx

@@ -1037,9 +1037,17 @@ public sealed class HelixParser
                 var start = Current;
                 bool isParams = Current.Kind == HelixTokenKind.ParamsKw;
                 if (isParams) Advance();
+                bool isOut = Current.Kind == HelixTokenKind.OutKw;
+                bool isRef = !isOut && Current.Kind == HelixTokenKind.RefKw;
+                if (isOut || isRef) Advance();
                 var type = ParseTypeSyntax();
                 string name = ExpectIdentifier("Parametername").Text;
-                var param = new ParameterSyntax(type, name, Span(start)) { IsParams = isParams };
+                var param = new ParameterSyntax(type, name, Span(start))
+                {
+                    IsParams = isParams,
+                    IsOut = isOut,
+                    IsRef = isRef,
+                };
 
                 // Optionaler Parameter: "= Literal" (Konstanten in v1).
                 if (Current.Kind == HelixTokenKind.Assign)
@@ -1062,7 +1070,33 @@ public sealed class HelixParser
         {
             while (true)
             {
-                args.Add(ParseExpression());
+                if (Current.Kind == HelixTokenKind.OutKw || Current.Kind == HelixTokenKind.RefKw)
+                {
+                    // out/ref-Argument: "out x" oder "out int x" (Inline-Deklaration).
+                    bool isRef = Current.Kind == HelixTokenKind.RefKw;
+                    Advance();
+                    var argStart = Current;
+                    if (Current.Kind == HelixTokenKind.VarKw
+                        || Current.IsPrimitiveTypeKeyword
+                        || (Current.Kind == HelixTokenKind.Identifier
+                            && Peek(1).Kind == HelixTokenKind.Identifier))
+                    {
+                        // Inline-Deklaration: "out int x" / "out var x".
+                        var type = ParseTypeSyntax();
+                        string name = ExpectIdentifier("Argumentname").Text;
+                        args.Add(new OutArgumentSyntax(isRef, type, name, Span(argStart)));
+                    }
+                    else
+                    {
+                        // Bestehende Variable: "out x".
+                        var ausdruck = ParseExpression();
+                        args.Add(new OutArgumentSyntax(isRef, null, null, ausdruck.Span) { Value = ausdruck });
+                    }
+                }
+                else
+                {
+                    args.Add(ParseExpression());
+                }
                 if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
                 break;
             }
@@ -1506,7 +1540,22 @@ public sealed class HelixParser
             {
                 Advance();
                 var isType = ParseTypeSyntax(); // auch Primitive wie "is string"
-                left = new IsExpressionSyntax(left, isType.Name + (isType.IsArray ? "[]" : ""), left.Span);
+                string musterName = "";
+                if (Current.Kind == HelixTokenKind.Identifier)
+                {
+                    // is-Muster: "x is Hund h" — die Variable im Then-Zweig.
+                    musterName = Advance().Text;
+                }
+                left = new IsExpressionSyntax(left, isType.Name + (isType.IsArray ? "[]" : ""), musterName, left.Span);
+                continue;
+            }
+
+            // Null-coalescing: "??" bindet am schwächsten (wie in C#).
+            if (minPrecedence <= 1 && Current.Kind == HelixTokenKind.QuestionQuestion)
+            {
+                Advance();
+                var rechts = ParseBinary(minPrecedence);
+                left = new BinaryExpressionSyntax(BinaryOperatorKind.NullCoalescing, left, rechts, left.Span);
                 continue;
             }
 
@@ -1572,6 +1621,16 @@ public sealed class HelixParser
                         Advance();
                         var member = ExpectIdentifier("Membername");
                         expr = new MemberAccessExpressionSyntax(expr, member.Text, expr.Span);
+                        break;
+                    }
+                case HelixTokenKind.QuestionDot:
+                    {
+                        // Null-conditional: "x?.Member" — liefert null bei null-Empfänger.
+                        Advance();
+                        var member = ExpectIdentifier("Membername");
+                        var access = new MemberAccessExpressionSyntax(expr, member.Text, expr.Span);
+                        access.IsNullConditional = true;
+                        expr = access;
                         break;
                     }
                 case HelixTokenKind.Lt when IsTypeArgumentList():

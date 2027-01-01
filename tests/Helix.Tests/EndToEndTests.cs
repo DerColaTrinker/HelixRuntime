@@ -59,6 +59,7 @@ public static class EndToEndTests
         tests.Add(("Expression-Bäume (Expression<T>)", TestExpressionTrees));
         tests.Add(("Expression.Compile() (Baum -> Delegat)", TestExpressionCompile));
         tests.Add(("var und ?-Nullable", TestVarAndNullable));
+        tests.Add(("out/ref-Parameter", TestOutRefParameters));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
@@ -3032,6 +3033,65 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "43\n5\n1\nAnna\n3\n10\n6\ntrue\n7\nBen\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestOutRefParameters()
+    {
+        // out/ref-Parameter: Desugaring über OutRef<T>-Boxen (die VM bleibt
+        // unberührt). Inline-Deklaration ("out int x"), bestehende Variable
+        // ("out x"), ref mit Initialisierung, mehrere out-Parameter.
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Rechner
+                {
+                    public static int DivisionMitRest(int dividend, int divisor, out int rest)
+                    {
+                        int quotient = dividend / divisor;
+                        rest = dividend - quotient * divisor;
+                        return quotient;
+                    }
+
+                    public static void Verdopple(ref int wert)
+                    {
+                        wert = wert * 2;
+                    }
+                }
+
+                public class Program
+                {
+                    static int Main()
+                    {
+                        int quotient = Rechner.DivisionMitRest(17, 5, out int rest);
+                        Console.WriteLine(quotient);
+                        Console.WriteLine(rest);
+
+                        int r = 0;
+                        Rechner.DivisionMitRest(20, 6, out r);
+                        Console.WriteLine(r);
+
+                        int wert = 21;
+                        Rechner.Verdopple(ref wert);
+                        Console.WriteLine(wert);
+
+                        int quotient2;
+                        int rest2;
+                        quotient2 = Rechner.DivisionMitRest(100, 7, out rest2);
+                        Console.WriteLine(quotient2);
+                        Console.WriteLine(rest2);
+                        return 0;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "3\n2\n2\n42\n14\n2\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

@@ -14,6 +14,13 @@ public sealed class ParameterSymbol : Symbol
     /// <summary>Optionaler Parameter: Literal-Default (nur Literale in v1) oder null.</summary>
     public ExpressionSyntax? DefaultValue { get; set; }
 
+    /// <summary>true bei out/ref-Parametern (der Typ ist intern OutRef&lt;T&gt;).</summary>
+    public bool IsOutRef { get; set; }
+
+    /// <summary>Das Value-Feld der OutRef&lt;T&gt;-Box (der Emitter leitet die
+    /// Body-Zugriffe über dieses Feld).</summary>
+    public FieldSymbol? OutRefValueField { get; set; }
+
     public ParameterSymbol(string name, TypeSymbol type)
     {
         Name = name;

@@ -125,6 +125,16 @@ public sealed class ExpressionBinder
 
             case IfStatementSyntax ifStmt:
                 RequireBool(ifStmt.Condition, ctx, "if-Bedingung");
+                // is-Muster: "if (x is Hund h)" — die Muster-Variable wird im
+                // Then-Zweig sichtbar (Deklaration nach der Bedingungs-Bindung).
+                if (ifStmt.Condition is IsExpressionSyntax isMuster
+                    && isMuster.PatternName != null && isMuster.BoundTargetType != null)
+                {
+                    var musterSlot = ctx.NextSlot++;
+                    var musterSymbol = new LocalSymbol(isMuster.PatternName, isMuster.BoundTargetType, musterSlot);
+                    ctx.DeclareLocal(musterSymbol);
+                    ifStmt.BoundPatternSymbol = musterSymbol;
+                }
                 BindStatement(ifStmt.Then, ctx);
                 if (ifStmt.Else != null) BindStatement(ifStmt.Else, ctx);
                 break;
@@ -468,6 +478,7 @@ public sealed class ExpressionBinder
             MemberAccessExpressionSyntax memberAccess => BindMemberAccess(memberAccess, ctx),
             ElementAccessExpressionSyntax elementAccess => BindElementAccess(elementAccess, ctx),
             LambdaExpressionSyntax lambda => BindLambdaPlaceholder(lambda, ctx),
+            OutArgumentSyntax outArg => BindOutArgument(outArg, ctx),
             NewObjectExpressionSyntax newObject => BindNewObject(newObject, ctx),
             ArrayCreationExpressionSyntax arrayCreation => BindArrayCreation(arrayCreation, ctx),
             CastExpressionSyntax cast => BindCast(cast, ctx),
@@ -683,6 +694,16 @@ public sealed class ExpressionBinder
                 RequireBoolType(left, "||/&&", binary.Left.Span);
                 RequireBoolType(right, "||/&&", binary.Right.Span);
                 return _binder.BoolType;
+
+            case BinaryOperatorKind.NullCoalescing:
+                // "links ?? rechts": Das Ergebnis hat den Typ von links, wenn
+                // rechts dorthin konvertierbar ist (der Null-Fall nimmt rechts).
+                if (ConversionCost(right, left) >= 0) return left;
+                if (ConversionCost(left, right) >= 0) return right;
+                _diag.Add(DiagnosticSeverity.Error, "HX2193",
+                    $"Die Typen '{left.FullName}' und '{right.FullName}' haben keinen gemeinsamen Typ für '??'.",
+                    binary.Span);
+                return left;
 
             case BinaryOperatorKind.Eq:
             case BinaryOperatorKind.Ne:
@@ -2001,6 +2022,66 @@ public sealed class ExpressionBinder
     /// die Konvertierung passiert in den Delegat-Parametern der Aufrufe
     /// oder in RequireConvertible (Zuweisung, Lokale, Rückgabe).
     /// </summary>
+    /// <summary>
+    /// Bindet ein out/ref-Argument: Die Ziel-Variable (bestehend oder inline
+    /// deklariert) plus eine temporäre OutRef&lt;T&gt;-Box, die als Argument
+    /// übergeben wird. Nach dem Aufruf kopiert der Emitter den Box-Wert in
+    /// die Ziel-Variable.
+    /// </summary>
+    private TypeSymbol BindOutArgument(OutArgumentSyntax outArg, BindingContext ctx)
+    {
+        LocalSymbol zielLocal;
+        TypeSymbol zielTyp;
+        if (outArg.Name != null)
+        {
+            // Inline-Deklaration: "out int x".
+            var zielType = ResolveTypeInContext(outArg.Type!, ctx, outArg.Span);
+            if (zielType is null) return _binder.ObjectType;
+            if (ctx.Locals.ContainsKey(outArg.Name))
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2059",
+                    $"Die lokale Variable '{outArg.Name}' existiert bereits.", outArg.Span);
+                return _binder.ObjectType;
+            }
+            var zielSlot = ctx.NextSlot++;
+            zielLocal = new LocalSymbol(outArg.Name, zielType, zielSlot);
+            ctx.DeclareLocal(zielLocal);
+            zielTyp = zielType;
+        }
+        else
+        {
+            // Bestehende Variable: "out x".
+            var ausdruckTyp = BindExpression(outArg.Value!, ctx);
+            if (outArg.Value is IdentifierExpressionSyntax ident && ident.BoundSymbol is LocalSymbol bestehend)
+            {
+                zielLocal = bestehend;
+                zielTyp = bestehend.Type;
+            }
+            else
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2195",
+                    "out/ref-Argumente brauchen eine lokale Variable als Ziel.", outArg.Span);
+                return _binder.ObjectType;
+            }
+        }
+
+        var (ns, usings) = _binder.GetFileScopeForContext(ctx);
+        var boxTyp = _binder.ResolveWrittenName("System.OutRef<" + zielTyp.FullName + ">", ns, usings);
+        if (boxTyp is null)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2194",
+                "out/ref-Argumente brauchen die BCL-Klasse 'System.OutRef<T>' (BCL neu bauen).", outArg.Span);
+            return _binder.ObjectType;
+        }
+        var boxSlot = ctx.NextSlot++;
+        var boxLocal = new LocalSymbol("__out_" + zielLocal.Name, boxTyp, boxSlot);
+        ctx.DeclareLocal(boxLocal);
+        outArg.BoundTempSymbol = boxLocal;
+        outArg.BoundTargetSymbol = zielLocal;
+        outArg.BoundValueField = boxTyp.Fields.FirstOrDefault(f => f.Name == "value");
+        return boxTyp;
+    }
+
     private TypeSymbol BindLambdaPlaceholder(LambdaExpressionSyntax lambda, BindingContext ctx)
     {
         // Bereits an einen Delegaten gebunden (Erneut-Bindung in verketteten

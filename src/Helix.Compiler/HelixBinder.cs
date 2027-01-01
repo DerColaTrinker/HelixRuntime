@@ -2190,7 +2190,18 @@ public sealed class HelixBinder
         foreach (var param in method.Parameters)
         {
             param.Slot = nextSlot++;
-            ctx.DeclareLocal(new LocalSymbol(param.Name, param.Type, param.Slot) { IsParameter = true });
+            // out/ref-Parameter: die Variable trägt den VALUE-Typ (die Box
+            // lebt im Slot, der Emitter leitet über OutRefField).
+            var paramTyp = param.Type;
+            if (param.IsOutRef && param.Type.IsGenericInstance)
+            {
+                paramTyp = param.Type.GenericArguments[0];
+            }
+            ctx.DeclareLocal(new LocalSymbol(param.Name, paramTyp, param.Slot)
+            {
+                IsParameter = true,
+                OutRefField = param.OutRefValueField,
+            });
         }
 
         // Setter bekommen den impliziten "value"-Parameter (in DeclareProperty angelegt).
@@ -2857,7 +2868,15 @@ public sealed class HelixBinder
                 }
             }
         }
-        if (definition is null || !definition.IsGenericDefinition) return null;
+        if (definition is null || !definition.IsGenericDefinition)
+        {
+            if (System.Environment.GetEnvironmentVariable("HELIX_TRACE_EXT") != null)
+            {
+                var keys = _genericDefinitions.Keys.Where(k => k.Contains("OutRef")).Take(5);
+                System.Console.Error.WriteLine($"[TRACE-G] Def fehlt: {written} ns={ns} keys=[{string.Join("|", keys)}] defBasis={baseName}");
+            }
+            return null;
+        }
 
         // Argumente auflösen (kommagetrennt, Klammer-Tiefe beachten).
         var argStrings = SplitGenericArgs(argsText);
@@ -3105,7 +3124,34 @@ public sealed class HelixBinder
                 return false;
             }
 
-            var symbol = new ParameterSymbol(paramSyntax.Name, paramType);
+            ParameterSymbol symbol;
+            if (paramSyntax.IsOut || paramSyntax.IsRef)
+            {
+                // out/ref-Parameter: OutRef<T>-Box (das Desugaring — die VM
+                // bleibt unberührt). Die Body-Zugriffe laufen über das
+                // Value-Feld der Box.
+                var outRefDef = ResolveWrittenName("System.OutRef<" + paramType.FullName + ">", ns, usings);
+                if (outRefDef is null)
+                {
+                    if (System.Environment.GetEnvironmentVariable("HELIX_TRACE_EXT") != null)
+                    {
+                        System.Console.Error.WriteLine($"[TRACE-O] Resolve 'System.OutRef<{paramType.FullName}>' fehlgeschlagen (ns={ns}, usings=[{string.Join(",", usings)}])");
+                    }
+                    _diag.Add(DiagnosticSeverity.Error, "HX2194",
+                        "out/ref-Parameter brauchen die BCL-Klasse 'System.OutRef<T>' (BCL neu bauen).",
+                        paramSyntax.Span);
+                    return false;
+                }
+                symbol = new ParameterSymbol(paramSyntax.Name, outRefDef)
+                {
+                    IsOutRef = true,
+                    OutRefValueField = outRefDef.Fields.FirstOrDefault(f => f.Name == "value"),
+                };
+            }
+            else
+            {
+                symbol = new ParameterSymbol(paramSyntax.Name, paramType);
+            }
 
             // params: nur der letzte Parameter, Typ muss ein Array sein.
             if (paramSyntax.IsParams)

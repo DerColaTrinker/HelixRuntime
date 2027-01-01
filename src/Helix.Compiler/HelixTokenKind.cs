@@ -45,6 +45,10 @@ public enum HelixTokenKind
     TestKw,                  // test (Modifikator: Unit-Test-Methode/-Klasse)
     ExtensionKw,             // extension (Modifikator: Erweiterungsklasse)
     VarKw,                   // var (lokale Typ-Inferenz)
+    OutKw,                   // out (Parameter-Modifikator)
+    RefKw,                   // ref (Parameter-Modifikator)
     PlusPlus, MinusMinus,    // ++ --
-    Question,                // ? (ternärer Operator)
+    Question,
+    QuestionDot,             // ?. (Null-conditional)
+    QuestionQuestion,        // ?? (Null-coalescing)                // ? (ternärer Operator)
 }

@@ -17,6 +17,21 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   für Referenz-Typen; Wertetypen werden abgelehnt (HX2192). In dieser
   Version deklarativ (Null-Zulässigkeit ist die Norm), Syntax reserviert
   für spätere Null-Analysen.
+- **`out`/`ref`-Parameter:** Werte an den Aufrufer zurückgeben —
+  Inline-Deklaration (`out int x`), bestehende Variable (`out x`), ref
+  mit Lesen+Schreiben (`ref wert`). Desugaring über eine
+  `System.OutRef<T>`-Box: die Methode schreibt in `Value`, der Emitter
+  kopiert nach dem Aufruf den Box-Wert in die Ziel-Variable — die VM
+  bleibt unberührt (keine By-Ref-Semantik nötig).
+- **`??` (Null-coalescing):** `name ?? "standard"` — der rechte Wert bei
+  `null`-links, Kurzschluss (links nur einmal ausgewertet); der
+  Ergebnis-Typ ist der von links (oder rechts, wenn dorthin
+  konvertierbar).
+- **`?.` (Null-conditional):** `person?.Name`, `person?.Begruessen()` —
+  `null` bei `null`-Empfänger, für Felder, Properties, Methoden-Aufrufe
+  und Ketten (jede Stufe kann abbrechen).
+- **`is`-Muster:** `if (form is Kreis k)` — Typprüfung und gecastete
+  Variable in einem; die Variable ist im Then-Zweig sichtbar.
 - **Erweiterungsmethoden (`extension class`):** Neue public Methoden
   auf bestehenden Typen — Empfänger als Parameter am Klassenkopf
   (`public extension class X(string stg)`), C#-14-Stil. Lowering zu

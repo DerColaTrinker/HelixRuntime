@@ -10,5 +10,6 @@ public enum BinaryOperatorKind
     Add, Sub,           // + -
     Mul, Div, Mod,      // * / %
     Shl, Shr,           // << >> (Verschiebung)
+    NullCoalescing,     // ?? (Null-coalescing)
     BitAnd, BitOr, BitXor,  // & | ^ (bitweise)
 }

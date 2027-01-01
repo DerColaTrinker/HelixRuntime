@@ -22,6 +22,8 @@ public sealed class HelixLexer
         ["test"] = HelixTokenKind.TestKw,
         ["extension"] = HelixTokenKind.ExtensionKw,
         ["var"] = HelixTokenKind.VarKw,
+        ["out"] = HelixTokenKind.OutKw,
+        ["ref"] = HelixTokenKind.RefKw,
         ["enum"] = HelixTokenKind.EnumKw,
         ["interface"] = HelixTokenKind.InterfaceKw,
         ["foreach"] = HelixTokenKind.ForeachKw,
@@ -368,7 +370,7 @@ public sealed class HelixLexer
             case ']': return Make(HelixTokenKind.RBracket, span, c);
             case ';': return Make(HelixTokenKind.Semicolon, span, c);
             case ',': return Make(HelixTokenKind.Comma, span, c);
-            case '?': return Make(HelixTokenKind.Question, span, c);
+            case '?': return TwoChar('.', HelixTokenKind.QuestionDot, '?', HelixTokenKind.Question, HelixTokenKind.QuestionQuestion, span, c);
             case ':': return Make(HelixTokenKind.Colon, span, c);
             case '.': return Make(HelixTokenKind.Dot, span, c);
             case '+': return TwoChar('=', HelixTokenKind.PlusAssign, '+', HelixTokenKind.Plus, HelixTokenKind.PlusPlus, span, c);

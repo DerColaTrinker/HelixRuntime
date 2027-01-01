@@ -10,6 +10,12 @@ public sealed class MemberAccessExpressionSyntax : ExpressionSyntax
     public bool BoundViaExtension { get; set; }
 
     /// <summary>
+    /// Null-conditional ("x?.Member"): der Zugriff liefert null, wenn der
+    /// Empfänger null ist (der Emitter baut die Sprung-Weiche).
+    /// </summary>
+    public bool IsNullConditional { get; set; }
+
+    /// <summary>
     /// Bei generischen extension-Klassen: die Klassen-Typparameter-Map
     /// (T -> int), mit der die Overload-Kandidaten zu substituieren sind.
     /// </summary>

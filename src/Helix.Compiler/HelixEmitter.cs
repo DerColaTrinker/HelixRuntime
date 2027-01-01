@@ -418,10 +418,27 @@ public sealed class HelixEmitter
 
             case IfStatementSyntax ifStmt:
                 {
-                    EmitExpression(ifStmt.Condition, code, recordLine);
                     int elseLabel = code.NewLabel();
                     int endLabel = code.NewLabel();
-                    code.Branch(HelixOpCode.BrFalse, elseLabel);
+                    if (ifStmt.Condition is IsExpressionSyntax isMuster && ifStmt.BoundPatternSymbol != null)
+                    {
+                        // is-Muster: "x is Hund h" ->
+                        // [x]; Dup; IsInst; BrFalse(else); CastClass; StLoc(h); Then.
+                        EmitExpression(isMuster.Expression, code, recordLine);
+                        code.Op(HelixOpCode.Dup);
+                        code.Op(HelixOpCode.IsInst);
+                        code.U32(AddTypeRef(isMuster.BoundTargetType!));
+                        code.Branch(HelixOpCode.BrFalse, elseLabel);
+                        code.Op(HelixOpCode.CastClass);
+                        code.U32(AddTypeRef(isMuster.BoundTargetType!));
+                        code.Op(HelixOpCode.StLoc);
+                        code.U16((ushort)ifStmt.BoundPatternSymbol.Slot);
+                    }
+                    else
+                    {
+                        EmitExpression(ifStmt.Condition, code, recordLine);
+                        code.Branch(HelixOpCode.BrFalse, elseLabel);
+                    }
                     EmitStatement(ifStmt.Then, code, recordLine);
                     if (ifStmt.Else != null)
                     {
@@ -898,13 +915,20 @@ public sealed class HelixEmitter
     /// <summary>Lädt eine lokale Variable (gehobene über die Display-Instanz).</summary>
     private void EmitLocalLoad(LocalSymbol local, CodeBuffer code)
     {
-        if (System.Environment.GetEnvironmentVariable("HELIX_TRACE_EXT") != null && local.Slot < 0 && local.CapturedField == null)
-            System.Console.Error.WriteLine($"[TRACE-EM] LdLoc(-1) ohne CapturedField: '{local.Name}' CapturedUsed={local.CapturedUsed} CapturedRef={local.CapturedRef}");
         if (local.CapturedField != null)
         {
             EmitClosureInstance(code);
             code.Op(HelixOpCode.LdFld);
             code.U32(AddFieldRef(local.CapturedField));
+            return;
+        }
+        if (local.OutRefField != null)
+        {
+            // out/ref-Parameter: der Wert lebt im Value-Feld der OutRef-Box.
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)local.Slot);
+            code.Op(HelixOpCode.LdFld);
+            code.U32(AddFieldRef(local.OutRefField));
             return;
         }
         code.Op(HelixOpCode.LdLoc);
@@ -928,6 +952,21 @@ public sealed class HelixEmitter
             code.U16((ushort)_closureStoreSlot);
             code.Op(HelixOpCode.StFld);
             code.U32(AddFieldRef(local.CapturedField));
+            return;
+        }
+        if (local.OutRefField != null)
+        {
+            // Wert in die OutRef-Box schreiben: der Wert liegt oben — sichern,
+            // Box laden, Wert laden, StFld ([Box, Wert]).
+            if (_closureStoreSlot < 0) _closureStoreSlot = AllocateExtraSlot();
+            code.Op(HelixOpCode.StLoc);
+            code.U16((ushort)_closureStoreSlot);
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)local.Slot);
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)_closureStoreSlot);
+            code.Op(HelixOpCode.StFld);
+            code.U32(AddFieldRef(local.OutRefField));
             return;
         }
         code.Op(HelixOpCode.StLoc);
@@ -1069,6 +1108,29 @@ public sealed class HelixEmitter
 
             case ParenthesizedExpressionSyntax paren:
                 EmitExpression(paren.Inner, code, recordLine);
+                break;
+
+            case OutArgumentSyntax outArg:
+                // out/ref-Argument: die OutRef-Box erzeugen, im temp-Slot
+                // halten und als Argument übergeben. Bei ref: der aktuelle
+                // Wert der Ziel-Variable wird in die Box initialisiert.
+                var boxTyp = outArg.BoundTempSymbol!.Type;
+                var boxCtor = boxTyp.GenericDefinition!.Methods.First(m => m.IsConstructor);
+                code.Op(HelixOpCode.NewObj);
+                code.U32(AddMethodRef(boxCtor));
+                code.Op(HelixOpCode.StLoc);
+                code.U16((ushort)outArg.BoundTempSymbol.Slot);
+                if (outArg.IsRef && outArg.BoundTargetSymbol != null)
+                {
+                    code.Op(HelixOpCode.LdLoc);
+                    code.U16((ushort)outArg.BoundTempSymbol.Slot);
+                    code.Op(HelixOpCode.LdLoc);
+                    code.U16((ushort)outArg.BoundTargetSymbol.Slot);
+                    code.Op(HelixOpCode.StFld);
+                    code.U32(AddFieldRef(outArg.BoundValueField!));
+                }
+                code.Op(HelixOpCode.LdLoc);
+                code.U16((ushort)outArg.BoundTempSymbol.Slot);
                 break;
         }
     }
@@ -1238,6 +1300,25 @@ public sealed class HelixEmitter
 
     private void EmitMemberRead(MemberAccessExpressionSyntax memberAccess, CodeBuffer code, Action<SourceSpan> recordLine)
     {
+        // ?. -Weiche: bei null-Empfänger liefern instanzliche Feld-/Property-
+        // Zugriffe null (statische Member haben keinen Empfänger).
+        if (memberAccess.IsNullConditional && memberAccess.BoundSymbol is FieldSymbol nField && !nField.IsStatic)
+        {
+            EmitNullConditional(memberAccess, code, recordLine, () =>
+                EmitFieldRead(nField, receiverAlreadyOnStack: true, code));
+            return;
+        }
+        if (memberAccess.IsNullConditional && memberAccess.BoundSymbol is PropertySymbol nProp
+            && !nProp.Flags.HasFlag(MemberFlags.Static))
+        {
+            EmitNullConditional(memberAccess, code, recordLine, () =>
+            {
+                code.Op(HelixOpCode.CallVirt);
+                code.U32(AddMethodRef(nProp.Getter!));
+            });
+            return;
+        }
+
         switch (memberAccess.BoundSymbol)
         {
             case FieldSymbol field:
@@ -1266,6 +1347,51 @@ public sealed class HelixEmitter
                 EmitBuiltinRead(builtin, memberAccess, code, recordLine);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Kopiert nach dem Aufruf die Box-Werte der out/ref-Argumente in die
+    /// Ziel-Variablen ("x = box.Value" — der Desugaring-Abschluss).
+    /// </summary>
+    private void EmitOutKopien(InvocationExpressionSyntax invocation, CodeBuffer code)
+    {
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument is OutArgumentSyntax outArg
+                && outArg.BoundTempSymbol != null && outArg.BoundTargetSymbol != null
+                && outArg.BoundValueField != null)
+            {
+                code.Op(HelixOpCode.LdLoc);
+                code.U16((ushort)outArg.BoundTempSymbol.Slot);
+                code.Op(HelixOpCode.LdFld);
+                code.U32(AddFieldRef(outArg.BoundValueField));
+                code.Op(HelixOpCode.StLoc);
+                code.U16((ushort)outArg.BoundTargetSymbol.Slot);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Null-conditional-Weiche: [Empfänger]; Dup; BrFalse(null); <Zugriff>;
+    /// Br(end); null: Pop + LdcNull; end. Der Zugriff liest den Empfänger
+    /// vom Stack (receiverAlreadyOnStack-Konvention).
+    /// </summary>
+    private void EmitNullConditional(MemberAccessExpressionSyntax memberAccess, CodeBuffer code,
+        Action<SourceSpan> recordLine, Action emitZugriff)
+    {
+        EmitExpression(memberAccess.Receiver, code, recordLine);
+        int nullMarke = code.NewLabel();
+        int endMarke = code.NewLabel();
+        code.Op(HelixOpCode.Dup);
+        code.Op(HelixOpCode.LdcNull);
+        code.Op(HelixOpCode.Eq);
+        code.Branch(HelixOpCode.BrTrue, nullMarke);
+        emitZugriff();
+        code.Branch(HelixOpCode.Br, endMarke);
+        code.MarkLabel(nullMarke);
+        code.Op(HelixOpCode.Pop);
+        code.Op(HelixOpCode.LdcNull);
+        code.MarkLabel(endMarke);
     }
 
     private void EmitBuiltinRead(BuiltinMemberSymbol builtin, MemberAccessExpressionSyntax memberAccess, CodeBuffer code, Action<SourceSpan> recordLine)
@@ -1312,6 +1438,24 @@ public sealed class HelixEmitter
                     code.Op(HelixOpCode.Pop);
                     EmitExpression(binary.Right, code, recordLine);
                     code.MarkLabel(endLabel);
+                    break;
+                }
+            case BinaryOperatorKind.NullCoalescing:
+                {
+                    // "links ?? rechts": Null-Vergleich (die Branches prüfen
+                    // is true — Objekt-Werte brauchen den expliziten Eq).
+                    EmitExpression(binary.Left, code, recordLine);
+                    int nullMarke = code.NewLabel();
+                    int endMarke = code.NewLabel();
+                    code.Op(HelixOpCode.Dup);
+                    code.Op(HelixOpCode.LdcNull);
+                    code.Op(HelixOpCode.Eq);
+                    code.Branch(HelixOpCode.BrTrue, nullMarke);
+                    code.Branch(HelixOpCode.Br, endMarke);
+                    code.MarkLabel(nullMarke);
+                    code.Op(HelixOpCode.Pop);
+                    EmitExpression(binary.Right, code, recordLine);
+                    code.MarkLabel(endMarke);
                     break;
                 }
             case BinaryOperatorKind.OrOr:
@@ -1909,6 +2053,7 @@ public sealed class HelixEmitter
             EmitCallArguments(method, invocation.Arguments, code, recordLine);
             code.Op(HelixOpCode.Call);
             code.U32(AddMethodRef(method));
+            EmitOutKopien(invocation, code);
             return;
         }
 
@@ -1920,10 +2065,33 @@ public sealed class HelixEmitter
             EmitCallArguments(method, invocation.Arguments, code, recordLine);
             code.Op(HelixOpCode.Call);
             code.U32(AddMethodRef(method));
+            EmitOutKopien(invocation, code);
             return;
         }
 
         // Virtueller Aufruf: Empfänger + Argumente, dann CallVirt.
+        // ?. -Weiche: "x?.Methode()" — bei null-Empfänger liefert der Aufruf
+        // null (die Argumente werden erst nach der Weiche emittiert).
+        if (invocation.Receiver is MemberAccessExpressionSyntax nullMa && nullMa.IsNullConditional)
+        {
+            EmitExpression(nullMa.Receiver, code, recordLine);
+            int nullMarke = code.NewLabel();
+            int endMarke = code.NewLabel();
+            code.Op(HelixOpCode.Dup);
+            code.Op(HelixOpCode.LdcNull);
+            code.Op(HelixOpCode.Eq);
+            code.Branch(HelixOpCode.BrTrue, nullMarke);
+            EmitCallArguments(method, invocation.Arguments, code, recordLine);
+            code.Op(HelixOpCode.CallVirt);
+            code.U32(AddMethodRef(method));
+            code.Branch(HelixOpCode.Br, endMarke);
+            code.MarkLabel(nullMarke);
+            code.Op(HelixOpCode.Pop);
+            code.Op(HelixOpCode.LdcNull);
+            code.MarkLabel(endMarke);
+            return;
+        }
+
         if (invocation.BoundImplicitThisCall)
         {
             EmitImplicitThis(code);
@@ -1939,6 +2107,7 @@ public sealed class HelixEmitter
         EmitCallArguments(method, invocation.Arguments, code, recordLine);
         code.Op(HelixOpCode.CallVirt);
         code.U32(AddMethodRef(method));
+        EmitOutKopien(invocation, code);
     }
 
     private void EmitBuiltinCall(BuiltinMemberSymbol builtin, InvocationExpressionSyntax invocation, CodeBuffer code, Action<SourceSpan> recordLine)

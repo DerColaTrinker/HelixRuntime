@@ -137,9 +137,9 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | **Capturing-Lambdas (Closures)** | Display-Klassen (`__Closure_N`), Lambda = Instanz-Methode, Delegat-Target = Instanz; `this0`-Feld; Parameter-Kopien im Prolog | ✅ erledigt |
 | **Erweiterungsmethoden** | `public extension class X(string stg)` — Primary-Constructor-Stil, Empfänger = Parameter 0, Lowering zu statischem Call | ✅ erledigt |
 | **LINQ-Stil-APIs** (`First/Where/Select/Count/…`) | `System.Linq.EnumerableExtensions` als extension-Klasse auf `IEnumerable<T>` (eager) | ✅ erledigt |
-| **`out`-Parameter** | Slot-Referenzen in der VM; `TryGetValue`-Pattern | geplant |
-| **`?.` und `??`** | Desugaring im Binder | geplant |
-| **`is`-Muster** (`if (x is Hund h)`) | Prüfen + Casten in einem; nutzt bestehende `is`-Maschinerie | geplant |
+| **`out`/`ref`-Parameter** | Desugaring über `System.OutRef<T>`-Boxen (BCL) — die VM bleibt unberührt | ✅ erledigt |
+| **`?.` und `??`** | Sprung-Weichen im Emitter (Null-Vergleich mit Eq), Bindung wie normale Member/Binär-Ops | ✅ erledigt |
+| **`is`-Muster** (`if (x is Hund h)`) | Typprüfung + gecastete Variable im Then-Zweig (Dup/IsInst/CastClass/StLoc) | ✅ erledigt |
 | **`var` (lokale Typ-Inferenz)** | `var liste = new List<int>();` — der Binder leitet den Typ vom Initializer ab | ✅ erledigt |
 | **`?`-Nullable-Annotationen** | `string? name`, `Person? gefunden` — ausdrückliche Null-Zulässigkeit für Referenztypen (Parser + Binder) | ✅ erledigt (deklarativ) |
 | **Ausdrucksbäume (`Expression<T>`)** | Lambdas bauen BCL-Knoten-Bäume statt Bytecode; Inspektion + Formatter + `Compile()` (Baum → HCS-Bytecode, das DynamicMethod-Äquivalent) | ✅ erledigt |
