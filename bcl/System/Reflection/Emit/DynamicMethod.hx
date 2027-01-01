@@ -30,54 +30,54 @@ namespace System.Reflection.Emit
         }
 
         /// <summary>Emitiert einen Opcode mit 16-Bit-Operand (LdLoc/StLoc/LdArg/LdcChar).</summary>
-        public void EmitWithU16(OpCode op, int wert)
+        public void EmitWithU16(OpCode op, int value)
         {
-            DynamicMethodBuilder.EmitU16(this.handle, (int)op, wert);
+            DynamicMethodBuilder.EmitU16(this.handle, (int)op, value);
         }
 
         /// <summary>Emitiert einen Opcode mit 32-Bit-Operand (LdcI4).</summary>
-        public void EmitWithI4(OpCode op, int wert)
+        public void EmitWithI4(OpCode op, int value)
         {
-            DynamicMethodBuilder.EmitI4(this.handle, (int)op, wert);
+            DynamicMethodBuilder.EmitI4(this.handle, (int)op, value);
         }
 
         /// <summary>Emitiert einen Opcode mit 32-Bit-Operand (Sprünge, NewArr, CastClass, IsInst).</summary>
-        public void EmitWithU32(OpCode op, int wert)
+        public void EmitWithU32(OpCode op, int value)
         {
-            DynamicMethodBuilder.EmitU32(this.handle, (int)op, wert);
+            DynamicMethodBuilder.EmitU32(this.handle, (int)op, value);
         }
 
         /// <summary>Emitiert einen Opcode mit 64-Bit-Operand (LdcI8).</summary>
-        public void EmitWithI8(OpCode op, long wert)
+        public void EmitWithI8(OpCode op, long value)
         {
-            DynamicMethodBuilder.EmitI8(this.handle, (int)op, wert);
+            DynamicMethodBuilder.EmitI8(this.handle, (int)op, value);
         }
 
         /// <summary>Emitiert einen Opcode mit Gleitkomma-Operand (LdcR8).</summary>
-        public void EmitWithR8(OpCode op, double wert)
+        public void EmitWithR8(OpCode op, double value)
         {
-            DynamicMethodBuilder.EmitR8(this.handle, (int)op, wert);
+            DynamicMethodBuilder.EmitR8(this.handle, (int)op, value);
         }
 
         /// <summary>Emitiert einen Opcode mit String-Operand (LdcStr).</summary>
-        public void EmitWithString(OpCode op, string wert)
+        public void EmitWithString(OpCode op, string value)
         {
-            DynamicMethodBuilder.EmitString(this.handle, (int)op, wert);
+            DynamicMethodBuilder.EmitString(this.handle, (int)op, value);
         }
 
         /// <summary>
         /// Emitiert einen Opcode mit Methoden-Referenz (NewObj/Call/CallVirt).
         /// Die Parametertyp-Namen steuern die Überladungs-Auflösung.
         /// </summary>
-        public void EmitWithMethodRef(OpCode op, string klassenName, string methodeName, string[] paramTypeNames)
+        public void EmitWithMethodRef(OpCode op, string className, string methodName, string[] paramTypeNames)
         {
-            DynamicMethodBuilder.EmitMethodRef(this.handle, (int)op, klassenName, methodeName, paramTypeNames);
+            DynamicMethodBuilder.EmitMethodRef(this.handle, (int)op, className, methodName, paramTypeNames);
         }
 
         /// <summary>Emitiert einen Opcode mit Feld-Referenz (LdFld/StFld).</summary>
-        public void EmitWithFieldRef(OpCode op, string klassenName, string feldName)
+        public void EmitWithFieldRef(OpCode op, string className, string feldName)
         {
-            DynamicMethodBuilder.EmitFieldRef(this.handle, (int)op, klassenName, feldName);
+            DynamicMethodBuilder.EmitFieldRef(this.handle, (int)op, className, feldName);
         }
 
         /// <summary>Emitiert einen Opcode mit Typ-Referenz (CastClass/IsInst/NewArr).</summary>

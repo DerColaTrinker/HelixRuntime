@@ -80,8 +80,8 @@ public sealed class ArchiveSet : IDisposable
             // Generische Definitionen für spätere Instanziierung merken.
             if (definition.FullName.Contains('<'))
             {
-                string basisName = definition.FullName[..definition.FullName.IndexOf('<')];
-                _genericDefinitions[basisName] = definition;
+                string baseName = definition.FullName[..definition.FullName.IndexOf('<')];
+                _genericDefinitions[baseName] = definition;
             }
 
             return type;
@@ -123,8 +123,8 @@ public sealed class ArchiveSet : IDisposable
         if (definition == null) return null;
 
         // Generische Definition im Cache merken.
-        string defBasis = definition.FullName[..definition.FullName.IndexOf('<')];
-        _genericDefinitions[defBasis] = definition;
+        string defBase = definition.FullName[..definition.FullName.IndexOf('<')];
+        _genericDefinitions[defBase] = definition;
 
         // Argumente auflösen (String-Liste, rekursiv für verschachtelte Generics).
         var argStrings = SplitGenericArgs(argsText);
@@ -221,10 +221,10 @@ public sealed class ArchiveSet : IDisposable
         int lt = typeRef.IndexOf('<');
         if (lt > 0 && typeRef.EndsWith(">"))
         {
-            string basis = typeRef[..lt];
+            string baseType = typeRef[..lt];
             string inner = typeRef[(lt + 1)..^1];
             var innerArgs = SplitGenericArgs(inner).Select(a => SubstituteStringRef(a.Trim(), map)).ToList();
-            return basis + "<" + string.Join(", ", innerArgs) + ">";
+            return baseType + "<" + string.Join(", ", innerArgs) + ">";
         }
         return typeRef;
     }
@@ -232,12 +232,12 @@ public sealed class ArchiveSet : IDisposable
     internal static List<string> SplitGenericArgs(string text)
     {
         var parts = new List<string>();
-        int tiefe = 0, start = 0;
+        int depth = 0, start = 0;
         for (int i = 0; i < text.Length; i++)
         {
-            if (text[i] == '<') tiefe++;
-            else if (text[i] == '>') tiefe--;
-            else if (text[i] == ',' && tiefe == 0)
+            if (text[i] == '<') depth++;
+            else if (text[i] == '>') depth--;
+            else if (text[i] == ',' && depth == 0)
             {
                 parts.Add(text[start..i]);
                 start = i + 1;

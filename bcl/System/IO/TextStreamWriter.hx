@@ -3,7 +3,7 @@ namespace System.IO
 {
     public class TextStreamWriter : StreamWriter
     {
-        public TextStreamWriter(Stream basis) : base(basis)
+        public TextStreamWriter(Stream baseStream) : base(baseStream)
         {
         }
 
@@ -17,9 +17,9 @@ namespace System.IO
         }
 
         // Einzelnes Zeichen schreiben.
-        public void WriteChar(char zeichen)
+        public void WriteChar(char character)
         {
-            this.WriteEncodedChar(zeichen);
+            this.WriteEncodedChar(character);
         }
 
         // Text + Zeilenende (\n).
@@ -36,23 +36,23 @@ namespace System.IO
         }
 
         // Kodiert ein Zeichen als 1–3 UTF-8-Bytes und schreibt sie.
-        private void WriteEncodedChar(char zeichen)
+        private void WriteEncodedChar(char character)
         {
-            int c = zeichen;                       // char -> int
+            int c = character;                       // char -> int
             if (c < 0x80)
             {
-                this.basis.WriteByte(c);           // 0xxxxxxx
+                this.baseStream.WriteByte(c);           // 0xxxxxxx
             }
             else if (c < 0x800)
             {
-                this.basis.WriteByte(0xC0 | (c >> 6));       // 110xxxxx
-                this.basis.WriteByte(0x80 | (c & 0x3F));     // 10xxxxxx
+                this.baseStream.WriteByte(0xC0 | (c >> 6));       // 110xxxxx
+                this.baseStream.WriteByte(0x80 | (c & 0x3F));     // 10xxxxxx
             }
             else
             {
-                this.basis.WriteByte(0xE0 | (c >> 12));      // 1110xxxx
-                this.basis.WriteByte(0x80 | ((c >> 6) & 0x3F));
-                this.basis.WriteByte(0x80 | (c & 0x3F));
+                this.baseStream.WriteByte(0xE0 | (c >> 12));      // 1110xxxx
+                this.baseStream.WriteByte(0x80 | ((c >> 6) & 0x3F));
+                this.baseStream.WriteByte(0x80 | (c & 0x3F));
             }
         }
     }

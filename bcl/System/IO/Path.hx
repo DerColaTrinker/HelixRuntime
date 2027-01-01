@@ -14,12 +14,12 @@ namespace System.IO
         }
 
         /// Der Dateiname mit Erweiterung ("daten/ordner/x.txt" -> "x.txt").
-        public static extern string GetFileName(string pfad);
+        public static extern string GetFileName(string path);
 
         /// Die Erweiterung inklusive Punkt ("x.txt" -> ".txt"; "" wenn keine).
-        public static extern string GetExtension(string pfad);
+        public static extern string GetExtension(string path);
 
         /// Der Verzeichnisanteil ("daten/ordner/x.txt" -> "daten/ordner").
-        public static extern string GetDirectoryName(string pfad);
+        public static extern string GetDirectoryName(string path);
     }
 }

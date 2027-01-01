@@ -25,7 +25,7 @@ namespace System.Collections
         {
             get
             {
-                int index = this.Suche(key);
+                int index = this.FindSlot(key);
                 if (index < 0)
                 {
                     throw new IndexOutOfRangeException("Der Schlüssel ist nicht im Wörterbuch enthalten.");
@@ -34,19 +34,19 @@ namespace System.Collections
             }
             set
             {
-                int index = this.Suche(key);
+                int index = this.FindSlot(key);
                 if (index >= 0)
                 {
                     this.values[index] = value;
                     return;
                 }
-                this.Hinzufuegen(key, value);
+                this.AddInternal(key, value);
             }
         }
 
         public bool ContainsKey(K key)
         {
-            return this.Suche(key) >= 0;
+            return this.FindSlot(key) >= 0;
         }
 
         public void Add(K key, V value)
@@ -55,12 +55,12 @@ namespace System.Collections
             {
                 throw new InvalidOperationException("Der Schlüssel ist bereits im Wörterbuch enthalten.");
             }
-            this.Hinzufuegen(key, value);
+            this.AddInternal(key, value);
         }
 
         public void Remove(K key)
         {
-            int index = this.Suche(key);
+            int index = this.FindSlot(key);
             if (index < 0) return;
             for (int i = index; i < this.count - 1; i = i + 1)
             {
@@ -79,7 +79,7 @@ namespace System.Collections
             this.count = 0;
         }
 
-        private int Suche(K key)
+        private int FindSlot(K key)
         {
             for (int i = 0; i < this.count; i = i + 1)
             {
@@ -91,19 +91,19 @@ namespace System.Collections
             return -1;
         }
 
-        private void Hinzufuegen(K key, V value)
+        private void AddInternal(K key, V value)
         {
             if (this.count == this.keys.Length)
             {
-                K[] neueKeys = new K[this.keys.Length * 2];
-                V[] neueValues = new V[this.values.Length * 2];
+                K[] newKeys = new K[this.keys.Length * 2];
+                V[] newValues = new V[this.values.Length * 2];
                 for (int i = 0; i < this.keys.Length; i = i + 1)
                 {
-                    neueKeys[i] = this.keys[i];
-                    neueValues[i] = this.values[i];
+                    newKeys[i] = this.keys[i];
+                    newValues[i] = this.values[i];
                 }
-                this.keys = neueKeys;
-                this.values = neueValues;
+                this.keys = newKeys;
+                this.values = newValues;
             }
             this.keys[this.count] = key;
             this.values[this.count] = value;

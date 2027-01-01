@@ -15,10 +15,10 @@ namespace System
             }
 
             int index = 0;
-            bool negativ = false;
+            bool negative = false;
             if (text[0] == '-')
             {
-                negativ = true;
+                negative = true;
                 index = 1;
             }
             if (index >= text.Length)
@@ -26,7 +26,7 @@ namespace System
                 throw new FormatException("Die Zeichenkette enthält keine Ziffern: " + text);
             }
 
-            int wert = 0;
+            int value = 0;
             while (index < text.Length)
             {
                 char z = text[index];
@@ -34,15 +34,15 @@ namespace System
                 {
                     throw new FormatException("Die Zeichenkette ist keine gültige Zahl: " + text);
                 }
-                wert = wert * 10 + (z - '0');
-                if (wert < 0)
+                value = value * 10 + (z - '0');
+                if (value < 0)
                 {
                     throw new OverflowException("Die Zahl ist zu groß für int: " + text);
                 }
                 index = index + 1;
             }
 
-            return negativ ? -wert : wert;
+            return negative ? -value : value;
         }
 
         // int -> string: div/mod-Loop mit char-Arithmetik (rein HCS).
@@ -52,16 +52,16 @@ namespace System
             {
                 return "0";
             }
-            bool negativ = this < 0;
-            int rest = negativ ? -this : this;
-            string erg = "";
+            bool negative = this < 0;
+            int rest = negative ? -this : this;
+            string result = "";
             while (rest > 0)
             {
-                int ziffer = rest % 10;
-                erg = (char)('0' + ziffer) + erg;
+                int digit = rest % 10;
+                result = (char)('0' + digit) + result;
                 rest = rest / 10;
             }
-            return negativ ? "-" + erg : erg;
+            return negative ? "-" + result : result;
         }
     }
 }

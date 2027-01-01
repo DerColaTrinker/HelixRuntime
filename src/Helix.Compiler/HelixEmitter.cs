@@ -59,21 +59,21 @@ public sealed class HelixEmitter
     /// <summary>Wandelt ein geparstes Attribut in die serialisierbare Form (Literale only).</summary>
     private static Helix.Common.AttributeEntry AttributeFromSyntax(AttributeSyntax attribut)
     {
-        var eintrag = new Helix.Common.AttributeEntry { Name = attribut.Name };
+        var entry = new Helix.Common.AttributeEntry { Name = attribut.Name };
         if (attribut.Value is LiteralExpressionSyntax literal)
         {
             switch (literal.Kind)
             {
-                case LiteralKind.Int: eintrag.Kind = 1; eintrag.IntValue = literal.IntValue; break;
-                case LiteralKind.Long: eintrag.Kind = 1; eintrag.IntValue = (long)literal.DoubleValue; break;
-                case LiteralKind.Double: eintrag.Kind = 2; eintrag.DoubleValue = literal.DoubleValue; break;
-                case LiteralKind.Char: eintrag.Kind = 3; eintrag.CharValue = literal.CharValue; break;
-                case LiteralKind.String: eintrag.Kind = 4; eintrag.StringValue = literal.StringValue; break;
-                case LiteralKind.True: eintrag.Kind = 5; break;
-                case LiteralKind.False: eintrag.Kind = 6; break;
+                case LiteralKind.Int: entry.Kind = 1; entry.IntValue = literal.IntValue; break;
+                case LiteralKind.Long: entry.Kind = 1; entry.IntValue = (long)literal.DoubleValue; break;
+                case LiteralKind.Double: entry.Kind = 2; entry.DoubleValue = literal.DoubleValue; break;
+                case LiteralKind.Char: entry.Kind = 3; entry.CharValue = literal.CharValue; break;
+                case LiteralKind.String: entry.Kind = 4; entry.StringValue = literal.StringValue; break;
+                case LiteralKind.True: entry.Kind = 5; break;
+                case LiteralKind.False: entry.Kind = 6; break;
             }
         }
-        return eintrag;
+        return entry;
     }
 
     public TypeDefinition EmitType(TypeSymbol type)
@@ -182,12 +182,12 @@ public sealed class HelixEmitter
     {
         // Instanzierte generische Methoden referenzieren ihre Definition
         // (Typparameter-Namen), damit die Referenz zur Archiv-Definition passt.
-        var quelle = method.GenericDefinition ?? method;
+        var source = method.GenericDefinition ?? method;
         _methodRefs.Add(new MethodRefEntry
         {
-            TypeRefIndex = AddTypeRef(ResolveOwner(quelle.Owner)),
-            Name = quelle.Name,
-            ParamTypeRefIndices = quelle.Parameters.Select(p => AddTypeRef(p.Type)).ToArray(),
+            TypeRefIndex = AddTypeRef(ResolveOwner(source.Owner)),
+            Name = source.Name,
+            ParamTypeRefIndices = source.Parameters.Select(p => AddTypeRef(p.Type)).ToArray(),
         });
         return _methodRefs.Count - 1;
     }
@@ -225,21 +225,21 @@ public sealed class HelixEmitter
         // aus anderen Archiven).
         foreach (var param in method.Parameters)
         {
-            var eintrag = new ParameterDefaultValue();
+            var entry = new ParameterDefaultValue();
             if (param.DefaultValue is LiteralExpressionSyntax literal)
             {
                 switch (literal.Kind)
                 {
-                    case LiteralKind.Int: eintrag.Kind = 1; eintrag.IntValue = literal.IntValue; break;
-                    case LiteralKind.Double: eintrag.Kind = 2; eintrag.DoubleValue = literal.DoubleValue; break;
-                    case LiteralKind.Char: eintrag.Kind = 3; eintrag.IntValue = literal.CharValue; break;
-                    case LiteralKind.String: eintrag.Kind = 4; eintrag.StringValue = literal.StringValue; break;
-                    case LiteralKind.True: eintrag.Kind = 5; break;
-                    case LiteralKind.False: eintrag.Kind = 6; break;
-                    case LiteralKind.Null: eintrag.Kind = 7; break;
+                    case LiteralKind.Int: entry.Kind = 1; entry.IntValue = literal.IntValue; break;
+                    case LiteralKind.Double: entry.Kind = 2; entry.DoubleValue = literal.DoubleValue; break;
+                    case LiteralKind.Char: entry.Kind = 3; entry.IntValue = literal.CharValue; break;
+                    case LiteralKind.String: entry.Kind = 4; entry.StringValue = literal.StringValue; break;
+                    case LiteralKind.True: entry.Kind = 5; break;
+                    case LiteralKind.False: entry.Kind = 6; break;
+                    case LiteralKind.Null: entry.Kind = 7; break;
                 }
             }
-            definition.ParamDefaults.Add(eintrag);
+            definition.ParamDefaults.Add(entry);
         }
 
         // Abstrakte und externe Methoden haben keinen Bytecode.
@@ -562,8 +562,8 @@ public sealed class HelixEmitter
                     // Nur die finallys ausführen, die der Sprung tatsächlich
                     // verlässt: die, die INNERHALB der Schleife/des switch
                     // gepusht wurden (Tiefe am Ziel-Eintritt als Grenze).
-                    int grenze = _breakFinallyDepths.Count > 0 ? _breakFinallyDepths[^1] : 0;
-                    for (int i = _finallyStack.Count - 1; i >= grenze; i--)
+                    int boundary = _breakFinallyDepths.Count > 0 ? _breakFinallyDepths[^1] : 0;
+                    for (int i = _finallyStack.Count - 1; i >= boundary; i--)
                     {
                         EmitStatement(_finallyStack[i], code, recordLine);
                     }
@@ -573,8 +573,8 @@ public sealed class HelixEmitter
 
             case ContinueStatementSyntax:
                 {
-                    int grenze = _breakFinallyDepths.Count > 0 ? _breakFinallyDepths[^1] : 0;
-                    for (int i = _finallyStack.Count - 1; i >= grenze; i--)
+                    int boundary = _breakFinallyDepths.Count > 0 ? _breakFinallyDepths[^1] : 0;
+                    for (int i = _finallyStack.Count - 1; i >= boundary; i--)
                     {
                         EmitStatement(_finallyStack[i], code, recordLine);
                     }
@@ -849,7 +849,7 @@ public sealed class HelixEmitter
 
         if (hasFinally)
         {
-            // Fang-alles-Handler: Ausnahme sichern, finally ausführen, erneut werfen.
+            // Fang-all-Handler: Ausnahme sichern, finally ausführen, erneut werfen.
             int rethrowStart = code.Offset;
             if (_exceptionTempSlot < 0) _exceptionTempSlot = AllocateExtraSlot();
             code.Op(HelixOpCode.StLoc);
@@ -1447,18 +1447,18 @@ public sealed class HelixEmitter
         Action<SourceSpan> recordLine, Action emitZugriff)
     {
         EmitExpression(memberAccess.Receiver, code, recordLine);
-        int nullMarke = code.NewLabel();
-        int endMarke = code.NewLabel();
+        int nullLabel = code.NewLabel();
+        int endLabel = code.NewLabel();
         code.Op(HelixOpCode.Dup);
         code.Op(HelixOpCode.LdcNull);
         code.Op(HelixOpCode.Eq);
-        code.Branch(HelixOpCode.BrTrue, nullMarke);
+        code.Branch(HelixOpCode.BrTrue, nullLabel);
         emitZugriff();
-        code.Branch(HelixOpCode.Br, endMarke);
-        code.MarkLabel(nullMarke);
+        code.Branch(HelixOpCode.Br, endLabel);
+        code.MarkLabel(nullLabel);
         code.Op(HelixOpCode.Pop);
         code.Op(HelixOpCode.LdcNull);
-        code.MarkLabel(endMarke);
+        code.MarkLabel(endLabel);
     }
 
     private void EmitBuiltinRead(BuiltinMemberSymbol builtin, MemberAccessExpressionSyntax memberAccess, CodeBuffer code, Action<SourceSpan> recordLine)
@@ -1512,17 +1512,17 @@ public sealed class HelixEmitter
                     // "links ?? rechts": Null-Vergleich (die Branches prüfen
                     // is true — Objekt-Werte brauchen den expliziten Eq).
                     EmitExpression(binary.Left, code, recordLine);
-                    int nullMarke = code.NewLabel();
-                    int endMarke = code.NewLabel();
+                    int nullLabel = code.NewLabel();
+                    int endLabel = code.NewLabel();
                     code.Op(HelixOpCode.Dup);
                     code.Op(HelixOpCode.LdcNull);
                     code.Op(HelixOpCode.Eq);
-                    code.Branch(HelixOpCode.BrTrue, nullMarke);
-                    code.Branch(HelixOpCode.Br, endMarke);
-                    code.MarkLabel(nullMarke);
+                    code.Branch(HelixOpCode.BrTrue, nullLabel);
+                    code.Branch(HelixOpCode.Br, endLabel);
+                    code.MarkLabel(nullLabel);
                     code.Op(HelixOpCode.Pop);
                     EmitExpression(binary.Right, code, recordLine);
-                    code.MarkLabel(endMarke);
+                    code.MarkLabel(endLabel);
                     break;
                 }
             case BinaryOperatorKind.OrOr:
@@ -1593,25 +1593,25 @@ public sealed class HelixEmitter
     /// ohne Cast würde eine long-Variable mit einem int weiterarbeiten
     /// (falsche Verschiebe-Masken, int-Überlauf bei Arithmetik).
     /// </summary>
-    private void EmitBreitenKonvertierung(TypeSymbol? ziel, ExpressionSyntax wert, CodeBuffer code)
+    private void EmitBreitenKonvertierung(TypeSymbol? target, ExpressionSyntax value, CodeBuffer code)
     {
-        if (ziel is null || wert.BoundType is null) return;
-        var von = wert.BoundType.Primitive;
+        if (target is null || value.BoundType is null) return;
+        var von = value.BoundType.Primitive;
         // char -> int: Ohne Cast bliebe der geboxte char in der int-Variablen
         // (Dynamik!) und würde bei typisierten Zugriffen (z. B. byte[]-Inhalte)
         // mit dem falschen .NET-Typ landen.
-        if (ziel.FullName == "int" && von == HelixPrimitiveKind.Char)
+        if (target.FullName == "int" && von == HelixPrimitiveKind.Char)
         {
             code.Op(HelixOpCode.CastClass);
             code.U32(AddTypeRef(_binder.IntType));
         }
-        if (ziel.FullName == "long"
+        if (target.FullName == "long"
             && von is HelixPrimitiveKind.Int or HelixPrimitiveKind.Byte or HelixPrimitiveKind.Char)
         {
             code.Op(HelixOpCode.CastClass);
             code.U32(AddTypeRef(_binder.LongType));
         }
-        else if (ziel.FullName == "double"
+        else if (target.FullName == "double"
             && von is HelixPrimitiveKind.Int or HelixPrimitiveKind.Byte
                 or HelixPrimitiveKind.Char or HelixPrimitiveKind.Long)
         {
@@ -2142,20 +2142,20 @@ public sealed class HelixEmitter
         if (invocation.Receiver is MemberAccessExpressionSyntax nullMa && nullMa.IsNullConditional)
         {
             EmitExpression(nullMa.Receiver, code, recordLine);
-            int nullMarke = code.NewLabel();
-            int endMarke = code.NewLabel();
+            int nullLabel = code.NewLabel();
+            int endLabel = code.NewLabel();
             code.Op(HelixOpCode.Dup);
             code.Op(HelixOpCode.LdcNull);
             code.Op(HelixOpCode.Eq);
-            code.Branch(HelixOpCode.BrTrue, nullMarke);
+            code.Branch(HelixOpCode.BrTrue, nullLabel);
             EmitCallArguments(method, invocation.Arguments, code, recordLine);
             code.Op(HelixOpCode.CallVirt);
             code.U32(AddMethodRef(method));
-            code.Branch(HelixOpCode.Br, endMarke);
-            code.MarkLabel(nullMarke);
+            code.Branch(HelixOpCode.Br, endLabel);
+            code.MarkLabel(nullLabel);
             code.Op(HelixOpCode.Pop);
             code.Op(HelixOpCode.LdcNull);
-            code.MarkLabel(endMarke);
+            code.MarkLabel(endLabel);
             return;
         }
 
@@ -2224,19 +2224,19 @@ public sealed class HelixEmitter
     private readonly Dictionary<string, int> _expressionTypeValueCache = new();
 
     /// <summary>Löst den Konstruktor einer Expression-Knoten-Klasse auf (gecacht).</summary>
-    private MethodSymbol ExpressionCtor(string klassenName)
+    private MethodSymbol ExpressionCtor(string className)
     {
-        if (_expressionCtorCache.TryGetValue(klassenName, out var vorhanden)) return vorhanden;
-        var typ = _binder.ResolveWrittenName("System.Linq.Expressions." + klassenName, "", new List<string>())!;
+        if (_expressionCtorCache.TryGetValue(className, out var existing)) return existing;
+        var typ = _binder.ResolveWrittenName("System.Linq.Expressions." + className, "", new List<string>())!;
         var ctor = typ.Methods.First(m => m.IsConstructor);
-        _expressionCtorCache[klassenName] = ctor;
+        _expressionCtorCache[className] = ctor;
         return ctor;
     }
 
     /// <summary>Lädt einen ExpressionType-Wert (enum-Feld, gecacht).</summary>
     private void EmitExpressionTypeArg(string enumName, CodeBuffer code)
     {
-        if (!_expressionTypeValueCache.TryGetValue(enumName, out var wert))
+        if (!_expressionTypeValueCache.TryGetValue(enumName, out var value))
         {
             var typ = _binder.ResolveWrittenName("System.Linq.Expressions.ExpressionType", "", new List<string>());
             if (typ == null)
@@ -2248,11 +2248,11 @@ public sealed class HelixEmitter
             {
                 throw new InvalidOperationException($"ExpressionType-Feld fehlt: {enumName} in {typ.FullName} (Felder: {string.Join(", ", typ.Fields.Select(f => f.Name))})");
             }
-            wert = (int)feld.ConstValue!;
-            _expressionTypeValueCache[enumName] = wert;
+            value = (int)feld.ConstValue!;
+            _expressionTypeValueCache[enumName] = value;
         }
         code.Op(HelixOpCode.LdcI4);
-        code.I4(wert);
+        code.I4(value);
     }
 
     /// <summary>
@@ -2263,12 +2263,12 @@ public sealed class HelixEmitter
     private void EmitExpressionTree(LambdaExpressionSyntax lambda, CodeBuffer code, Action<SourceSpan> recordLine)
     {
         var konvertierung = (DelegateConversionSymbol)lambda.BoundSymbol!;
-        var methode = konvertierung.Method;
+        var method = konvertierung.Method;
         var paramTyp = _binder.ResolveWrittenName("System.Linq.Expressions.ParameterExpression", "", new List<string>())!;
         var paramSlots = new List<int>();
 
         // 1) Parameter-Knoten erzeugen (je ein NewObj, in Extra-Slots gesichert).
-        foreach (var parameter in methode.Parameters)
+        foreach (var parameter in method.Parameters)
         {
             code.Op(HelixOpCode.LdcStr);
             code.U32(AddString(parameter.Name));
@@ -2299,7 +2299,7 @@ public sealed class HelixEmitter
         }
 
         // 3) Körper-Baum.
-        EmitTreeExpression(lambda.ExpressionBody!, code, recordLine, methode, paramSlots);
+        EmitTreeExpression(lambda.ExpressionBody!, code, recordLine, method, paramSlots);
 
         // 4) Wurzel: Expression<T> (nodeType = Lambda, typeName = Delegattyp).
         EmitExpressionTypeArg("Lambda", code);
@@ -2312,8 +2312,8 @@ public sealed class HelixEmitter
     /// <summary>Der Konstruktor der Expression&lt;T&gt;-Wurzel-Klasse.</summary>
     private MethodSymbol ExpressionTreeCtor(LambdaExpressionSyntax lambda)
     {
-        var ziel = lambda.BoundExpressionTreeTarget!;
-        var definition = ziel.GenericDefinition!;
+        var target = lambda.BoundExpressionTreeTarget!;
+        var definition = target.GenericDefinition!;
         return definition.Methods.First(m => m.IsConstructor);
     }
 
@@ -2323,7 +2323,7 @@ public sealed class HelixEmitter
     /// arbeitet typgelöscht.
     /// </summary>
     private void EmitTreeExpression(ExpressionSyntax expr, CodeBuffer code, Action<SourceSpan> recordLine,
-        MethodSymbol lambdaMethode, List<int> paramSlots)
+        MethodSymbol lambdaMethod, List<int> paramSlots)
     {
         string typeName = expr.BoundType?.FullName ?? "object";
 
@@ -2339,18 +2339,18 @@ public sealed class HelixEmitter
                 break;
 
             case IdentifierExpressionSyntax identifier:
-                EmitTreeIdentifier(identifier, code, lambdaMethode, paramSlots);
+                EmitTreeIdentifier(identifier, code, lambdaMethod, paramSlots);
                 break;
 
             case ThisExpressionSyntax:
                 // this im Baum: die this0-Kette (die Umgebung-Instanz).
-                EmitEnvironmentThis(code, lambdaMethode);
+                EmitEnvironmentThis(code, lambdaMethod);
                 break;
 
             case MemberAccessExpressionSyntax memberAccess:
                 if (memberAccess.BoundSymbol is FieldSymbol memberFeld)
                 {
-                    EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethode, paramSlots);
+                    EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethod, paramSlots);
                     code.Op(HelixOpCode.LdcStr);
                     code.U32(AddString(memberFeld.Name));
                     EmitExpressionTypeArg("MemberAccess", code);
@@ -2362,7 +2362,7 @@ public sealed class HelixEmitter
                 }
                 if (memberAccess.BoundSymbol is PropertySymbol memberProp)
                 {
-                    EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethode, paramSlots);
+                    EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethod, paramSlots);
                     code.Op(HelixOpCode.LdcStr);
                     code.U32(AddString(memberProp.Name));
                     EmitExpressionTypeArg("MemberAccess", code);
@@ -2375,12 +2375,12 @@ public sealed class HelixEmitter
                 break;
 
             case InvocationExpressionSyntax invocation:
-                EmitTreeInvocation(invocation, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeInvocation(invocation, code, recordLine, lambdaMethod, paramSlots);
                 break;
 
             case BinaryExpressionSyntax binary:
-                EmitTreeExpression(binary.Left, code, recordLine, lambdaMethode, paramSlots);
-                EmitTreeExpression(binary.Right, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(binary.Left, code, recordLine, lambdaMethod, paramSlots);
+                EmitTreeExpression(binary.Right, code, recordLine, lambdaMethod, paramSlots);
                 EmitBinaryTypeArg(binary.Op, code);
                 code.Op(HelixOpCode.LdcStr);
                 code.U32(AddString(typeName));
@@ -2389,7 +2389,7 @@ public sealed class HelixEmitter
                 break;
 
             case UnaryExpressionSyntax unary:
-                EmitTreeExpression(unary.Operand, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(unary.Operand, code, recordLine, lambdaMethod, paramSlots);
                 if (unary.Op == UnaryOperatorKind.Not || unary.Op == UnaryOperatorKind.Tilde)
                 {
                     EmitExpressionTypeArg("Not", code);
@@ -2405,9 +2405,9 @@ public sealed class HelixEmitter
                 break;
 
             case TernaryExpressionSyntax ternary:
-                EmitTreeExpression(ternary.Condition, code, recordLine, lambdaMethode, paramSlots);
-                EmitTreeExpression(ternary.WhenTrue, code, recordLine, lambdaMethode, paramSlots);
-                EmitTreeExpression(ternary.WhenFalse, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(ternary.Condition, code, recordLine, lambdaMethod, paramSlots);
+                EmitTreeExpression(ternary.WhenTrue, code, recordLine, lambdaMethod, paramSlots);
+                EmitTreeExpression(ternary.WhenFalse, code, recordLine, lambdaMethod, paramSlots);
                 EmitExpressionTypeArg("Conditional", code);
                 code.Op(HelixOpCode.LdcStr);
                 code.U32(AddString(typeName));
@@ -2416,7 +2416,7 @@ public sealed class HelixEmitter
                 break;
 
             case IsExpressionSyntax isExpr:
-                EmitTreeExpression(isExpr.Expression, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(isExpr.Expression, code, recordLine, lambdaMethod, paramSlots);
                 code.Op(HelixOpCode.LdcStr);
                 code.U32(AddString(isExpr.BoundTargetType?.FullName ?? "object"));
                 EmitExpressionTypeArg("TypeIs", code);
@@ -2427,7 +2427,7 @@ public sealed class HelixEmitter
                 break;
 
             case CastExpressionSyntax cast:
-                EmitTreeExpression(cast.Expression, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(cast.Expression, code, recordLine, lambdaMethod, paramSlots);
                 EmitExpressionTypeArg("Convert", code);
                 code.Op(HelixOpCode.LdcStr);
                 code.U32(AddString(cast.BoundTargetType?.FullName ?? "object"));
@@ -2436,9 +2436,9 @@ public sealed class HelixEmitter
                 break;
 
             case ElementAccessExpressionSyntax elementAccess:
-                EmitTreeExpression(elementAccess.Receiver, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeExpression(elementAccess.Receiver, code, recordLine, lambdaMethod, paramSlots);
                 EmitTreeArguments(new List<ExpressionSyntax> { elementAccess.Index }, code, recordLine,
-                    lambdaMethode, paramSlots);
+                    lambdaMethod, paramSlots);
                 EmitExpressionTypeArg("Index", code);
                 code.Op(HelixOpCode.LdcStr);
                 code.U32(AddString(typeName));
@@ -2447,7 +2447,7 @@ public sealed class HelixEmitter
                 break;
 
             case NewObjectExpressionSyntax newObject:
-                EmitTreeArguments(newObject.Arguments, code, recordLine, lambdaMethode, paramSlots);
+                EmitTreeArguments(newObject.Arguments, code, recordLine, lambdaMethod, paramSlots);
                 EmitExpressionTypeArg("New", code);
                 code.Op(HelixOpCode.LdcStr);
                 code.U32(AddString(typeName));
@@ -2460,14 +2460,14 @@ public sealed class HelixEmitter
                 code.U32(AddString(arrayCreation.BoundElementType?.FullName ?? "object"));
                 if (arrayCreation.Size != null)
                 {
-                    EmitTreeExpression(arrayCreation.Size, code, recordLine, lambdaMethode, paramSlots);
+                    EmitTreeExpression(arrayCreation.Size, code, recordLine, lambdaMethod, paramSlots);
                     code.Op(HelixOpCode.LdcNull);
                 }
                 else
                 {
                     code.Op(HelixOpCode.LdcNull);
                     EmitTreeArguments(arrayCreation.Initializer ?? new List<ExpressionSyntax>(), code, recordLine,
-                        lambdaMethode, paramSlots);
+                        lambdaMethod, paramSlots);
                 }
                 EmitExpressionTypeArg("NewArray", code);
                 code.Op(HelixOpCode.LdcStr);
@@ -2481,7 +2481,7 @@ public sealed class HelixEmitter
     /// <summary>Identifier im Baum: Parameter-Knoten (Slot), erfasste Variable oder
     /// implizites this-Feld — jeweils als Member über die Display-Instanz.</summary>
     private void EmitTreeIdentifier(IdentifierExpressionSyntax identifier, CodeBuffer code,
-        MethodSymbol lambdaMethode, List<int> paramSlots)
+        MethodSymbol lambdaMethod, List<int> paramSlots)
     {
         // Parameter der Lambda-Ebene: die Parameter-LOCALS tragen IsParameter
         // und Slot >= 1 (this = Slot 0) — der Knoten liegt in paramSlots[idx].
@@ -2496,7 +2496,7 @@ public sealed class HelixEmitter
         // UMGEBUNGS-Instanz, nicht auf der Display-Klasse).
         if (identifier.BoundSymbol is FieldSymbol feld)
         {
-            EmitEnvironmentThis(code, lambdaMethode);
+            EmitEnvironmentThis(code, lambdaMethod);
             code.Op(HelixOpCode.LdcStr);
             code.U32(AddString(feld.Name));
             EmitExpressionTypeArg("MemberAccess", code);
@@ -2509,7 +2509,7 @@ public sealed class HelixEmitter
         // Erfasste Variable: Feld der Display-Klasse (wie .NET: Closure-Feld).
         if (identifier.BoundSymbol is LocalSymbol local && local.CapturedField != null)
         {
-            EmitClosureConstant(code, lambdaMethode);
+            EmitClosureConstant(code, lambdaMethod);
             code.Op(HelixOpCode.LdcStr);
             code.U32(AddString(local.CapturedField.Name));
             EmitExpressionTypeArg("MemberAccess", code);
@@ -2523,7 +2523,7 @@ public sealed class HelixEmitter
     /// <summary>Das Ziel eines Aufrufs im Baum: null (statisch), Constant der
     /// Display-Instanz (implizites this) oder der Empfänger-Baum.</summary>
     private void EmitTreeCallTarget(InvocationExpressionSyntax invocation, MethodSymbol method,
-        CodeBuffer code, Action<SourceSpan> recordLine, MethodSymbol lambdaMethode, List<int> paramSlots)
+        CodeBuffer code, Action<SourceSpan> recordLine, MethodSymbol lambdaMethod, List<int> paramSlots)
     {
         if (method.IsStatic)
         {
@@ -2534,27 +2534,27 @@ public sealed class HelixEmitter
         {
             // this der Umgebung (this0-Kette) — die Methode liegt auf der
             // Umgebung-Klasse, nicht auf der Display-Klasse.
-            EmitEnvironmentThis(code, lambdaMethode);
+            EmitEnvironmentThis(code, lambdaMethod);
             return;
         }
         if (invocation.Receiver is MemberAccessExpressionSyntax memberAccess)
         {
-            EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethode, paramSlots);
+            EmitTreeExpression(memberAccess.Receiver, code, recordLine, lambdaMethod, paramSlots);
             return;
         }
-        EmitTreeExpression(invocation.Receiver, code, recordLine, lambdaMethode, paramSlots);
+        EmitTreeExpression(invocation.Receiver, code, recordLine, lambdaMethod, paramSlots);
     }
 
     /// <summary>Aufruf im Baum: Methodenaufrufe werden CallExpression, Delegat-Aufrufe
     /// InvokeExpression.</summary>
     private void EmitTreeInvocation(InvocationExpressionSyntax invocation, CodeBuffer code,
-        Action<SourceSpan> recordLine, MethodSymbol lambdaMethode, List<int> paramSlots)
+        Action<SourceSpan> recordLine, MethodSymbol lambdaMethod, List<int> paramSlots)
     {
         if (invocation.BoundSymbol is MethodSymbol method && method.Owner.IsDelegateType)
         {
             // Delegat-Aufruf: Ziel ist die Delegat-Expression selbst.
-            EmitTreeCallTarget(invocation, method, code, recordLine, lambdaMethode, paramSlots);
-            EmitTreeArguments(invocation.Arguments, code, recordLine, lambdaMethode, paramSlots);
+            EmitTreeCallTarget(invocation, method, code, recordLine, lambdaMethod, paramSlots);
+            EmitTreeArguments(invocation.Arguments, code, recordLine, lambdaMethod, paramSlots);
             EmitExpressionTypeArg("Invoke", code);
             code.Op(HelixOpCode.LdcStr);
             code.U32(AddString(invocation.BoundType?.FullName ?? "object"));
@@ -2562,14 +2562,14 @@ public sealed class HelixEmitter
             code.U32(AddMethodRef(ExpressionCtor("InvokeExpression")));
             return;
         }
-        if (invocation.BoundSymbol is MethodSymbol aufruf)
+        if (invocation.BoundSymbol is MethodSymbol call)
         {
-            EmitTreeCallTarget(invocation, aufruf, code, recordLine, lambdaMethode, paramSlots);
+            EmitTreeCallTarget(invocation, call, code, recordLine, lambdaMethod, paramSlots);
             code.Op(HelixOpCode.LdcStr);
-            code.U32(AddString(aufruf.Name));
-            EmitTreeArguments(invocation.Arguments, code, recordLine, lambdaMethode, paramSlots);
+            code.U32(AddString(call.Name));
+            EmitTreeArguments(invocation.Arguments, code, recordLine, lambdaMethod, paramSlots);
             code.Op(HelixOpCode.LdcStr);
-            code.U32(AddString(aufruf.Owner.FullName));
+            code.U32(AddString(call.Owner.FullName));
             EmitExpressionTypeArg("Call", code);
             code.Op(HelixOpCode.LdcStr);
             code.U32(AddString(invocation.BoundType?.FullName ?? "object"));
@@ -2579,30 +2579,30 @@ public sealed class HelixEmitter
     }
 
     /// <summary>Argument-Liste als Array von Unter-Bäumen (NewArr + StElem-Tanz).</summary>
-    private void EmitTreeArguments(List<ExpressionSyntax> argumente, CodeBuffer code,
-        Action<SourceSpan> recordLine, MethodSymbol lambdaMethode, List<int> paramSlots)
+    private void EmitTreeArguments(List<ExpressionSyntax> arguments, CodeBuffer code,
+        Action<SourceSpan> recordLine, MethodSymbol lambdaMethod, List<int> paramSlots)
     {
         var expressionTyp = _binder.ResolveWrittenName("System.Linq.Expressions.Expression", "", new List<string>())!;
         code.Op(HelixOpCode.LdcI4);
-        code.I4(argumente.Count);
+        code.I4(arguments.Count);
         code.Op(HelixOpCode.NewArr);
         code.U32(AddTypeRef(expressionTyp));
-        for (int i = 0; i < argumente.Count; i++)
+        for (int i = 0; i < arguments.Count; i++)
         {
             code.Op(HelixOpCode.Dup);
             code.Op(HelixOpCode.LdcI4);
             code.I4(i);
-            EmitTreeExpression(argumente[i], code, recordLine, lambdaMethode, paramSlots);
+            EmitTreeExpression(arguments[i], code, recordLine, lambdaMethod, paramSlots);
             code.Op(HelixOpCode.StElem);
         }
     }
 
     /// <summary>Lädt das this der UMGEBUNG: die this0-Kette der Display-Instanz
     /// (das Closure-Objekt trägt das ursprüngliche this in this0).</summary>
-    private void EmitEnvironmentThis(CodeBuffer code, MethodSymbol lambdaMethode)
+    private void EmitEnvironmentThis(CodeBuffer code, MethodSymbol lambdaMethod)
     {
-        EmitClosureConstant(code, lambdaMethode);
-        var umgebungTyp = lambdaMethode.Owner.FindField("this0")?.Type.FullName ?? "object";
+        EmitClosureConstant(code, lambdaMethod);
+        var umgebungTyp = lambdaMethod.Owner.FindField("this0")?.Type.FullName ?? "object";
         code.Op(HelixOpCode.LdcStr);
         code.U32(AddString("this0"));
         EmitExpressionTypeArg("MemberAccess", code);
@@ -2614,12 +2614,12 @@ public sealed class HelixEmitter
 
     /// <summary>Constant-Knoten mit der Display-Instanz als Wert (Target für erfasste
     /// Variablen und implizite this-Member — wie das Closure-Objekt in .NET).</summary>
-    private void EmitClosureConstant(CodeBuffer code, MethodSymbol lambdaMethode)
+    private void EmitClosureConstant(CodeBuffer code, MethodSymbol lambdaMethod)
     {
         EmitClosureInstance(code);
         EmitExpressionTypeArg("Constant", code);
         code.Op(HelixOpCode.LdcStr);
-        code.U32(AddString(lambdaMethode.Owner.FullName));
+        code.U32(AddString(lambdaMethod.Owner.FullName));
         code.Op(HelixOpCode.NewObj);
         code.U32(AddMethodRef(ExpressionCtor("ConstantExpression")));
     }

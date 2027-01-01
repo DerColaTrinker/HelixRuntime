@@ -44,21 +44,21 @@ namespace System
         }
 
         /// Neuer Zeitpunkt: this + Zeitspanne.
-        public DateTime Plus(TimeSpan spanne)
+        public DateTime Plus(TimeSpan span)
         {
-            return new DateTime(this.ticks + (long)(spanne.TotalMilliseconds * 10000.0));
+            return new DateTime(this.ticks + (long)(span.TotalMilliseconds * 10000.0));
         }
 
         /// Neuer Zeitpunkt: this - Zeitspanne.
-        public DateTime Minus(TimeSpan spanne)
+        public DateTime Minus(TimeSpan span)
         {
-            return new DateTime(this.ticks - (long)(spanne.TotalMilliseconds * 10000.0));
+            return new DateTime(this.ticks - (long)(span.TotalMilliseconds * 10000.0));
         }
 
         /// Zeitspanne zwischen this und dem anderen Zeitpunkt.
-        public TimeSpan Bis(DateTime anderer)
+        public TimeSpan until(DateTime other)
         {
-            return new TimeSpan(anderer.Ticks() - this.ticks);
+            return new TimeSpan(other.Ticks() - this.ticks);
         }
 
         // ---- Operatoren ---------------------------------------------------

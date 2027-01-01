@@ -32,7 +32,7 @@ public static class CompilerUnitTests
             {
                 public class Program
                 {
-                    public static int Hole()
+                    public static int fetch()
                     {
                         int x = 1;
                     }
@@ -210,7 +210,7 @@ public static class CompilerUnitTests
         string source = """
             namespace Demo
             {
-                public class Basis
+                public class Base
                 {
                     public virtual string Text()
                     {
@@ -218,7 +218,7 @@ public static class CompilerUnitTests
                     }
                 }
 
-                public class Ableitung : Basis
+                public class Ableitung : Base
                 {
                     public string Text()
                     {

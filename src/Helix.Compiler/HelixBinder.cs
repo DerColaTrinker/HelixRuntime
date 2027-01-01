@@ -136,9 +136,9 @@ public sealed class HelixBinder
         // Binden der Rümpfe) braucht das Feld.
         foreach (var type in _internalTypes)
         {
-            foreach (var methode in type.Methods)
+            foreach (var method in type.Methods)
             {
-                foreach (var param in methode.Parameters)
+                foreach (var param in method.Parameters)
                 {
                     if (param.IsOutRef && param.OutRefValueField is null)
                     {
@@ -165,7 +165,7 @@ public sealed class HelixBinder
     /// Spezielle Methoden (Konstruktoren, Accessoren, Operatoren, versteckte
     /// Lambda-Methoden) sind keine Test-Methoden — auch nicht in test-Klassen.
     /// </summary>
-    private static bool IstSpezialMethode(MethodSymbol method)
+    private static bool IsSpecialMethod(MethodSymbol method)
     {
         if (method.IsConstructor || method.IsStaticConstructor) return true;
         if (method.Name.StartsWith("get_") || method.Name.StartsWith("set_")) return true;
@@ -212,47 +212,47 @@ public sealed class HelixBinder
         var tests = new List<(TypeSymbol Owner, MethodSymbol Method)>();
         foreach (var type in _internalTypes)
         {
-            bool testKlasse = type.Flags.HasFlag(TypeFlags.Test);
-            foreach (var method in type.Methods)
+            bool testClass = type.Flags.HasFlag(TypeFlags.Test);
+            foreach (var candidate in type.Methods)
             {
-                bool istTest = method.Flags.HasFlag(MemberFlags.Test);
-                if (!istTest && !testKlasse) continue;
+                bool istTest = candidate.Flags.HasFlag(MemberFlags.Test);
+                if (!istTest && !testClass) continue;
                 // In test-Klassen sind alle Methoden automatisch Tests —
                 // aber keine Konstruktoren, Accessoren, Operatoren oder
                 // versteckten Lambda-Methoden.
-                if (testKlasse && !istTest && IstSpezialMethode(method)) continue;
-                if (!method.IsStatic)
+                if (testClass && !istTest && IsSpecialMethod(candidate)) continue;
+                if (!candidate.IsStatic)
                 {
                     _diag.Add(DiagnosticSeverity.Error, "HX2161",
-                        $"Die Test-Methode '{type.FullName}::{method.Name}' muss statisch sein.", method.Body?.Span ?? SourceSpan.None);
+                        $"Die Test-Methode '{type.FullName}::{candidate.Name}' muss statisch sein.", candidate.Body?.Span ?? SourceSpan.None);
                     continue;
                 }
-                if (method.Parameters.Count != 0)
+                if (candidate.Parameters.Count != 0)
                 {
                     _diag.Add(DiagnosticSeverity.Error, "HX2162",
-                        $"Die Test-Methode '{type.FullName}::{method.Name}' darf keine Parameter haben.", method.Body?.Span ?? SourceSpan.None);
+                        $"Die Test-Methode '{type.FullName}::{candidate.Name}' darf keine Parameter haben.", candidate.Body?.Span ?? SourceSpan.None);
                     continue;
                 }
-                if (method.ReturnType.Primitive != HelixPrimitiveKind.Void)
+                if (candidate.ReturnType.Primitive != HelixPrimitiveKind.Void)
                 {
                     _diag.Add(DiagnosticSeverity.Error, "HX2168",
-                        $"Die Test-Methode '{type.FullName}::{method.Name}' muss void zurückgeben.", method.Body?.Span ?? SourceSpan.None);
+                        $"Die Test-Methode '{type.FullName}::{candidate.Name}' muss void zurückgeben.", candidate.Body?.Span ?? SourceSpan.None);
                     continue;
                 }
-                tests.Add((type, method));
+                tests.Add((type, candidate));
             }
         }
 
-        var klasse = new ClassDeclarationSyntax { Name = "__TestRunner", Span = SourceSpan.None };
+        var classInfo = new ClassDeclarationSyntax { Name = "__TestRunner", Span = SourceSpan.None };
 
         // Pro Test: Name + Timeout (aus [Timeout(ms)], 0 = keiner).
         var einträge = new List<(int Index, string Name, long Timeout)>();
         var ignorierte = new List<(string Name, string Grund)>();
         int index = 0;
-        foreach (var (owner, method) in tests)
+        foreach (var (owner, testMethod) in tests)
         {
-            string name = owner.FullName + "::" + method.Name;
-            var ignoriert = method.Attributes.FirstOrDefault(a => a.Name == "Ignore");
+            string name = owner.FullName + "::" + testMethod.Name;
+            var ignoriert = testMethod.Attributes.FirstOrDefault(a => a.Name == "Ignore");
             if (ignoriert != null)
             {
                 string grund = ignoriert.ValueAsText();
@@ -260,7 +260,7 @@ public sealed class HelixBinder
                 ignorierte.Add((name, grund));
                 continue;
             }
-            var timeout = method.Attributes.FirstOrDefault(a => a.Name == "Timeout");
+            var timeout = testMethod.Attributes.FirstOrDefault(a => a.Name == "Timeout");
             einträge.Add((index, name, timeout?.IntValue ?? 0));
             index++;
         }
@@ -339,27 +339,27 @@ public sealed class HelixBinder
             new NewObjectExpressionSyntax("System.UnitTest.TestRunner", SourceSpan.None), SourceSpan.None));
         mainBody.Statements.Add(runnerDecl);
 
-        foreach (var (owner, method) in tests)
+        foreach (var (owner, testMethod) in tests)
         {
-            string name = owner.FullName + "::" + method.Name;
-            var ignoriert = method.Attributes.FirstOrDefault(a => a.Name == "Ignore");
-            var methodenName = ignoriert != null ? "Skip" : "Add";
-            var aufruf = new InvocationExpressionSyntax(
+            string name = owner.FullName + "::" + testMethod.Name;
+            var ignoriert = testMethod.Attributes.FirstOrDefault(a => a.Name == "Ignore");
+            var methodName = ignoriert != null ? "Skip" : "Add";
+            var call = new InvocationExpressionSyntax(
                 new MemberAccessExpressionSyntax(
-                    new IdentifierExpressionSyntax("runner", SourceSpan.None), methodenName, SourceSpan.None),
+                    new IdentifierExpressionSyntax("runner", SourceSpan.None), methodName, SourceSpan.None),
                 SourceSpan.None);
-            aufruf.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
+            call.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
             if (ignoriert != null)
             {
                 string grund = ignoriert.ValueAsText();
                 if (grund.Length == 0) { grund = "ohne Angabe"; }
-                aufruf.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', grund, SourceSpan.None));
+                call.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', grund, SourceSpan.None));
             }
             else
             {
-                aufruf.Arguments.Add(MethodGroupAusdruck(owner, method.Name));
+                call.Arguments.Add(methodGroupExpression(owner, testMethod.Name));
             }
-            mainBody.Statements.Add(new ExpressionStatementSyntax(aufruf, SourceSpan.None));
+            mainBody.Statements.Add(new ExpressionStatementSyntax(call, SourceSpan.None));
         }
 
         var runAll = new InvocationExpressionSyntax(
@@ -377,16 +377,16 @@ public sealed class HelixBinder
 
         // Synthetische Klasse deklarieren, binden und VORNE einreihen,
         // damit die Laufzeit ihren Main zuerst findet.
-        var typ = TypeSymbol.InternalClass("__TestRunner", "", klasse);
+        var typ = TypeSymbol.InternalClass("__TestRunner", "", classInfo);
         typ.Flags |= TypeFlags.Public;
         _internalByName[typ.FullName] = typ;
         _internalTypes.Insert(0, typ);
-        _classFile[klasse] = ("", new List<string>());
+        _classFile[classInfo] = ("", new List<string>());
 
-        var methode = new MethodSymbol("Main", _intType, MemberFlags.Static | MemberFlags.Public, typ, mainBody);
-        methode.Parameters.Add(new ParameterSymbol("args", TypeSymbol.ArrayType("string[]", TypeSymbol.CreatePrimitive("string", HelixPrimitiveKind.String))));
-        typ.Methods.Add(methode);
-        _classFile[klasse] = ("", new List<string>());
+        var method = new MethodSymbol("Main", _intType, MemberFlags.Static | MemberFlags.Public, typ, mainBody);
+        method.Parameters.Add(new ParameterSymbol("args", TypeSymbol.ArrayType("string[]", TypeSymbol.CreatePrimitive("string", HelixPrimitiveKind.String))));
+        typ.Methods.Add(method);
+        _classFile[classInfo] = ("", new List<string>());
 
         var standardCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax());
         typ.Methods.Add(standardCtor);
@@ -395,45 +395,45 @@ public sealed class HelixBinder
         // Pro Test eine FühreN-Methode (Einzelausführung für die CLI):
         foreach (var (nr, name, timeout) in einträge)
         {
-            var (owner, method) = tests.First(t => t.Owner.FullName + "::" + t.Method.Name == name);
-            typ.Methods.Add(ErzeugeEinzelTest(typ, nr, name, owner, method));
+            var (owner, testMethod) = tests.First(t => t.Owner.FullName + "::" + t.Method.Name == name);
+            typ.Methods.Add(CreateSingleTest(typ, nr, name, owner, testMethod));
         }
 
         // Alle generierten Methoden binden (Main + FühreN + Konstruktor).
-        foreach (var methode2 in typ.Methods.ToList())
+        foreach (var method2 in typ.Methods.ToList())
         {
-            if (methode2.Body is null) continue;
-            BindMethodBody(typ, methode2);
+            if (method2.Body is null) continue;
+            BindMethodBody(typ, method2);
         }
 
-        EntryPoint = methode;
+        EntryPoint = method;
     }
 
     /// <summary>Hilfsfunktion: Console.WriteLine("...")-Anweisung bauen.</summary>
     private static ExpressionStatementSyntax WriteLineAnweisung(string text)
     {
-        var aufruf = new InvocationExpressionSyntax(
+        var call = new InvocationExpressionSyntax(
             new MemberAccessExpressionSyntax(
                 new IdentifierExpressionSyntax("System.Console", SourceSpan.None), "WriteLine", SourceSpan.None),
             SourceSpan.None);
-        aufruf.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', text, SourceSpan.None));
-        return new ExpressionStatementSyntax(aufruf, SourceSpan.None);
+        call.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', text, SourceSpan.None));
+        return new ExpressionStatementSyntax(call, SourceSpan.None);
     }
 
     /// <summary>
     /// Erzeugt FühreN: führt GENAU einen Test aus (mit ✓/✗-Ausgabe) und
     /// liefert 0 (bestanden) / 1 (fehlgeschlagen) als Exit-Code.
     /// </summary>
-    private MethodSymbol ErzeugeEinzelTest(TypeSymbol typ, int nr, string name, TypeSymbol owner, MethodSymbol test)
+    private MethodSymbol CreateSingleTest(TypeSymbol typ, int nr, string name, TypeSymbol owner, MethodSymbol test)
     {
         var span = SourceSpan.None;
         var block = new BlockSyntax { Span = span };
-        var methode = new MethodSymbol("Führe" + nr, _intType, MemberFlags.Static | MemberFlags.Public, typ, block);
+        var method = new MethodSymbol("Führe" + nr, _intType, MemberFlags.Static | MemberFlags.Public, typ, block);
 
         // try { Test(); Console.WriteLine("  ✓ name"); return 0; }
         var tryBlock = new BlockSyntax { Span = span };
         tryBlock.Statements.Add(new ExpressionStatementSyntax(
-            new InvocationExpressionSyntax(MethodGroupAusdruck(owner, test.Name), span), span));
+            new InvocationExpressionSyntax(methodGroupExpression(owner, test.Name), span), span));
         tryBlock.Statements.Add(WriteLineAnweisung("  ✓ " + name));
         tryBlock.Statements.Add(new ReturnStatementSyntax(
             new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", span), span));
@@ -457,8 +457,8 @@ public sealed class HelixBinder
                 },
             }, span);
         // Die ✗-Zeile: "  ✗ name — " + f.Message
-        var assertionAufruf = (InvocationExpressionSyntax)((ExpressionStatementSyntax)assertionCatch.Body.Statements[0]).Expression;
-        assertionAufruf.Arguments.Add(new BinaryExpressionSyntax(BinaryOperatorKind.Add,
+        var assertionCall = (InvocationExpressionSyntax)((ExpressionStatementSyntax)assertionCatch.Body.Statements[0]).Expression;
+        assertionCall.Arguments.Add(new BinaryExpressionSyntax(BinaryOperatorKind.Add,
             new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "  ✗ " + name + " — ", span),
             new MemberAccessExpressionSyntax(
                 new IdentifierExpressionSyntax("f", span), "Message", span),
@@ -482,8 +482,8 @@ public sealed class HelixBinder
                         new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", span), span),
                 },
             }, span);
-        var exceptionAufruf = (InvocationExpressionSyntax)((ExpressionStatementSyntax)exceptionCatch.Body.Statements[0]).Expression;
-        exceptionAufruf.Arguments.Add(new BinaryExpressionSyntax(BinaryOperatorKind.Add,
+        var exceptionCall = (InvocationExpressionSyntax)((ExpressionStatementSyntax)exceptionCatch.Body.Statements[0]).Expression;
+        exceptionCall.Arguments.Add(new BinaryExpressionSyntax(BinaryOperatorKind.Add,
             new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "  ✗ " + name + " — Ausnahme: ", span),
             new MemberAccessExpressionSyntax(
                 new IdentifierExpressionSyntax("e", span), "Message", span),
@@ -494,26 +494,26 @@ public sealed class HelixBinder
         tryStmt.Catches.Add(exceptionCatch);
         block.Statements.Add(tryStmt);
 
-        methode.TotalLocalSlots = 1; // kein this (statisch)
-        return methode;
+        method.TotalLocalSlots = 1; // kein this (statisch)
+        return method;
     }
 
     /// <summary>
     /// Baut den Ausdruck für eine Methodengruppe als dotted path:
     /// "Demo.Tests.TestAdd" -> MemberAccess(MemberAccess(Demo, Tests), TestAdd).
     /// </summary>
-    private ExpressionSyntax MethodGroupAusdruck(TypeSymbol owner, string methodName)
+    private ExpressionSyntax methodGroupExpression(TypeSymbol owner, string methodName)
     {
         var teile = new List<string>();
         teile.AddRange(owner.FullName.Split('.'));
         teile.Add(methodName);
 
-        ExpressionSyntax ausdruck = new IdentifierExpressionSyntax(teile[0], SourceSpan.None);
+        ExpressionSyntax expression = new IdentifierExpressionSyntax(teile[0], SourceSpan.None);
         for (int i = 1; i < teile.Count; i++)
         {
-            ausdruck = new MemberAccessExpressionSyntax(ausdruck, teile[i], SourceSpan.None);
+            expression = new MemberAccessExpressionSyntax(expression, teile[i], SourceSpan.None);
         }
-        return ausdruck;
+        return expression;
     }
 
     /// <summary>
@@ -522,36 +522,36 @@ public sealed class HelixBinder
     /// </summary>
     private Helix.Common.AttributeEntry AttributeFromSyntax(AttributeSyntax attribut)
     {
-        var eintrag = new Helix.Common.AttributeEntry { Name = attribut.Name };
-        if (attribut.Value is null) return eintrag;
+        var entry = new Helix.Common.AttributeEntry { Name = attribut.Name };
+        if (attribut.Value is null) return entry;
 
         if (attribut.Value is not LiteralExpressionSyntax literal)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2160",
                 $"Attribut '{attribut.Name}': Nur Literale sind als Argument erlaubt.", attribut.Span);
-            return eintrag;
+            return entry;
         }
         switch (literal.Kind)
         {
-            case LiteralKind.Int: eintrag.Kind = 1; eintrag.IntValue = literal.IntValue; break;
-            case LiteralKind.Long: eintrag.Kind = 1; eintrag.IntValue = (long)literal.DoubleValue; break;
-            case LiteralKind.Double: eintrag.Kind = 2; eintrag.DoubleValue = literal.DoubleValue; break;
-            case LiteralKind.Char: eintrag.Kind = 3; eintrag.CharValue = literal.CharValue; break;
-            case LiteralKind.String: eintrag.Kind = 4; eintrag.StringValue = literal.StringValue; break;
-            case LiteralKind.True: eintrag.Kind = 5; break;
-            case LiteralKind.False: eintrag.Kind = 6; break;
+            case LiteralKind.Int: entry.Kind = 1; entry.IntValue = literal.IntValue; break;
+            case LiteralKind.Long: entry.Kind = 1; entry.IntValue = (long)literal.DoubleValue; break;
+            case LiteralKind.Double: entry.Kind = 2; entry.DoubleValue = literal.DoubleValue; break;
+            case LiteralKind.Char: entry.Kind = 3; entry.CharValue = literal.CharValue; break;
+            case LiteralKind.String: entry.Kind = 4; entry.StringValue = literal.StringValue; break;
+            case LiteralKind.True: entry.Kind = 5; break;
+            case LiteralKind.False: entry.Kind = 6; break;
             default:
                 _diag.Add(DiagnosticSeverity.Error, "HX2160",
                     $"Attribut '{attribut.Name}': Dieses Literal ist als Argument nicht erlaubt.", attribut.Span);
                 break;
         }
-        return eintrag;
+        return entry;
     }
 
     /// <summary>Überträgt die Attribute einer Deklaration auf ein Symbol.</summary>
-    private void TransferAttributes(List<AttributeSyntax> quelle, List<Helix.Common.AttributeEntry> ziel)
+    private void TransferAttributes(List<AttributeSyntax> source, List<Helix.Common.AttributeEntry> target)
     {
-        foreach (var a in quelle) ziel.Add(AttributeFromSyntax(a));
+        foreach (var a in source) target.Add(AttributeFromSyntax(a));
     }
 
     /// <summary>Löst einen geschriebenen Typnamen auf (Primitives, intern, extern, Arrays).
@@ -582,8 +582,8 @@ public sealed class HelixBinder
 
         if (written.Contains('<'))
         {
-            var instanz = ResolveGenericInstance(written, "", new List<string>());
-            if (instanz != null) return instanz;
+            var instance = ResolveGenericInstance(written, "", new List<string>());
+            if (instance != null) return instance;
         }
 
         if (_internalByName.TryGetValue(written, out var internalType)) return primitiveAlias ? WithPrimitiveAlias(internalType) : internalType;
@@ -637,8 +637,8 @@ public sealed class HelixBinder
                 int lt = typeName.IndexOf('<');
                 if (lt > 0)
                 {
-                    string basisName = typeName[..lt];
-                    _genericDefinitions[basisName] = symbol;
+                    string baseName = typeName[..lt];
+                    _genericDefinitions[baseName] = symbol;
                     // Typparameter als Symbole rekonstruieren.
                     string paramsText = typeName[(lt + 1)..^1];
                     foreach (string param in SplitGenericArgs(paramsText))
@@ -716,10 +716,10 @@ public sealed class HelixBinder
                 + "<" + string.Join(", ", args2.Select(a => a.FullName)) + ">";
             if (_genericInstances.TryGetValue(instanzName, out var cachedInst))
                 return cachedInst;
-            var instanz = TypeSymbol.GenericInstance(definition, args2);
-            _genericInstances[instanzName] = instanz;
-            _internalByName[instanzName] = instanz;
-            return instanz;
+            var instance = TypeSymbol.GenericInstance(definition, args2);
+            _genericInstances[instanzName] = instance;
+            _internalByName[instanzName] = instance;
+            return instance;
         }
 
         return TryResolveTypeName(typeRef);
@@ -738,10 +738,10 @@ public sealed class HelixBinder
             {
                 typparameter[tp.FullName] = tp;
             }
-            TypeSymbol? LeseTyp(string typeRef) => ReadExternalType(typeRef, typparameter);
+            TypeSymbol? ReadType(string typeRef) => ReadExternalType(typeRef, typparameter);
             foreach (var fieldDef in def.Fields)
             {
-                var fieldType = LeseTyp(fieldDef.TypeRef);
+                var fieldType = ReadType(fieldDef.TypeRef);
                 if (fieldType is null) continue;
                 // Enum-Konstanten mitnehmen (der Emitter liest sie für
                 // ExpressionType-Werte; die Runtime für const-Referenzen).
@@ -755,14 +755,14 @@ public sealed class HelixBinder
                 // Methoden-eigene Typparameter zusätzlich auflösen können
                 // (z. B. "T" bei Equal<T>(T, T) – die Typparameter der
                 // KLASSE reichen dafür nicht aus).
-                var methodTypparameter = new Dictionary<string, TypeSymbol>(typparameter);
+                var methodTypeParams = new Dictionary<string, TypeSymbol>(typparameter);
                 foreach (string typparam in methodDef.TypeParameters)
                 {
-                    methodTypparameter[typparam] = TypeSymbol.TypeParameter(typparam);
+                    methodTypeParams[typparam] = TypeSymbol.TypeParameter(typparam);
                 }
-                TypeSymbol? LeseMethodenTyp(string typeRef) => ReadExternalType(typeRef, methodTypparameter);
+                TypeSymbol? ReadMethodType(string typeRef) => ReadExternalType(typeRef, methodTypeParams);
 
-                var returnType = LeseMethodenTyp(methodDef.ReturnTypeRef);
+                var returnType = ReadMethodType(methodDef.ReturnTypeRef);
                 if (returnType is null) continue;
                 var method = new MethodSymbol(methodDef.Name, returnType, methodDef.Flags, type, body: null);
                 foreach (string typparam in methodDef.TypeParameters)
@@ -771,7 +771,7 @@ public sealed class HelixBinder
                 }
                 for (int pi = 0; pi < methodDef.ParamTypeRefs.Count; pi++)
                 {
-                    var paramType = LeseMethodenTyp(methodDef.ParamTypeRefs[pi]);
+                    var paramType = ReadMethodType(methodDef.ParamTypeRefs[pi]);
                     if (paramType is null) { method = null!; break; }
                     var parameter = new ParameterSymbol("p" + pi, paramType);
 
@@ -798,7 +798,7 @@ public sealed class HelixBinder
             }
             foreach (var propDef in def.Properties)
             {
-                var propType = LeseTyp(propDef.TypeRef);
+                var propType = ReadType(propDef.TypeRef);
                 if (propType is null) continue;
                 // Indexer erkennen: Sie heißen intern immer "Item"; den
                 // Indextyp lesen wir aus dem Parameter des getters.
@@ -972,15 +972,15 @@ public sealed class HelixBinder
         type.Flags = TypeFlags.Enum | TypeFlags.Sealed | TypeFlags.Public;
         type.BaseType = SystemObjectClass;
 
-        int naechsterWert = 0;
+        int nextValue = 0;
         foreach (var member in decl.Members)
         {
-            int wert = naechsterWert;
+            int value = nextValue;
             if (member.Value != null)
             {
                 if (member.Value is LiteralExpressionSyntax literal && literal.Kind == LiteralKind.Int)
                 {
-                    wert = literal.IntValue;
+                    value = literal.IntValue;
                 }
                 else
                 {
@@ -988,14 +988,14 @@ public sealed class HelixBinder
                         "enum-Werte müssen int-Literale sein.", member.Span);
                 }
             }
-            naechsterWert = wert + 1;
+            nextValue = value + 1;
 
             // Der Feld-Typ ist der enum-Typ selbst – dann hat "Farbe.Rot"
             // den Typ Farbe (und (int)Farbe.Rot ist der explizite Cast).
             type.Fields.Add(new FieldSymbol(member.Name, type,
                 MemberFlags.Public | MemberFlags.Static | MemberFlags.Const, type)
             {
-                ConstValue = wert,
+                ConstValue = value,
             });
         }
 
@@ -1063,14 +1063,14 @@ public sealed class HelixBinder
                 {
                     var rückgabe = ResolveTypeSyntax(signatur.ReturnType, ns, usings, signatur.Span);
                     if (rückgabe is null) { _currentGenericOwner = null; return; }
-                    var methode = new MethodSymbol(".invoke", rückgabe,
+                    var method = new MethodSymbol(".invoke", rückgabe,
                         MemberFlags.Public | MemberFlags.Extern, type, body: null);
-                    if (!BindParameters(methode, signatur.Parameters, ns, usings, signatur.Span))
+                    if (!BindParameters(method, signatur.Parameters, ns, usings, signatur.Span))
                     {
                         _currentGenericOwner = null;
                         return;
                     }
-                    type.Methods.Add(methode);
+                    type.Methods.Add(method);
                 }
             }
             _currentGenericOwner = null;
@@ -1144,14 +1144,14 @@ public sealed class HelixBinder
                 var ifaceDecl = type.InterfaceDeclaration!;
                 foreach (string baseName in ifaceDecl.BaseInterfaceNames)
                 {
-                    var basis = ResolveWrittenName(baseName, "", new List<string>());
-                    if (basis is null || !basis.IsInterface)
+                    var interfaceType = ResolveWrittenName(baseName, "", new List<string>());
+                    if (interfaceType is null || !interfaceType.IsInterface)
                     {
                         _diag.Add(DiagnosticSeverity.Error, "HX2003",
                             $"'{baseName}' ist kein Interface.", ifaceDecl.Span);
                         continue;
                     }
-                    type.Interfaces.Add(basis);
+                    type.Interfaces.Add(interfaceType);
                 }
                 continue;
             }
@@ -1398,24 +1398,24 @@ public sealed class HelixBinder
     /// eine öffentliche Methode, deren Empfänger (Parameter 0) zum Wert-Typ
     /// passt. Liefert die Methode mit substituierten Typparametern.
     /// </summary>
-    public MethodSymbol? FindExtensionMethod(TypeSymbol wertTyp, string methodenName, string ns, List<string> usings,
+    public MethodSymbol? FindExtensionMethod(TypeSymbol valueType, string methodName, string ns, List<string> usings,
         out Dictionary<string, TypeSymbol>? substitutionsMap)
     {
         substitutionsMap = null;
-        foreach (var klasse in VisibleExtensionClasses(ns, usings))
+        foreach (var classInfo in VisibleExtensionClasses(ns, usings))
         {
             if (System.Environment.GetEnvironmentVariable("HELIX_TRACE_EXT") != null)
-                System.Console.Error.WriteLine($"[TRACE-FE] Klasse {klasse.FullName} Methoden=[{string.Join(",", klasse.Methods.Select(m => m.Name))}] gesucht={methodenName}");
-            foreach (var methode in klasse.Methods)
+                System.Console.Error.WriteLine($"[TRACE-FE] Klasse {classInfo.FullName} Methoden=[{string.Join(",", classInfo.Methods.Select(m => m.Name))}] gesucht={methodName}");
+            foreach (var method in classInfo.Methods)
             {
-                if (methode.Name != methodenName) continue;
-                if (!methode.IsStatic || !methode.Flags.HasFlag(MemberFlags.Public)) continue;
-                if (methode.Parameters.Count == 0) continue;
-                var map = MatchReceiver(methode.Parameters[0].Type, wertTyp);
+                if (method.Name != methodName) continue;
+                if (!method.IsStatic || !method.Flags.HasFlag(MemberFlags.Public)) continue;
+                if (method.Parameters.Count == 0) continue;
+                var map = MatchReceiver(method.Parameters[0].Type, valueType);
                 if (map == null) continue;
-                if (map.Count == 0) return methode;
+                if (map.Count == 0) return method;
                 substitutionsMap = map;
-                return SubstituteReceiverArgs(methode, map);
+                return SubstituteReceiverArgs(method, map);
             }
         }
         return null;
@@ -1469,11 +1469,11 @@ public sealed class HelixBinder
     private static bool IsRegistered(Dictionary<string, TypeSymbol> dict, string candidate, TypeSymbol typ)
     {
         if (dict.TryGetValue(candidate, out var t) && t == typ) return true;
-        foreach (var eintrag in dict)
+        foreach (var entry in dict)
         {
-            if (eintrag.Key.Length > candidate.Length
-                && eintrag.Key.StartsWith(candidate + "<", StringComparison.Ordinal)
-                && eintrag.Value == typ)
+            if (entry.Key.Length > candidate.Length
+                && entry.Key.StartsWith(candidate + "<", StringComparison.Ordinal)
+                && entry.Value == typ)
             {
                 return true;
             }
@@ -1487,14 +1487,14 @@ public sealed class HelixBinder
     /// Generische Empfänger ("IEnumerable&lt;T&gt;") matchen über die
     /// implementierten Interfaces des Wert-Typs (List&lt;int&gt; -> T=int).
     /// </summary>
-    private Dictionary<string, TypeSymbol>? MatchReceiver(TypeSymbol empfänger, TypeSymbol wertTyp)
+    private Dictionary<string, TypeSymbol>? MatchReceiver(TypeSymbol empfänger, TypeSymbol valueType)
     {
         var map = new Dictionary<string, TypeSymbol>();
 
-        if (MatchReceiverExact(empfänger, wertTyp, map)) return map;
+        if (MatchReceiverExact(empfänger, valueType, map)) return map;
 
         // Interface-Empfänger: Wert-Typ implementiert ihn (inkl. geerbter).
-        foreach (var iface in wertTyp.Interfaces)
+        foreach (var iface in valueType.Interfaces)
         {
             map.Clear();
             if (MatchReceiverExact(empfänger, iface, map)) return map;
@@ -1503,23 +1503,23 @@ public sealed class HelixBinder
     }
 
     /// <summary>Direkter Vergleich: identisch oder generische Unifikation.</summary>
-    private bool MatchReceiverExact(TypeSymbol empfänger, TypeSymbol wertTyp, Dictionary<string, TypeSymbol> map)
+    private bool MatchReceiverExact(TypeSymbol empfänger, TypeSymbol valueType, Dictionary<string, TypeSymbol> map)
     {
-        if (empfänger.FullName == wertTyp.FullName) return true;
+        if (empfänger.FullName == valueType.FullName) return true;
 
         // Generisch: "IEnumerable<T>" (Empfänger) vs. "IEnumerable<int>" (Wert).
-        if (empfänger.IsGenericInstance && wertTyp.IsGenericInstance
-            && empfänger.GenericDefinition == wertTyp.GenericDefinition)
+        if (empfänger.IsGenericInstance && valueType.IsGenericInstance
+            && empfänger.GenericDefinition == valueType.GenericDefinition)
         {
             for (int i = 0; i < empfänger.GenericArguments.Count; i++)
             {
-                var empfangsArg = empfänger.GenericArguments[i];
-                var wertArg = wertTyp.GenericArguments[i];
-                if (empfangsArg.IsTypeParameter)
+                var receiverArg = empfänger.GenericArguments[i];
+                var valueArg = valueType.GenericArguments[i];
+                if (receiverArg.IsTypeParameter)
                 {
-                    map[empfangsArg.FullName] = wertArg;
+                    map[receiverArg.FullName] = valueArg;
                 }
-                else if (empfangsArg.FullName != wertArg.FullName)
+                else if (receiverArg.FullName != valueArg.FullName)
                 {
                     return false; // konkrete Argumente müssen übereinstimmen
                 }
@@ -1532,11 +1532,11 @@ public sealed class HelixBinder
     /// <summary>Substituiert Klassen-Typparameter in der Methoden-Signatur (wie InstantiateGenericMethod).</summary>
     public MethodSymbol SubstituteReceiverArgs(MethodSymbol definition, Dictionary<string, TypeSymbol> map)
     {
-        var instanz = new MethodSymbol(definition.Name,
+        var instance = new MethodSymbol(definition.Name,
             TypeSymbol.SubstituteType(definition.ReturnType, map), definition.Flags, definition.Owner, definition.Body);
         foreach (var param in definition.Parameters)
         {
-            instanz.Parameters.Add(new ParameterSymbol(param.Name, TypeSymbol.SubstituteType(param.Type, map))
+            instance.Parameters.Add(new ParameterSymbol(param.Name, TypeSymbol.SubstituteType(param.Type, map))
             {
                 Slot = param.Slot,
                 DefaultValue = param.DefaultValue,
@@ -1545,11 +1545,11 @@ public sealed class HelixBinder
         // Methoden-Typparameter bleiben (für die Inferenz am Aufrufort).
         foreach (string tp in definition.TypeParameters)
         {
-            instanz.TypeParameters.Add(tp);
+            instance.TypeParameters.Add(tp);
         }
-        instanz.IsParams = definition.IsParams;
-        instanz.GenericDefinition = definition; // Methoden-Ref zeigt auf die Definition
-        return instanz;
+        instance.IsParams = definition.IsParams;
+        instance.GenericDefinition = definition; // Methoden-Ref zeigt auf die Definition
+        return instance;
     }
 
     private void ValidateClassModifiers(TypeSymbol type, ClassDeclarationSyntax decl)
@@ -2041,7 +2041,7 @@ public sealed class HelixBinder
             // (inkl. geerbter) müssen in der Klasse oder Basiskette existieren.
             foreach (var iface in CollectInterfaces(type.Interfaces, new HashSet<TypeSymbol>()))
             {
-                foreach (var iMethode in iface.Methods)
+                foreach (var interfaceMethod in iface.Methods)
                 {
                     // Erwartete Signatur: Die Member-Typen des (generischen)
                     // Interfaces mit den Typ-Argumenten der Instanz
@@ -2058,31 +2058,31 @@ public sealed class HelixBinder
                             map[iface.GenericDefinition.GenericParameters[i].FullName] = iface.GenericArguments[i];
                         }
                     }
-                    string erwarteteRückgabe = TypeSymbol.SubstituteType(iMethode.ReturnType, map).FullName;
-                    var erwarteteParams = iMethode.Parameters
+                    string expectedReturn = TypeSymbol.SubstituteType(interfaceMethod.ReturnType, map).FullName;
+                    var expectedParams = interfaceMethod.Parameters
                         .Select(p => TypeSymbol.SubstituteType(p.Type, map).FullName).ToList();
 
-                    bool vorhanden = false;
+                    bool existing = false;
                     for (TypeSymbol? t = type; t != null; t = t.BaseType)
                     {
-                        if (t.Methods.Any(m => m.Name == iMethode.Name
-                            && m.ParamTypeRefs.SequenceEqual(erwarteteParams)
-                            && m.ReturnType.FullName == erwarteteRückgabe))
+                        if (t.Methods.Any(m => m.Name == interfaceMethod.Name
+                            && m.ParamTypeRefs.SequenceEqual(expectedParams)
+                            && m.ReturnType.FullName == expectedReturn))
                         {
-                            vorhanden = true;
+                            existing = true;
                             break;
                         }
                     }
-                    if (!vorhanden)
+                    if (!existing)
                     {
                         _diag.Add(DiagnosticSeverity.Error, "HX2144",
-                            $"'{type.FullName}' implementiert '{iface.FullName}::{iMethode.Name}' nicht (erwartet: {erwarteteRückgabe} {iMethode.Name}({string.Join(", ", erwarteteParams)})).",
+                            $"'{type.FullName}' implementiert '{iface.FullName}::{interfaceMethod.Name}' nicht (erwartet: {expectedReturn} {interfaceMethod.Name}({string.Join(", ", expectedParams)})).",
                             SourceSpan.None);
                     }
                 }
                 foreach (var iProp in iface.Properties)
                 {
-                    bool vorhanden = false;
+                    bool existing = false;
                     for (TypeSymbol? t = type; t != null; t = t.BaseType)
                     {
                         var prop = t.Properties.FirstOrDefault(p => p.Name == iProp.Name);
@@ -2090,11 +2090,11 @@ public sealed class HelixBinder
                             && (iProp.Getter == null || prop.Getter != null)
                             && (iProp.Setter == null || prop.Setter != null))
                         {
-                            vorhanden = true;
+                            existing = true;
                             break;
                         }
                     }
-                    if (!vorhanden)
+                    if (!existing)
                     {
                         _diag.Add(DiagnosticSeverity.Error, "HX2145",
                             $"'{type.FullName}' implementiert die Property '{iface.FullName}::{iProp.Name}' nicht.",
@@ -2136,13 +2136,13 @@ public sealed class HelixBinder
     }
 
     /// <summary>Sammelt alle Interfaces inkl. der geerbten (zyklenfest).</summary>
-    private static IEnumerable<TypeSymbol> CollectInterfaces(IEnumerable<TypeSymbol> direkte, HashSet<TypeSymbol> besucht)
+    private static IEnumerable<TypeSymbol> CollectInterfaces(IEnumerable<TypeSymbol> direkte, HashSet<TypeSymbol> visited)
     {
         foreach (var iface in direkte)
         {
-            if (!besucht.Add(iface)) continue;
+            if (!visited.Add(iface)) continue;
             yield return iface;
-            foreach (var geerbt in CollectInterfaces(iface.Interfaces, besucht)) yield return geerbt;
+            foreach (var geerbt in CollectInterfaces(iface.Interfaces, visited)) yield return geerbt;
         }
     }
 
@@ -2464,7 +2464,7 @@ public sealed class HelixBinder
     // ==================================================================
 
     private readonly Dictionary<string, TypeSymbol> _mockControllers = new();
-    private int _mockNummer;
+    private int _mockCounter;
 
     /// <summary>Ist das ein Mock-Typname ("Mock<ISpeicher>")?</summary>
     public static bool IstMockTypName(string written)
@@ -2489,23 +2489,23 @@ public sealed class HelixBinder
     /// <summary>Liefert die Mock-Klasse für T (erzeugt sie bei Bedarf).</summary>
     private TypeSymbol? MockTypeFür(TypeSymbol t, SourceSpan span)
     {
-        if (_mockControllers.TryGetValue(t.FullName, out var vorhandener)) return vorhandener;
+        if (_mockControllers.TryGetValue(t.FullName, out var existing)) return existing;
 
         // T validieren: Interface oder nicht-siegele, nicht-statische Klasse.
-        bool istKlasse = !t.IsInterface;
+        bool isClass = !t.IsInterface;
         if (t.IsValueType || t.IsEnum || t.IsDelegateType || t.IsInterface == false && t.IsStaticClass)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2171",
                 $"Mock<T>: '{t.FullName}' kann nicht gemockt werden (nur Interfaces und nicht-siegele Klassen).", span);
             return null;
         }
-        if (istKlasse && t.IsSealedClass)
+        if (isClass && t.IsSealedClass)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2171",
                 $"Mock<T>: Die Klasse '{t.FullName}' ist sealed und kann nicht gemockt werden.", span);
             return null;
         }
-        if (istKlasse && !t.GetMethodCandidates(".ctor").Any(m => m.Parameters.Count == 0))
+        if (isClass && !t.GetMethodCandidates(".ctor").Any(m => m.Parameters.Count == 0))
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2171",
                 $"Mock<T>: Die Klasse '{t.FullName}' hat keinen parameterlosen Konstruktor (für Mocks erforderlich).", span);
@@ -2513,10 +2513,10 @@ public sealed class HelixBinder
         }
 
         // Zu mockende Methoden sammeln.
-        var methoden = new List<MethodSymbol>();
+        var methods = new List<MethodSymbol>();
         if (t.IsInterface)
         {
-            SammleInterfaceMethoden(t, methoden);
+            CollectInterfaceMethods(t, methods);
         }
         else
         {
@@ -2526,17 +2526,17 @@ public sealed class HelixBinder
                 {
                     if (!m.IsVirtual && !m.IsAbstract) continue;
                     if (m.Flags.HasFlag(MemberFlags.Sealed) || m.IsStatic || m.IsConstructor) continue;
-                    if (IstSpezialMethode(m)) continue;
-                    methoden.Add(m);
+                    if (IsSpecialMethod(m)) continue;
+                    methods.Add(m);
                 }
             }
         }
 
         // Überladene Namen: die generierten Bei<M>-Member würden kollidieren.
-        var namen = methoden.Select(m => m.Name).ToList();
-        foreach (string name in namen)
+        var names = methods.Select(m => m.Name).ToList();
+        foreach (string name in names)
         {
-            if (namen.Count(n => n == name) > 1)
+            if (names.Count(n => n == name) > 1)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2172",
                     $"Mock<T>: '{t.FullName}' hat überladene Methoden ('{name}') — Mocks unterstützen in dieser Version keine Überladungen.",
@@ -2546,11 +2546,11 @@ public sealed class HelixBinder
         }
 
         // Mock-Klasse aufbauen (Symbols + Syntax-Körper).
-        string basisName = t.FullName[(t.FullName.LastIndexOf('.') + 1)..];
-        var klasse = new ClassDeclarationSyntax { Name = "__Mock_" + basisName, Span = SourceSpan.None };
-        var typ = TypeSymbol.InternalClass("__Mock_" + basisName, "", klasse);
+        string baseName = t.FullName[(t.FullName.LastIndexOf('.') + 1)..];
+        var classInfo = new ClassDeclarationSyntax { Name = "__Mock_" + baseName, Span = SourceSpan.None };
+        var typ = TypeSymbol.InternalClass("__Mock_" + baseName, "", classInfo);
         typ.Flags |= TypeFlags.Public | TypeFlags.Sealed;
-        if (istKlasse)
+        if (isClass)
         {
             typ.BaseType = t;              // Subklasse: erbt und überschreibt
         }
@@ -2562,7 +2562,7 @@ public sealed class HelixBinder
 
         _internalByName[typ.FullName] = typ;
         _internalTypes.Add(typ);
-        _classFile[klasse] = ("", new List<string>());
+        _classFile[classInfo] = ("", new List<string>());
         _mockControllers[t.FullName] = typ;
 
         // Protokoll-Feld: List<string> aus der BCL (extern auflösen).
@@ -2571,26 +2571,26 @@ public sealed class HelixBinder
         typ.Fields.Add(protokollFeld);
 
         // Pro Methode: Delegattyp, Handler-Feld, Implementierung, Bei<M>.
-        foreach (var methode in methoden)
+        foreach (var method in methods)
         {
-            _mockNummer++;
-            string delegatName = "__Delegate_" + basisName + "_" + methode.Name + "_" + _mockNummer;
-            var delegatTyp = ErzeugeMockDelegat(delegatName, methode);
+            _mockCounter++;
+            string delegatName = "__Delegate_" + baseName + "_" + method.Name + "_" + _mockCounter;
+            var delegatTyp = CreateMockDelegate(delegatName, method);
 
-            var handlerFeld = new FieldSymbol("bei" + methode.Name, delegatTyp, MemberFlags.Private, typ);
+            var handlerFeld = new FieldSymbol("bei" + method.Name, delegatTyp, MemberFlags.Private, typ);
             typ.Fields.Add(handlerFeld);
 
-            typ.Methods.Add(ErzeugeMockImplementierung(typ, methode, handlerFeld, protokollFeld, istKlasse));
-            typ.Methods.Add(ErzeugeMockSetup(typ, methode.Name, delegatTyp, handlerFeld));
+            typ.Methods.Add(CreateMockImplementation(typ, method, handlerFeld, protokollFeld, isClass));
+            typ.Methods.Add(CreateMockSetup(typ, method.Name, delegatTyp, handlerFeld));
         }
 
         // Steuerungs-Member: Protokoll() + Standard-Konstruktor.
-        var protokollMethode = new MethodSymbol("Protokoll", listenTyp!,
+        var protocolMethod = new MethodSymbol("Protokoll", listenTyp!,
             MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
-        protokollMethode.Body!.Statements.Add(
+        protocolMethod.Body!.Statements.Add(
             new ReturnStatementSyntax(new IdentifierExpressionSyntax("protokoll", SourceSpan.None), SourceSpan.None));
-        protokollMethode.TotalLocalSlots = 1;
-        typ.Methods.Add(protokollMethode);
+        protocolMethod.TotalLocalSlots = 1;
+        typ.Methods.Add(protocolMethod);
 
         var standardCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
         // Protokoll-Feld im Konstruktor initialisieren (VOR dem Binden,
@@ -2604,36 +2604,36 @@ public sealed class HelixBinder
         typ.Methods.Add(standardCtor);
 
         // Körper binden (Implementierungen + Bei + Protokoll + Konstruktor).
-        foreach (var methode in typ.Methods.ToList())
+        foreach (var method in typ.Methods.ToList())
         {
-            if (methode.Body is null) continue;
-            BindMethodBody(typ, methode);
+            if (method.Body is null) continue;
+            BindMethodBody(typ, method);
         }
 
         return typ;
     }
 
     /// <summary>Sammelt alle Methoden eines Interfaces inkl. Basis-Interfaces.</summary>
-    private void SammleInterfaceMethoden(TypeSymbol iface, List<MethodSymbol> ziel)
+    private void CollectInterfaceMethods(TypeSymbol iface, List<MethodSymbol> target)
     {
         foreach (var m in iface.Methods)
         {
-            if (IstSpezialMethode(m)) continue;
-            ziel.Add(m);
+            if (IsSpecialMethod(m)) continue;
+            target.Add(m);
         }
-        foreach (var basis in iface.Interfaces)
+        foreach (var baseType in iface.Interfaces)
         {
-            SammleInterfaceMethoden(basis, ziel);
+            CollectInterfaceMethods(baseType, target);
         }
     }
 
     /// <summary>Erzeugt den Delegattyp für einen Mock-Methoden-Handler.</summary>
-    private TypeSymbol ErzeugeMockDelegat(string name, MethodSymbol methode)
+    private TypeSymbol CreateMockDelegate(string name, MethodSymbol method)
     {
         var decl = new ClassDeclarationSyntax { Name = name, IsDelegate = true, Span = SourceSpan.None };
         var invoke = new MethodDeclarationSyntax(
-            new TypeSyntax(methode.ReturnType.FullName, false, SourceSpan.None), ".invoke", null, SourceSpan.None);
-        foreach (var param in methode.Parameters)
+            new TypeSyntax(method.ReturnType.FullName, false, SourceSpan.None), ".invoke", null, SourceSpan.None);
+        foreach (var param in method.Parameters)
         {
             invoke.Parameters.Add(new ParameterSyntax(
                 new TypeSyntax(param.Type.FullName, false, SourceSpan.None), param.Name, SourceSpan.None));
@@ -2647,9 +2647,9 @@ public sealed class HelixBinder
 
         // .invoke-Signatur als Symbol (benutzerdefinierte Delegates bekommen
         // dieses über DeclareClass — generierte hier direkt).
-        var invokeSymbol = new MethodSymbol(".invoke", methode.ReturnType,
+        var invokeSymbol = new MethodSymbol(".invoke", method.ReturnType,
             MemberFlags.Public | MemberFlags.Extern, typ, body: null);
-        foreach (var param in methode.Parameters)
+        foreach (var param in method.Parameters)
         {
             invokeSymbol.Parameters.Add(new ParameterSymbol(param.Name, param.Type));
         }
@@ -2661,24 +2661,24 @@ public sealed class HelixBinder
     /// Erzeugt die Mock-Implementierung einer Methode: Protokoll-Eintrag,
     /// Handler-Aufruf (falls gesetzt), sonst Standard-Rückgabe.
     /// </summary>
-    private MethodSymbol ErzeugeMockImplementierung(TypeSymbol typ, MethodSymbol methode,
-        FieldSymbol handlerFeld, FieldSymbol protokollFeld, bool istKlasse)
+    private MethodSymbol CreateMockImplementation(TypeSymbol typ, MethodSymbol method,
+        FieldSymbol handlerFeld, FieldSymbol protokollFeld, bool isClass)
     {
         var span = SourceSpan.None;
-        var flags = MemberFlags.Public | (istKlasse ? MemberFlags.Override : MemberFlags.None);
+        var flags = MemberFlags.Public | (isClass ? MemberFlags.Override : MemberFlags.None);
         var block = new BlockSyntax { Span = span };
-        var impl = new MethodSymbol(methode.Name, methode.ReturnType, flags, typ, block);
+        var impl = new MethodSymbol(method.Name, method.ReturnType, flags, typ, block);
 
         // Parameter übernehmen (gleiche Typen/Namen/Slots).
         int slot = 0;
-        foreach (var param in methode.Parameters)
+        foreach (var param in method.Parameters)
         {
             impl.Parameters.Add(new ParameterSymbol(param.Name, param.Type) { Slot = slot++ });
         }
 
         // protokoll.Add("Name(a, b)");
         ExpressionSyntax text = new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0',
-            methode.Name + "(", span);
+            method.Name + "(", span);
         foreach (var param in impl.Parameters)
         {
             text = new BinaryExpressionSyntax(BinaryOperatorKind.Add, text,
@@ -2688,32 +2688,32 @@ public sealed class HelixBinder
         }
         text = new BinaryExpressionSyntax(BinaryOperatorKind.Add, text,
             new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', ")", span), span);
-        var addAufruf = new InvocationExpressionSyntax(
+        var addCall = new InvocationExpressionSyntax(
             new MemberAccessExpressionSyntax(
                 new IdentifierExpressionSyntax(protokollFeld.Name, span), "Add", span), span);
-        addAufruf.Arguments.Add(text);
-        block.Statements.Add(new ExpressionStatementSyntax(addAufruf, span));
+        addCall.Arguments.Add(text);
+        block.Statements.Add(new ExpressionStatementSyntax(addCall, span));
 
         // if (beiM != null) { return beiM(a, b); }  bzw. beiM(a, b);
         var handlerZugriff = new IdentifierExpressionSyntax(handlerFeld.Name, span);
         var bedingung = new BinaryExpressionSyntax(BinaryOperatorKind.Ne, handlerZugriff,
             new LiteralExpressionSyntax(LiteralKind.Null, 0, 0, '\0', "", span), span);
-        var handlerAufruf = new InvocationExpressionSyntax(handlerZugriff, span);
+        var handlerCall = new InvocationExpressionSyntax(handlerZugriff, span);
         foreach (var param in impl.Parameters)
         {
-            handlerAufruf.Arguments.Add(new IdentifierExpressionSyntax(param.Name, span));
+            handlerCall.Arguments.Add(new IdentifierExpressionSyntax(param.Name, span));
         }
-        StatementSyntax handlerZweig = impl.ReturnType.Primitive == HelixPrimitiveKind.Void
-            ? new ExpressionStatementSyntax(handlerAufruf, span)
-            : new ReturnStatementSyntax(handlerAufruf, span);
+        StatementSyntax handlerBranch = impl.ReturnType.Primitive == HelixPrimitiveKind.Void
+            ? new ExpressionStatementSyntax(handlerCall, span)
+            : new ReturnStatementSyntax(handlerCall, span);
         var thenBlock = new BlockSyntax { Span = span };
-        thenBlock.Statements.Add(handlerZweig);
+        thenBlock.Statements.Add(handlerBranch);
         block.Statements.Add(new IfStatementSyntax(bedingung, thenBlock, null, span));
 
         // return <Standardwert>; (void: nichts)
         if (impl.ReturnType.Primitive != HelixPrimitiveKind.Void)
         {
-            block.Statements.Add(new ReturnStatementSyntax(StandardWertAusdruck(impl.ReturnType, span), span));
+            block.Statements.Add(new ReturnStatementSyntax(defaultValueExpression(impl.ReturnType, span), span));
         }
 
         impl.TotalLocalSlots = impl.Parameters.Count + 1; // this + Parameter
@@ -2721,7 +2721,7 @@ public sealed class HelixBinder
     }
 
     /// <summary>Standardwert-Ausdruck für einen Typ (null/0/false/new T()).</summary>
-    private ExpressionSyntax StandardWertAusdruck(TypeSymbol typ, SourceSpan span)
+    private ExpressionSyntax defaultValueExpression(TypeSymbol typ, SourceSpan span)
     {
         switch (typ.Primitive)
         {
@@ -2752,13 +2752,13 @@ public sealed class HelixBinder
     }
 
     /// <summary>Erzeugt das Bei&lt;M&gt;-Setup-Member (Handler-Feld setzen).</summary>
-    private MethodSymbol ErzeugeMockSetup(TypeSymbol typ, string methodenName, TypeSymbol delegatTyp, FieldSymbol handlerFeld)
+    private MethodSymbol CreateMockSetup(TypeSymbol typ, string methodName, TypeSymbol delegatTyp, FieldSymbol handlerFeld)
     {
         var span = SourceSpan.None;
         var block = new BlockSyntax { Span = span };
-        var methode = new MethodSymbol("Setup" + methodenName, _voidType, MemberFlags.Public, typ, block);
+        var method = new MethodSymbol("Setup" + methodName, _voidType, MemberFlags.Public, typ, block);
         var param = new ParameterSymbol("handler", delegatTyp) { Slot = 0 };
-        methode.Parameters.Add(param);
+        method.Parameters.Add(param);
 
         // this.beiM = handler;  (Feldzuweisung über Identifier)
         block.Statements.Add(new ExpressionStatementSyntax(
@@ -2767,8 +2767,8 @@ public sealed class HelixBinder
                 new IdentifierExpressionSyntax("handler", span),
                 span),
             span));
-        methode.TotalLocalSlots = 2; // this + handler
-        return methode;
+        method.TotalLocalSlots = 2; // this + handler
+        return method;
     }
 
     // ==================================================================
@@ -2778,18 +2778,18 @@ public sealed class HelixBinder
     // Display-Instanz als Target. Mutationen bleiben sichtbar.
     // ==================================================================
 
-    private int _closureNummer;
+    private int _closureCounter;
 
     /// <summary>
     /// Liefert die Display-Klasse der Methode (erzeugt sie bei Bedarf):
     /// __Closure_N hält die erfassten Variablen als Felder; die versteckten
     /// Lambda-Methoden sind Instanz-Methoden darauf.
     /// </summary>
-    public TypeSymbol EnsureClosure(MethodSymbol methode)
+    public TypeSymbol EnsureClosure(MethodSymbol method)
     {
-        if (methode.ClosureType != null) return methode.ClosureType;
-        _closureNummer++;
-        string name = "__Closure_" + _closureNummer;
+        if (method.ClosureType != null) return method.ClosureType;
+        _closureCounter++;
+        string name = "__Closure_" + _closureCounter;
         var decl = new ClassDeclarationSyntax { Name = name, Span = SourceSpan.None };
         var typ = TypeSymbol.InternalClass(name, "", decl);
         // Typ-qualifizierte Identität ("Demo.Program.__Closure_1"): Jede
@@ -2797,14 +2797,14 @@ public sealed class HelixBinder
         // verhindert Kollisionen zwischen Bibliothek und Anwendung. Generics-
         // Klammern werden ersetzt ("...EnumerableExtensions_T_.__Closure_1"),
         // damit die Laufzeit den Namen nicht als generische Instanz liest.
-        typ.FullName = (methode.Owner?.FullName ?? name).Replace('<', '_').Replace('>', '_') + "." + name;
+        typ.FullName = (method.Owner?.FullName ?? name).Replace('<', '_').Replace('>', '_') + "." + name;
         typ.Flags |= TypeFlags.Public | TypeFlags.Sealed;
         typ.IsClosureClass = true;
         typ.BaseType = SystemObjectClass;
         _internalByName[typ.FullName] = typ;
         _internalTypes.Add(typ);
         _classFile[decl] = ("", new List<string>());
-        methode.ClosureType = typ;
+        method.ClosureType = typ;
 
         // Parameterloser Konstruktor (NewObj im Prolog der Methode).
         var ctor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
@@ -2835,16 +2835,16 @@ public sealed class HelixBinder
     }
 
     /// <summary>Hebt this des umgebenden Kontexts in die Display-Klasse.</summary>
-    public FieldSymbol CaptureThis(MethodSymbol methode, TypeSymbol umgebungsTyp)
+    public FieldSymbol CaptureThis(MethodSymbol method, TypeSymbol umgebungsTyp)
     {
-        var display = EnsureClosure(methode);
+        var display = EnsureClosure(method);
         var existing = display.Fields.FirstOrDefault(f => f.Name == "this0");
         if (existing != null) return existing;
         var field = new FieldSymbol("this0", umgebungsTyp, MemberFlags.Public, display);
         display.Fields.Add(field);
         // Der this der besitzenden Methode wird im Prolog in die
         // Display-Instanz kopiert (Slot 0 = this der besitzenden Methode).
-        methode.ClosureFieldCopies.Add((field, 0));
+        method.ClosureFieldCopies.Add((field, 0));
         return field;
     }
 
@@ -2899,12 +2899,12 @@ public sealed class HelixBinder
         // teilen sich einen Registry-Schlüssel; ein Aritätmismatch darf die
         // Suche NICHT beenden, sonst fällt die Seitenast-Suche nie an.
         TypeSymbol? definition = null;
-        int zielArity = SplitGenericArgs(argsText).Count;
+        int targetArity = SplitGenericArgs(argsText).Count;
         for (int i = parts0.Length; i >= 0; i--)
         {
             string candidate = i == 0 ? baseName : string.Join(".", parts0.Take(i)) + "." + baseName;
             if (_genericDefinitions.TryGetValue(candidate, out var def)
-                && def.GenericParameters.Count == zielArity)
+                && def.GenericParameters.Count == targetArity)
             {
                 definition = def;
                 break;
@@ -2915,7 +2915,7 @@ public sealed class HelixBinder
             foreach (string u in usings)
             {
                 if (_genericDefinitions.TryGetValue(u + "." + baseName, out var def)
-                    && def.GenericParameters.Count == zielArity)
+                    && def.GenericParameters.Count == targetArity)
                 {
                     definition = def;
                     break;
@@ -2933,8 +2933,8 @@ public sealed class HelixBinder
             {
                 int defLt = kv.Key.IndexOf('<');
                 if (defLt <= 0) continue;
-                string basis = kv.Key[..defLt];
-                if ((basis == baseName || basis.EndsWith("." + baseName, StringComparison.Ordinal))
+                string baseType = kv.Key[..defLt];
+                if ((baseType == baseName || baseType.EndsWith("." + baseName, StringComparison.Ordinal))
                     && kv.Value.IsGenericDefinition
                     && kv.Value.GenericParameters.Count == candidateArgs.Count)
                 {
@@ -2955,8 +2955,8 @@ public sealed class HelixBinder
             {
                 int extLt = kv.Key.IndexOf('<');
                 if (extLt <= 0) continue;
-                string extBasis = kv.Key[..extLt];
-                if (extBasis == baseName || extBasis.EndsWith("." + baseName))
+                string extBase = kv.Key[..extLt];
+                if (extBase == baseName || extBase.EndsWith("." + baseName))
                 {
                     if (kv.Value.IsGenericDefinition
                         && kv.Value.GenericParameters.Count == argStringsVorab.Count)
@@ -2989,18 +2989,18 @@ public sealed class HelixBinder
         }
 
         // Instanz erzeugen (gecacht) und unter vollem Namen registrieren.
-        string basisOhneSuffix = definition.FullName[..definition.FullName.IndexOf('<')];
-        string instanzName = basisOhneSuffix + "<" + string.Join(", ", args.Select(a => a.FullName)) + ">";
+        string baseWithoutSuffix = definition.FullName[..definition.FullName.IndexOf('<')];
+        string instanzName = baseWithoutSuffix + "<" + string.Join(", ", args.Select(a => a.FullName)) + ">";
         if (_genericInstances.TryGetValue(instanzName, out var cached)) return cached;
-        var instanz = TypeSymbol.GenericInstance(definition, args);
-        _genericInstances[instanzName] = instanz;
+        var instance = TypeSymbol.GenericInstance(definition, args);
+        _genericInstances[instanzName] = instance;
         // Die Definition behält ihren Platz: Eine Instanz mit Typparameter-
         // Argumenten trägt denselben Namen ("List<T>" mit T als Typparameter)
         // und dürfte die Definition nicht verdrängen — sonst scheitern
         // spätere Auflösungen aus fremden Namespaces am Seitenast-Pfad.
         if (!_internalByName.ContainsKey(instanzName))
         {
-            _internalByName[instanzName] = instanz;
+            _internalByName[instanzName] = instance;
         }
 
         // Externe Instanzen (z. B. List<int> aus der BCL) werden NICHT in das
@@ -3008,20 +3008,20 @@ public sealed class HelixBinder
         // Definition im BCL-Archiv (String-Substitution der Typ-Refs).
         if (!definition.IsExternal)
         {
-            _genericInstances[instanzName] = instanz;
+            _genericInstances[instanzName] = instance;
         }
-        return instanz;
+        return instance;
     }
 
     private static List<string> SplitGenericArgs(string text)
     {
         var parts = new List<string>();
-        int tiefe = 0, start = 0;
+        int depth = 0, start = 0;
         for (int i = 0; i < text.Length; i++)
         {
-            if (text[i] == '<') tiefe++;
-            else if (text[i] == '>') tiefe--;
-            else if (text[i] == ',' && tiefe == 0)
+            if (text[i] == '<') depth++;
+            else if (text[i] == '>') depth--;
+            else if (text[i] == ',' && depth == 0)
             {
                 parts.Add(text[start..i]);
                 start = i + 1;
@@ -3040,8 +3040,8 @@ public sealed class HelixBinder
         // Generische Instanz: "List<int>" -> Definition + Typargumente.
         if (written.Contains('<'))
         {
-            var instanz = ResolveGenericInstance(written, ns, usings);
-            if (instanz != null) return instanz;
+            var instance = ResolveGenericInstance(written, ns, usings);
+            if (instance != null) return instance;
         }
 
         // Mock<T>: compiler-generierte Mock-Klasse (nur in Tests instanziierbar).
@@ -3054,9 +3054,9 @@ public sealed class HelixBinder
         if (_currentMethodTypeParams != null)
         {
             string kern = written.EndsWith("[]") ? written[..^2] : written;
-            if (_currentMethodTypeParams.TryGetValue(kern, out var methodeTp))
+            if (_currentMethodTypeParams.TryGetValue(kern, out var methodTypeParam))
             {
-                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, methodeTp) : methodeTp;
+                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, methodTypeParam) : methodTypeParam;
             }
         }
 
@@ -3122,12 +3122,12 @@ public sealed class HelixBinder
         if (type.IsNullable)
         {
             var aufgeloest = TryResolveTypeName(written);
-            bool istWertetyp = aufgeloest != null
+            bool isValueType = aufgeloest != null
                 && ((aufgeloest.Primitive != HelixPrimitiveKind.None
                     && aufgeloest.Primitive != HelixPrimitiveKind.Object
                     && aufgeloest.Primitive != HelixPrimitiveKind.String)
                     || aufgeloest.Flags.HasFlag(Helix.Common.TypeFlags.Struct));
-            if (istWertetyp)
+            if (isValueType)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2192",
                     $"Die Nullable-Annotation '?' ist nur für Referenz-Typen erlaubt, nicht für '{written}'.",
@@ -3140,9 +3140,9 @@ public sealed class HelixBinder
         if (_currentMethodTypeParams != null)
         {
             string kern = written.EndsWith("[]") ? written[..^2] : written;
-            if (_currentMethodTypeParams.TryGetValue(kern, out var methodeTp))
+            if (_currentMethodTypeParams.TryGetValue(kern, out var methodTypeParam))
             {
-                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, methodeTp) : methodeTp;
+                return written.EndsWith("[]") ? TypeSymbol.ArrayType(written, methodTypeParam) : methodTypeParam;
             }
         }
 

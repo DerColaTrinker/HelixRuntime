@@ -111,23 +111,23 @@ namespace System.Reflection
         // selbst referenzieren, daher keine List<T>).
         public MethodInfo[] GetMethods()
         {
-            MethodInfo[] liste = new MethodInfo[this.GetMethodCount()];
-            for (int i = 0; i < liste.Length; i++) { liste[i] = this.GetMethod(i); }
-            return liste;
+            MethodInfo[] list = new MethodInfo[this.GetMethodCount()];
+            for (int i = 0; i < list.Length; i++) { list[i] = this.GetMethod(i); }
+            return list;
         }
 
         public FieldInfo[] GetFields()
         {
-            FieldInfo[] liste = new FieldInfo[this.GetFieldCount()];
-            for (int i = 0; i < liste.Length; i++) { liste[i] = this.GetField(i); }
-            return liste;
+            FieldInfo[] list = new FieldInfo[this.GetFieldCount()];
+            for (int i = 0; i < list.Length; i++) { list[i] = this.GetField(i); }
+            return list;
         }
 
         public PropertyInfo[] GetProperties()
         {
-            PropertyInfo[] liste = new PropertyInfo[this.GetPropertyCount()];
-            for (int i = 0; i < liste.Length; i++) { liste[i] = this.GetProperty(i); }
-            return liste;
+            PropertyInfo[] list = new PropertyInfo[this.GetPropertyCount()];
+            for (int i = 0; i < list.Length; i++) { list[i] = this.GetProperty(i); }
+            return list;
         }
     }
 }

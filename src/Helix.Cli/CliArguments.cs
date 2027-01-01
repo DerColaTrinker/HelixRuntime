@@ -7,7 +7,7 @@ namespace Helix.Cli;
 ///   - Positionsargumente: helix build MeinProjekt
 ///   - Schalter mit Wert:  --ref pfad.lib.hxa
 ///   - boolesche Schalter: --lib
-///   - Trenner "--":       alles danach sind Programmargumente (für run)
+///   - Trenner "--":       all danach sind Programmargumente (für run)
 /// </summary>
 public sealed class CliArguments
 {

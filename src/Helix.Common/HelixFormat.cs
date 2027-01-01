@@ -2,7 +2,7 @@ namespace Helix.Common;
 
 /// <summary>
 /// Feste Konstanten des Helix-Dateiformats.
-/// Hier ist alles an einem Ort, damit Compiler und Runtime garantiert
+/// Hier ist all an einem Ort, damit Compiler und Runtime garantiert
 /// dieselben Werte verwenden.
 /// </summary>
 public static class HelixFormat

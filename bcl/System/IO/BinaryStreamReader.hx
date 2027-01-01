@@ -4,40 +4,40 @@ namespace System.IO
 {
     public class BinaryStreamReader : StreamReader
     {
-        public BinaryStreamReader(Stream basis) : base(basis)
+        public BinaryStreamReader(Stream baseStream) : base(baseStream)
         {
         }
 
         // Ein Byte (0–255); -1 = Ende.
-        public int ReadByteWert()
+        public int readByteValue()
         {
-            return this.basis.ReadByte();
+            return this.baseStream.ReadByte();
         }
 
         // Ein bool (1 Byte: 0 = false, sonst true).
         public bool ReadBool()
         {
-            return this.basis.ReadByte() != 0;
+            return this.baseStream.ReadByte() != 0;
         }
 
         // Ein Zeichen (UTF-8, 1–3 Bytes) als int; -1 = Ende.
         public int ReadChar()
         {
-            int erstes = this.basis.ReadByte();
-            if (erstes < 0) { return -1; }
-            if ((erstes & 0x80) == 0) { return erstes; }
-            if ((erstes & 0xE0) == 0xC0)
+            int first = this.baseStream.ReadByte();
+            if (first < 0) { return -1; }
+            if ((first & 0x80) == 0) { return first; }
+            if ((first & 0xE0) == 0xC0)
             {
-                int b2 = this.basis.ReadByte();
+                int b2 = this.baseStream.ReadByte();
                 if (b2 < 0) { return -1; }
-                return ((erstes & 0x1F) << 6) | (b2 & 0x3F);
+                return ((first & 0x1F) << 6) | (b2 & 0x3F);
             }
-            if ((erstes & 0xF0) == 0xE0)
+            if ((first & 0xF0) == 0xE0)
             {
-                int b2 = this.basis.ReadByte();
-                int b3 = this.basis.ReadByte();
+                int b2 = this.baseStream.ReadByte();
+                int b3 = this.baseStream.ReadByte();
                 if (b2 < 0 || b3 < 0) { return -1; }
-                return ((erstes & 0x0F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+                return ((first & 0x0F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
             }
             return 0xFFFD;
         }
@@ -45,10 +45,10 @@ namespace System.IO
         // Ein int (4 Bytes little-endian, signiert).
         public int ReadInt()
         {
-            int b0 = this.basis.ReadByte();
-            int b1 = this.basis.ReadByte();
-            int b2 = this.basis.ReadByte();
-            int b3 = this.basis.ReadByte();
+            int b0 = this.baseStream.ReadByte();
+            int b1 = this.baseStream.ReadByte();
+            int b2 = this.baseStream.ReadByte();
+            int b3 = this.baseStream.ReadByte();
             if (b0 < 0 || b1 < 0 || b2 < 0 || b3 < 0)
             {
                 throw new IOException("Unerwartetes Ende des Streams.");
@@ -68,42 +68,42 @@ namespace System.IO
             int[] bytes = new int[8];
             for (int i = 0; i < 8; i++)
             {
-                int b = this.basis.ReadByte();
+                int b = this.baseStream.ReadByte();
                 if (b < 0) { throw new IOException("Unerwartetes Ende des Streams."); }
                 bytes[i] = b;
             }
             long hoch = bytes[7];
             if (hoch >= 128) { hoch = hoch - 256; }
-            long wert = hoch;
+            long value = hoch;
             for (int i = 6; i >= 0; i--)
             {
-                wert = (wert << 8) | bytes[i];
+                value = (value << 8) | bytes[i];
             }
-            return wert;
+            return value;
         }
 
         // Ein string: int-Präfix (UTF-8-Bytelänge) + genau so viele Bytes.
         public string ReadString()
         {
-            int laenge = this.ReadInt();
-            if (laenge < 0) { throw new IOException("Ungültige String-Länge im Stream."); }
+            int length = this.ReadInt();
+            if (length < 0) { throw new IOException("Ungültige String-Länge im Stream."); }
 
             // Erst die Bytes vollständig lesen (Bytelänge, NICHT Zeichenanzahl!).
-            byte[] daten = new byte[laenge];
-            int gelesen = 0;
-            while (gelesen < laenge)
+            byte[] data = new byte[length];
+            int read = 0;
+            while (read < length)
             {
-                int n = this.basis.Read(daten, gelesen, laenge - gelesen);
+                int n = this.baseStream.Read(data, read, length - read);
                 if (n == 0) { throw new IOException("Unerwartetes Ende des Streams."); }
-                gelesen = gelesen + n;
+                read = read + n;
             }
 
             // UTF-8 dekodieren (1–3 Bytes je Zeichen).
             StringBuilder sb = new StringBuilder();
             int i = 0;
-            while (i < laenge)
+            while (i < length)
             {
-                int b0 = daten[i];
+                int b0 = data[i];
                 if ((b0 & 0x80) == 0)
                 {
                     sb.Append((char)b0);
@@ -111,12 +111,12 @@ namespace System.IO
                 }
                 else if ((b0 & 0xE0) == 0xC0)
                 {
-                    sb.Append((char)(((b0 & 0x1F) << 6) | (daten[i + 1] & 0x3F)));
+                    sb.Append((char)(((b0 & 0x1F) << 6) | (data[i + 1] & 0x3F)));
                     i = i + 2;
                 }
                 else
                 {
-                    sb.Append((char)(((b0 & 0x0F) << 12) | ((daten[i + 1] & 0x3F) << 6) | (daten[i + 2] & 0x3F)));
+                    sb.Append((char)(((b0 & 0x0F) << 12) | ((data[i + 1] & 0x3F) << 6) | (data[i + 2] & 0x3F)));
                     i = i + 3;
                 }
             }

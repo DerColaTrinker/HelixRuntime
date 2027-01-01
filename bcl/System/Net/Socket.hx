@@ -1,5 +1,5 @@
 // Roher TCP-Socket: die VM stellt die irreduziblen Fähigkeiten bereit
-// (Verbinden, Lauschen, Accept, Senden, Empfangen über Handles) — alles
+// (Verbinden, Lauschen, Accept, Senden, Empfangen über Handles) — all
 // darüber (NetworkStream, TcpClient/TcpListener, HTTP) liegt in der BCL.
 // Instanzen entstehen nur über Connect/Listen/Accept: Der Intrinsic setzt
 // das Handle in Feld 0 (Muster wie bei FileStream).

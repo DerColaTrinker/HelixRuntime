@@ -3,7 +3,7 @@ namespace Helix.Common;
 /// <summary>
 /// Serialisiert eine <see cref="TypeDefinition"/> in das binäre .hxt-Format.
 ///
-/// Aufbau einer .hxt-Datei (alles Little-Endian, Strings mit 7-Bit-Länge):
+/// Aufbau einer .hxt-Datei (all Little-Endian, Strings mit 7-Bit-Länge):
 ///   "HXT1" | Typname | Flags | Basistyp-Verweis
 ///   Felder | Methoden (inkl. Bytecode, Ausnahmen, Debug-Infos) | Properties
 ///   Typverweis-Tabelle | String-Tabelle | Methoden-Referenzen | Feld-Referenzen

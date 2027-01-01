@@ -11,10 +11,10 @@ namespace System.IO
     {
         // Liest bis zu "anzahl" Bytes in den Puffer (ab "offset") und
         // liefert die Anzahl tatsächlich gelesener Bytes (0 = Ende).
-        public abstract int Read(byte[] puffer, int offset, int anzahl);
+        public abstract int Read(byte[] buffer, int offset, int count);
 
         // Schreibt "anzahl" Bytes aus dem Puffer (ab "offset").
-        public abstract void Write(byte[] puffer, int offset, int anzahl);
+        public abstract void Write(byte[] buffer, int offset, int count);
 
         // Setzt die Position im Stream (nur bei CanSeek = true).
         public abstract long Seek(long position);
@@ -35,10 +35,10 @@ namespace System.IO
         }
 
         // Ein einzelnes Byte schreiben (Werte werden auf 0..255 beschnitten).
-        public void WriteByte(int wert)
+        public void WriteByte(int value)
         {
             byte[] eins = new byte[1];
-            eins[0] = wert & 0xFF;
+            eins[0] = value & 0xFF;
             this.Write(eins, 0, 1);
         }
 

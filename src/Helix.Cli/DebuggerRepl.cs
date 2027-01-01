@@ -329,16 +329,16 @@ public sealed class DebuggerRepl
     {
         _out.WriteLine("""
             Befehle:
-              b <datei.hx>:<zeile> | b <Typ::Methode>   Breakpoint setzen
+              b <file.hx>:<line> | b <Typ::Method>   Breakpoint set
               bl                    Breakpoints auflisten
-              d <nummer>            Breakpoint löschen
+              d <number>            Breakpoint löschen
               r                     Programm starten
-              c                     Fortsetzen
+              c                     Resume
               s / n / f             Schritt hinein / über / bis Rückkehr
-              bt                    Aufrufkette anzeigen
+              bt                    callChain anzeigen
               locals                Lokale Variablen anzeigen
-              p <ausdruck>          Ausdruck auswerten
-              l                     Quelltext um die aktuelle Stelle anzeigen
+              p <expression>          Expression evaluate
+              l                     sourceText um die aktuelle Stelle anzeigen
               help                  Diese Hilfe
               q                     Debugger beenden
             """);

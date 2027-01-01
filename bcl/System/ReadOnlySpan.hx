@@ -6,25 +6,25 @@ namespace System
 {
     public class ReadOnlySpan<T>
     {
-        private T[] daten;
+        private T[] data;
         private int start;
-        private int laenge;
+        private int length;
 
         // Leere Sicht (Length = 0, jeder Indexzugriff bricht).
         public ReadOnlySpan()
         {
-            this.daten = null;
+            this.data = null;
             this.start = 0;
-            this.laenge = 0;
+            this.length = 0;
         }
 
         // Sicht über das gesamte Array (keine Kopie!).
         public ReadOnlySpan(T[] array)
         {
             if (array == null) { throw new IndexOutOfRangeException("ReadOnlySpan über null ist nicht erlaubt."); }
-            this.daten = array;
+            this.data = array;
             this.start = 0;
-            this.laenge = array.Length;
+            this.length = array.Length;
         }
 
         // Sicht über einen Abschnitt des Arrays (keine Kopie!).
@@ -36,15 +36,15 @@ namespace System
                 throw new IndexOutOfRangeException(
                     "Der Bereich [" + start + ", " + (start + length) + ") liegt außerhalb des Arrays (" + array.Length + ").");
             }
-            this.daten = array;
+            this.data = array;
             this.start = start;
-            this.laenge = length;
+            this.length = length;
         }
 
         // Anzahl der Elemente in der Sicht.
         public int Length
         {
-            get { return this.laenge; }
+            get { return this.length; }
         }
 
         // Nur lesend: s[i] entspricht *(p + i) — bereichsgeprüft.
@@ -53,37 +53,37 @@ namespace System
             get
             {
                 this.CheckIndex(index);
-                return this.daten[this.start + index];
+                return this.data[this.start + index];
             }
         }
 
         // Sicht auf den Rest ab "start".
         public ReadOnlySpan<T> Slice(int start)
         {
-            return this.Slice(start, this.laenge - start);
+            return this.Slice(start, this.length - start);
         }
 
         // Sicht auf "length" Elemente ab "start" — bereichsgeprüft.
         public ReadOnlySpan<T> Slice(int start, int length)
         {
-            if (start < 0 || length < 0 || start + length > this.laenge)
+            if (start < 0 || length < 0 || start + length > this.length)
             {
                 throw new IndexOutOfRangeException(
-                    "Slice [" + start + ", " + (start + length) + ") liegt außerhalb der ReadOnlySpan (" + this.laenge + ").");
+                    "Slice [" + start + ", " + (start + length) + ") liegt außerhalb der ReadOnlySpan (" + this.length + ").");
             }
             ReadOnlySpan<T> sicht = new ReadOnlySpan<T>();
-            sicht.daten = this.daten;
+            sicht.data = this.data;
             sicht.start = this.start + start;
-            sicht.laenge = length;
+            sicht.length = length;
             return sicht;
         }
 
         // Sucht ein Element (Wertvergleich für Primitives/Strings); -1 wenn nicht gefunden.
         public int IndexOf(T value)
         {
-            for (int i = 0; i < this.laenge; i++)
+            for (int i = 0; i < this.length; i++)
             {
-                if (this.daten[this.start + i] == value) { return i; }
+                if (this.data[this.start + i] == value) { return i; }
             }
             return -1;
         }
@@ -91,10 +91,10 @@ namespace System
         // Kopie der Sicht als eigenständiges Array.
         public T[] ToArray()
         {
-            T[] kopie = new T[this.laenge];
-            for (int i = 0; i < this.laenge; i++)
+            T[] kopie = new T[this.length];
+            for (int i = 0; i < this.length; i++)
             {
-                kopie[i] = this.daten[this.start + i];
+                kopie[i] = this.data[this.start + i];
             }
             return kopie;
         }
@@ -102,17 +102,17 @@ namespace System
         // Intern (für Span<T>.AsReadOnly): Basis setzen.
         public void SetBase(T[] array, int start, int length)
         {
-            this.daten = array;
+            this.data = array;
             this.start = start;
-            this.laenge = length;
+            this.length = length;
         }
 
         private void CheckIndex(int index)
         {
-            if (this.daten == null || index < 0 || index >= this.laenge)
+            if (this.data == null || index < 0 || index >= this.length)
             {
                 throw new IndexOutOfRangeException(
-                    "Index " + index + " liegt außerhalb der ReadOnlySpan (" + this.laenge + ").");
+                    "Index " + index + " liegt außerhalb der ReadOnlySpan (" + this.length + ").");
             }
         }
     }

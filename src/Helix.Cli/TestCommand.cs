@@ -14,7 +14,7 @@ namespace Helix.Cli;
 ///
 /// Der Compiler erzeugt einen Lauf, der jeden [Test]-Aufruf einzeln
 /// ausführt (Fehler stoppen die übrigen nicht) und die Anzahl der
-/// Fehlschläge als Exit-Code liefert (0 = alles bestanden).
+/// Fehlschläge als Exit-Code liefert (0 = all bestanden).
 ///
 /// Im Normal-Build ("helix build") werden [Test]-Member NICHT in das
 /// Archiv kompiliert.
@@ -23,64 +23,64 @@ public static class TestCommand
 {
     public static int Run(CliArguments args)
     {
-        string? pfad = args.Positional.Count > 0 ? args.Positional[0] : null;
-        var quellen = new List<(string Relativ, string Voll)>();
-        string basisVerzeichnis;
+        string? path = args.Positional.Count > 0 ? args.Positional[0] : null;
+        var sources = new List<(string Relativ, string Voll)>();
+        string baseDirectory;
 
-        if (pfad != null && File.Exists(pfad) && pfad.EndsWith(HelixFormat.SourceExtension, StringComparison.Ordinal))
+        if (path != null && File.Exists(path) && path.EndsWith(HelixFormat.SourceExtension, StringComparison.Ordinal))
         {
             // Einzelne Datei testen: die Datei selbst plus alle .hx-Dateien
             // im selben Verzeichnis (damit die getestete Klasse mitkommt).
-            string ordner = Path.GetDirectoryName(Path.GetFullPath(pfad))!;
-            basisVerzeichnis = ordner;
+            string ordner = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            baseDirectory = ordner;
             foreach (string file in Directory.EnumerateFiles(ordner, "*" + HelixFormat.SourceExtension))
             {
-                quellen.Add((Path.GetFileName(file), file));
+                sources.Add((Path.GetFileName(file), file));
             }
         }
         else
         {
             // Projektordner: src/ + tests/ (oder alle .hx ohne src/).
-            string projektDir = pfad != null ? Path.GetFullPath(pfad) : Directory.GetCurrentDirectory();
+            string projektDir = path != null ? Path.GetFullPath(path) : Directory.GetCurrentDirectory();
             if (!Directory.Exists(projektDir))
             {
                 Console.Error.WriteLine($"Fehler: Das Verzeichnis '{projektDir}' existiert nicht.");
                 return 2;
             }
-            basisVerzeichnis = projektDir;
+            baseDirectory = projektDir;
 
             string srcDir = Path.Combine(projektDir, "src");
             string testsDir = Path.Combine(projektDir, "tests");
-            bool quelleGefunden = false;
+            bool sourceFound = false;
 
             if (Directory.Exists(srcDir))
             {
                 foreach (string file in Directory.EnumerateFiles(srcDir, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
                 {
-                    quellen.Add((Path.GetRelativePath(projektDir, file).Replace('\\', '/'), file));
-                    quelleGefunden = true;
+                    sources.Add((Path.GetRelativePath(projektDir, file).Replace('\\', '/'), file));
+                    sourceFound = true;
                 }
             }
             if (Directory.Exists(testsDir))
             {
                 foreach (string file in Directory.EnumerateFiles(testsDir, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
                 {
-                    quellen.Add((Path.GetRelativePath(projektDir, file).Replace('\\', '/'), file));
-                    quelleGefunden = true;
+                    sources.Add((Path.GetRelativePath(projektDir, file).Replace('\\', '/'), file));
+                    sourceFound = true;
                 }
             }
-            if (!quelleGefunden)
+            if (!sourceFound)
             {
                 // Konvention ohne src/: alle .hx-Dateien im Ordner.
                 foreach (string file in Directory.EnumerateFiles(projektDir, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
                 {
                     string relativ = Path.GetRelativePath(projektDir, file).Replace('\\', '/');
                     if (relativ.StartsWith("bin/") || relativ.StartsWith("obj/") || relativ.StartsWith("libs/")) continue;
-                    quellen.Add((relativ, file));
-                    quelleGefunden = true;
+                    sources.Add((relativ, file));
+                    sourceFound = true;
                 }
             }
-            if (!quelleGefunden)
+            if (!sourceFound)
             {
                 Console.Error.WriteLine("Fehler: Keine .hx-Dateien gefunden.");
                 return 1;
@@ -90,9 +90,9 @@ public static class TestCommand
         // Bibliotheken: die BCL enthält die Testklassen (System.UnitTest.*).
         var referenzen = new List<string>();
         referenzen.AddRange(args.OptionList("ref"));
-        if (basisVerzeichnis != null)
+        if (baseDirectory != null)
         {
-            referenzen.AddRange(ProjectLayout.CollectLibReferences(basisVerzeichnis));
+            referenzen.AddRange(ProjectLayout.CollectLibReferences(baseDirectory));
         }
         string? bclPfad = BclLocator.Find(args.Option("bcl"), null);
         if (bclPfad == null)
@@ -106,16 +106,16 @@ public static class TestCommand
         referenzen = referenzen.Where(r => gesehen.Add(Path.GetFullPath(r))).ToList();
 
         // Kompilieren (Test-Modus: Runner wird generiert, nichts wird gestrippt).
-        string ausgabePfad = Path.Combine(basisVerzeichnis, "bin", "tests.hxa");
+        string ausgabePfad = Path.Combine(baseDirectory, "bin", "tests.hxa");
         Directory.CreateDirectory(Path.GetDirectoryName(ausgabePfad)!);
         var options = new CompilerOptions
         {
-            SourceFiles = quellen.Select(q => q.Relativ).ToList(),
+            SourceFiles = sources.Select(q => q.Relativ).ToList(),
             ReferencePaths = referenzen,
             ArchiveName = "tests",
             OutputPath = ausgabePfad,
             IncludeSource = true,
-            BaseDirectory = basisVerzeichnis,
+            BaseDirectory = baseDirectory,
             TestMode = true,
         };
 
@@ -138,8 +138,8 @@ public static class TestCommand
         {
             if (Path.GetFullPath(reference) == Path.GetFullPath(bclPfad)) continue;
             if (!File.Exists(reference)) continue;
-            string ziel = Path.Combine(libsOutDir, Path.GetFileName(reference));
-            File.Copy(reference, ziel, overwrite: true);
+            string target = Path.Combine(libsOutDir, Path.GetFileName(reference));
+            File.Copy(reference, target, overwrite: true);
         }
 
         // Testlauf: erst die Testliste abrufen, dann jeden Test in einer
@@ -160,18 +160,18 @@ public static class TestCommand
             }
 
             // 1) Testliste abrufen (Modus "liste").
-            string liste;
+            string list;
             {
                 var vm = new Helix.Runtime.VirtualMachine(set) { Out = new StringWriter() };
                 vm.RunProgram(app, new[] { "liste" });
-                liste = ((StringWriter)vm.Out).ToString() ?? "";
+                list = ((StringWriter)vm.Out).ToString() ?? "";
             }
 
             var tests = new List<(int Index, string Name, long Timeout)>();
             var ignorierte = new List<(string Name, string Grund)>();
-            foreach (string zeile in liste.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string line in list.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
-                var teile = zeile.Trim().Split(' ');
+                var teile = line.Trim().Split(' ');
                 if (teile[0] == "TEST" && teile.Length >= 4)
                 {
                     // Format: "TEST <index> <name> <timeoutMs>" — der Name hat
@@ -213,8 +213,8 @@ public static class TestCommand
                     {
                         var vm = new Helix.Runtime.VirtualMachine(
                             ArchiveSetBuilder.Build(new ArchiveReader(ausgabePfad), bcl, errors, opened)!);
-                        var ergebnis = vm.RunProgram(app, new[] { testIndex.ToString() });
-                        exitCode = ergebnis.ExitCode;
+                        var result = vm.RunProgram(app, new[] { testIndex.ToString() });
+                        exitCode = result.ExitCode;
                     }
                     catch
                     {
@@ -222,11 +222,11 @@ public static class TestCommand
                         exitCode = -1;
                     }
                 });
-                bool fertig = task.Wait(timeout > 0
+                bool done = task.Wait(timeout > 0
                     ? TimeSpan.FromMilliseconds(timeout)
                     : System.Threading.Timeout.InfiniteTimeSpan);
 
-                if (!fertig)
+                if (!done)
                 {
                     Console.WriteLine("  ✗ " + name + " — Zeitüberschreitung (> " + timeout + " ms)");
                     fehlgeschlagen++;

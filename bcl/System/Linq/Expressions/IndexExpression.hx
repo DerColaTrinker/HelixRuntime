@@ -3,21 +3,21 @@ namespace System.Linq.Expressions
 {
     public class IndexExpression : Expression
     {
-        private Expression objekt;
+        private Expression obj;
         private Expression[] arguments;
 
-        public IndexExpression(Expression objekt, Expression[] arguments,
+        public IndexExpression(Expression obj, Expression[] arguments,
             ExpressionType nodeType, string typeName)
             : base(nodeType, typeName)
         {
-            this.objekt = objekt;
+            this.obj = obj;
             this.arguments = arguments;
         }
 
         /// Das indizierte Objekt.
         public Expression Object
         {
-            get { return this.objekt; }
+            get { return this.obj; }
         }
 
         public Expression[] Arguments

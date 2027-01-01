@@ -6,7 +6,7 @@ namespace Helix.Runtime;
 /// Die Intrinsics: die rohen Fähigkeiten der Runtime, die die
 /// Basisklassenbibliothek über externe Methoden aufruft.
 ///
-/// Bewusst MINIMAL gehalten – alles, was sich in HCS ausdrücken lässt, steht
+/// Bewusst MINIMAL gehalten – all, was sich in HCS ausdrücken lässt, steht
 /// in der BCL (z. B. int.Parse, Math.*, Convert.*). Übrig bleiben:
 ///
 ///   Konsole:       WriteLine, Write, ReadLine (I/O + Wertformatierung)
@@ -170,15 +170,15 @@ public static class BuiltinIntrinsics
 
         // ---- System.IO.FileStream (Datei-Streams über Handles) --------------
         // FileStream-Instanz -> Handle (Feld 0) -> offener Stream.
-        static System.IO.FileStream DateiVon(VirtualMachine machine, object? wert)
+        static System.IO.FileStream FileFrom(VirtualMachine machine, object? value)
         {
-            return machine.DateiAbrufen(HandleVon(wert));
+            return machine.GetFile(HandleVon(value));
         }
 
-        static int HandleVon(object? wert)
+        static int HandleVon(object? value)
         {
-            if (wert is HelixInstance instanz && instanz.Fields.Length > 0
-                && instanz.Fields[0] is int handle)
+            if (value is HelixInstance instance && instance.Fields.Length > 0
+                && instance.Fields[0] is int handle)
             {
                 return handle;
             }
@@ -187,95 +187,95 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.IO.File::OpenRead", 1, (machine, args) =>
         {
-            string pfad = (string)args[0]!;
+            string path = (string)args[0]!;
             try
             {
-                int handle = machine.DateiÖffnen(pfad, 0);
+                int handle = machine.DateiÖffnen(path, 0);
                 return machine.CreateInstanceWithFields("System.IO.FileStream", handle);
             }
             catch (HelixRuntimeException ex)
             {
-                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("DATEI_NICHT_GEFUNDEN:", "Die Datei '").Replace("DATEI_FEHLER:", "") + "'");
+                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("FILE_NOT_FOUND:", "Die Datei '").Replace("FILE_ERROR:", "") + "'");
             }
         });
         registry.Register("System.IO.File::OpenWrite", 1, (machine, args) =>
         {
-            string pfad = (string)args[0]!;
+            string path = (string)args[0]!;
             try
             {
-                int handle = machine.DateiÖffnen(pfad, 1);
+                int handle = machine.DateiÖffnen(path, 1);
                 return machine.CreateInstanceWithFields("System.IO.FileStream", handle);
             }
             catch (HelixRuntimeException ex)
             {
-                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("DATEI_NICHT_GEFUNDEN:", "Die Datei '").Replace("DATEI_FEHLER:", "") + "'");
+                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("FILE_NOT_FOUND:", "Die Datei '").Replace("FILE_ERROR:", "") + "'");
             }
         });
         registry.Register("System.IO.File::OpenAppend", 1, (machine, args) =>
         {
-            string pfad = (string)args[0]!;
+            string path = (string)args[0]!;
             try
             {
-                int handle = machine.DateiÖffnen(pfad, 2);
+                int handle = machine.DateiÖffnen(path, 2);
                 return machine.CreateInstanceWithFields("System.IO.FileStream", handle);
             }
             catch (HelixRuntimeException ex)
             {
-                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("DATEI_NICHT_GEFUNDEN:", "Die Datei '").Replace("DATEI_FEHLER:", "") + "'");
+                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("FILE_NOT_FOUND:", "Die Datei '").Replace("FILE_ERROR:", "") + "'");
             }
         });
-        registry.Register("System.IO.FileStream::LesenBytes", 4, (machine, args) =>
+        registry.Register("System.IO.FileStream::ReadBytes", 4, (machine, args) =>
         {
-            var stream = DateiVon(machine, args[0]);
-            var puffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
+            var stream = FileFrom(machine, args[0]);
+            var buffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
             int offset = (int)args[2]!;
-            int anzahl = (int)args[3]!;
+            int count = (int)args[3]!;
             try
             {
-                var temp = new byte[anzahl];
-                int gelesen = stream.Read(temp, 0, anzahl);
-                for (int i = 0; i < gelesen; i++) puffer.Data[offset + i] = (int)temp[i];
-                return gelesen;
+                var temp = new byte[count];
+                int read = stream.Read(temp, 0, count);
+                for (int i = 0; i < read; i++) buffer.Data[offset + i] = (int)temp[i];
+                return read;
             }
             catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
         });
-        registry.Register("System.IO.FileStream::SchreibenBytes", 4, (machine, args) =>
+        registry.Register("System.IO.FileStream::WriteBytes", 4, (machine, args) =>
         {
-            var stream = DateiVon(machine, args[0]);
-            var puffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
+            var stream = FileFrom(machine, args[0]);
+            var buffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
             int offset = (int)args[2]!;
-            int anzahl = (int)args[3]!;
+            int count = (int)args[3]!;
             try
             {
-                var temp = new byte[anzahl];
-                for (int i = 0; i < anzahl; i++) temp[i] = (byte)(int)puffer.Data[offset + i]!;
-                stream.Write(temp, 0, anzahl);
+                var temp = new byte[count];
+                for (int i = 0; i < count; i++) temp[i] = (byte)(int)buffer.Data[offset + i]!;
+                stream.Write(temp, 0, count);
             }
             catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
             return IntrinsicRegistry.VoidResult;
         });
-        registry.Register("System.IO.FileStream::PositionSetzen", 2, (machine, args) =>
+        registry.Register("System.IO.FileStream::SeekTo", 2, (machine, args) =>
         {
-            var stream = DateiVon(machine, args[0]);
+            var stream = FileFrom(machine, args[0]);
             long position = (long)args[1]!;
             try { return stream.Seek(position, System.IO.SeekOrigin.Begin); }
             catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
         });
-        registry.Register("System.IO.FileStream::LängeHolen", 1, (machine, args) =>
+        registry.Register("System.IO.FileStream::GetLength", 1, (machine, args) =>
         {
-            var stream = DateiVon(machine, args[0]);
+            var stream = FileFrom(machine, args[0]);
             try { return stream.Length; }
             catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
         });
-        registry.Register("System.IO.FileStream::PositionHolen", 1, (machine, args) =>
+        registry.Register("System.IO.FileStream::GetPosition", 1, (machine, args) =>
         {
-            var stream = DateiVon(machine, args[0]);
+            var stream = FileFrom(machine, args[0]);
             try { return stream.Position; }
             catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
         });
-        registry.Register("System.IO.FileStream::Kann", 2, (machine, args) =>
+        registry.Register("System.IO.FileStream::CanDo", 2, (machine, args) =>
         {
-            var stream = DateiVon(machine, args[0]);
+            var stream = FileFrom(machine, args[0]);
             string art = (string)args[1]!;
             return art == "CanRead" ? stream.CanRead : stream.CanWrite;
         });
@@ -330,41 +330,41 @@ public static class BuiltinIntrinsics
         // Reflection-Registrierung der VM (Feld 0 der Wrapper-Instanzen).
 
         // Liest das Handle aus Feld 0 einer Reflection-Wrapper-Instanz.
-        static int HandleFrom(object? wert)
+        static int HandleFrom(object? value)
         {
-            if (wert is HelixInstance instanz && instanz.Fields.Length > 0
-                && instanz.Fields[0] is int h) return h;
+            if (value is HelixInstance instance && instance.Fields.Length > 0
+                && instance.Fields[0] is int h) return h;
             throw new HelixRuntimeException("Reflection-Objekt ohne gültiges Handle.");
         }
-        static TypeDefinition TypeFrom(VirtualMachine machine, object? wert)
-            => machine.ReflectionGetType(HandleFrom(wert));
+        static TypeDefinition TypeFrom(VirtualMachine machine, object? value)
+            => machine.ReflectionGetType(HandleFrom(value));
 
         // Feld/Methode/Property per Index aus der Typdefinition (mit Bereichsprüfung).
         // Member-Wrapper (MethodInfo/FieldInfo/PropertyInfo): Typ-Handle und
         // Member-Index stecken in den Feldern der Empfänger-Instanz.
         static (Helix.Common.TypeDefinition definition, int index) WrapperFrom(
-            VirtualMachine machine, object? wert)
+            VirtualMachine machine, object? value)
         {
-            if (wert is HelixInstance instanz && instanz.Fields.Length > 1
-                && instanz.Fields[0] is int typHandle && instanz.Fields[1] is int index)
+            if (value is HelixInstance instance && instance.Fields.Length > 1
+                && instance.Fields[0] is int typHandle && instance.Fields[1] is int index)
             {
                 return (machine.ReflectionGetType(typHandle), index);
             }
             throw new HelixRuntimeException("Reflection-Member-Objekt ohne gültige Handles.");
         }
-        static Helix.Common.MethodDefinition MethodWrapperOf(VirtualMachine machine, object? wert)
+        static Helix.Common.MethodDefinition MethodWrapperOf(VirtualMachine machine, object? value)
         {
-            var (definition, index) = WrapperFrom(machine, wert);
+            var (definition, index) = WrapperFrom(machine, value);
             return definition.Methods[index];
         }
-        static Helix.Common.FieldDefinition FieldWrapperOf(VirtualMachine machine, object? wert)
+        static Helix.Common.FieldDefinition FieldWrapperOf(VirtualMachine machine, object? value)
         {
-            var (definition, index) = WrapperFrom(machine, wert);
+            var (definition, index) = WrapperFrom(machine, value);
             return definition.Fields[index];
         }
-        static Helix.Common.PropertyDefinition PropertyWrapper(VirtualMachine machine, object? wert)
+        static Helix.Common.PropertyDefinition PropertyWrapper(VirtualMachine machine, object? value)
         {
-            var (definition, index) = WrapperFrom(machine, wert);
+            var (definition, index) = WrapperFrom(machine, value);
             return definition.Properties[index];
         }
         // Attribut-Wert als Text (für das AttributeInfo-Wrapper-Objekt).
@@ -398,22 +398,22 @@ public static class BuiltinIntrinsics
         // Package laden: nur zum Inspizieren (nicht Teil des Archiv-Sets).
         registry.Register("System.Reflection.Package::LoadPackage", 1, (machine, args) =>
         {
-            string pfad = (string)args[0]!;
+            string path = (string)args[0]!;
             try
             {
-                var reader = new ArchiveReader(pfad);
+                var reader = new ArchiveReader(path);
                 int handle = machine.ReflectionRegisterPackage(reader);
                 return machine.CreateInstanceWithFields("System.Reflection.Package", handle);
             }
             catch (FileNotFoundException)
             {
                 throw machine.CreateIntrinsicThrow("System.IOException",
-                    $"Das Package '{pfad}' wurde nicht gefunden.");
+                    $"Das Package '{path}' wurde nicht gefunden.");
             }
             catch (InvalidDataException ex)
             {
                 throw machine.CreateIntrinsicThrow("System.IOException",
-                    $"Das Package '{pfad}' ist kein gültiges Helix-Archiv: {ex.Message}");
+                    $"Das Package '{path}' ist kein gültiges Helix-Archiv: {ex.Message}");
             }
         });
 
@@ -515,12 +515,12 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Reflection.TypeInfo::GetMethodParameterTypeName", 3, (machine, args) =>
         {
-            var methode = MethodFrom(machine, args);
+            var method = MethodFrom(machine, args);
             int index = (int)args[2]!;
-            if (index < 0 || index >= methode.ParamTypeRefs.Count)
+            if (index < 0 || index >= method.ParamTypeRefs.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
-                    $"Parameter-Index {index} liegt außerhalb (0..{methode.ParamTypeRefs.Count - 1}).");
-            return methode.ParamTypeRefs[index];
+                    $"Parameter-Index {index} liegt außerhalb (0..{method.ParamTypeRefs.Count - 1}).");
+            return method.ParamTypeRefs[index];
         });
 
         // ---- Dokumentation und Attribute ------------------------------------
@@ -608,12 +608,12 @@ public static class BuiltinIntrinsics
         registry.Register("System.Reflection.MethodInfo::GetParameterTypeName", 2, (machine, args) =>
         {
             var (definition, index) = WrapperFrom(machine, args[0]);
-            var methode = definition.Methods[index];
+            var method = definition.Methods[index];
             int parameterIndex = (int)args[1]!;
-            if (parameterIndex < 0 || parameterIndex >= methode.ParamTypeRefs.Count)
+            if (parameterIndex < 0 || parameterIndex >= method.ParamTypeRefs.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
-                    $"Parameter-Index {parameterIndex} liegt außerhalb (0..{methode.ParamTypeRefs.Count - 1}).");
-            return methode.ParamTypeRefs[parameterIndex];
+                    $"Parameter-Index {parameterIndex} liegt außerhalb (0..{method.ParamTypeRefs.Count - 1}).");
+            return method.ParamTypeRefs[parameterIndex];
         });
 
         registry.Register("System.Reflection.MethodInfo::GetFlags", 1, (machine, args) =>
@@ -627,12 +627,12 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Reflection.MethodInfo::GetAttribute", 2, (machine, args) =>
         {
-            var methode = MethodWrapperOf(machine, args[0]);
+            var method = MethodWrapperOf(machine, args[0]);
             int index = (int)args[1]!;
-            if (index < 0 || index >= methode.Attributes.Count)
+            if (index < 0 || index >= method.Attributes.Count)
                 throw machine.CreateIntrinsicThrow("System.ArgumentOutOfRangeException",
-                    $"Attribut-Index {index} liegt außerhalb (0..{methode.Attributes.Count - 1}).");
-            var a = methode.Attributes[index];
+                    $"Attribut-Index {index} liegt außerhalb (0..{method.Attributes.Count - 1}).");
+            var a = method.Attributes[index];
             return machine.CreateInstanceWithFields("System.Reflection.AttributeInfo", a.Name, a.ValueAsText());
         });
 
@@ -730,37 +730,37 @@ public static class BuiltinIntrinsics
         {
             var builder = machine.MethodBuilders[(int)args[0]!];
             int op = (int)args[1]!;
-            int wert = (int)args[2]!;
+            int value = (int)args[2]!;
             builder.Code.Add((byte)op);
-            builder.Code.Add((byte)wert);
-            builder.Code.Add((byte)(wert >> 8));
+            builder.Code.Add((byte)value);
+            builder.Code.Add((byte)(value >> 8));
             return null;
         });
         registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitI4", 3, (machine, args) =>
         {
             var builder = machine.MethodBuilders[(int)args[0]!];
             int op = (int)args[1]!;
-            int wert = (int)args[2]!;
+            int value = (int)args[2]!;
             builder.Code.Add((byte)op);
-            builder.Code.AddRange(new[] { (byte)wert, (byte)(wert >> 8), (byte)(wert >> 16), (byte)(wert >> 24) });
+            builder.Code.AddRange(new[] { (byte)value, (byte)(value >> 8), (byte)(value >> 16), (byte)(value >> 24) });
             return null;
         });
         registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitU32", 3, (machine, args) =>
         {
             var builder = machine.MethodBuilders[(int)args[0]!];
             int op = (int)args[1]!;
-            int wert = (int)args[2]!;
+            int value = (int)args[2]!;
             builder.Code.Add((byte)op);
-            builder.Code.AddRange(new[] { (byte)wert, (byte)(wert >> 8), (byte)(wert >> 16), (byte)(wert >> 24) });
+            builder.Code.AddRange(new[] { (byte)value, (byte)(value >> 8), (byte)(value >> 16), (byte)(value >> 24) });
             return null;
         });
         registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitI8", 3, (machine, args) =>
         {
             var builder = machine.MethodBuilders[(int)args[0]!];
             int op = (int)args[1]!;
-            long wert = (long)args[2]!;
+            long value = (long)args[2]!;
             builder.Code.Add((byte)op);
-            for (int i = 0; i < 8; i++) { builder.Code.Add((byte)(wert >> (i * 8))); }
+            for (int i = 0; i < 8; i++) { builder.Code.Add((byte)(value >> (i * 8))); }
             return null;
         });
         registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitR8", 3, (machine, args) =>
@@ -776,9 +776,9 @@ public static class BuiltinIntrinsics
         {
             var builder = machine.MethodBuilders[(int)args[0]!];
             builder.Code.Add((byte)(int)args[1]!);
-            var wert = (string)args[2]!;
+            var value = (string)args[2]!;
             int index = builder.Strings.Count;
-            builder.Strings.Add(wert);
+            builder.Strings.Add(value);
             builder.Code.AddRange(new[] { (byte)index, (byte)(index >> 8), (byte)(index >> 16), (byte)(index >> 24) });
             return null;
         });
@@ -786,8 +786,8 @@ public static class BuiltinIntrinsics
         {
             var builder = machine.MethodBuilders[(int)args[0]!];
             builder.Code.Add((byte)(int)args[1]!);
-            string klassenName = (string)args[2]!;
-            string methodeName = (string)args[3]!;
+            string className = (string)args[2]!;
+            string methodName = (string)args[3]!;
             int index = builder.MethodRefs.Count;
             var paramIndices = new List<int>();
             if (args[4] is HelixArray parameter)
@@ -802,15 +802,15 @@ public static class BuiltinIntrinsics
             builder.MethodRefs.Add(new MethodRefEntry
             {
                 TypeRefIndex = builder.TypeRefs.Count,
-                Name = methodeName,
+                Name = methodName,
                 ParamTypeRefIndices = paramIndices.ToArray(),
             });
-            builder.TypeRefs.Add(klassenName);
+            builder.TypeRefs.Add(className);
             // Der Typ-Index der Klasse ist der LETZTE Eintrag.
             builder.MethodRefs[index] = new MethodRefEntry
             {
                 TypeRefIndex = builder.TypeRefs.Count - 1,
-                Name = methodeName,
+                Name = methodName,
                 ParamTypeRefIndices = paramIndices.ToArray(),
             };
             builder.Code.AddRange(new[] { (byte)index, (byte)(index >> 8), (byte)(index >> 16), (byte)(index >> 24) });
@@ -820,10 +820,10 @@ public static class BuiltinIntrinsics
         {
             var builder = machine.MethodBuilders[(int)args[0]!];
             builder.Code.Add((byte)(int)args[1]!);
-            string klassenName = (string)args[2]!;
+            string className = (string)args[2]!;
             string feldName = (string)args[3]!;
             int typeIndex = builder.TypeRefs.Count;
-            builder.TypeRefs.Add(klassenName);
+            builder.TypeRefs.Add(className);
             int index = builder.FieldRefs.Count;
             builder.FieldRefs.Add(new FieldRefEntry { TypeRefIndex = typeIndex, Name = feldName });
             builder.Code.AddRange(new[] { (byte)index, (byte)(index >> 8), (byte)(index >> 16), (byte)(index >> 24) });
@@ -868,11 +868,11 @@ public static class BuiltinIntrinsics
             // Sprung-Platzhalter auflösen.
             foreach (var (position, label) in builder.Pending)
             {
-                var ziel = builder.LabelOffsets[label];
-                builder.Code[position] = (byte)ziel;
-                builder.Code[position + 1] = (byte)(ziel >> 8);
-                builder.Code[position + 2] = (byte)(ziel >> 16);
-                builder.Code[position + 3] = (byte)(ziel >> 24);
+                var offset = builder.LabelOffsets[label];
+                builder.Code[position] = (byte)offset;
+                builder.Code[position + 1] = (byte)(offset >> 8);
+                builder.Code[position + 2] = (byte)(offset >> 16);
+                builder.Code[position + 3] = (byte)(offset >> 24);
             }
 
             var delegatTyp = machine.Archives.FindType(delegatTypName)
@@ -887,12 +887,12 @@ public static class BuiltinIntrinsics
             typ.MethodRefTable = builder.MethodRefs;
             typ.FieldRefTable = builder.FieldRefs;
 
-            var methode = new RuntimeMethod(
+            var method = new RuntimeMethod(
                 builder.Name, invoke.ReturnTypeRef, invoke.ParamTypeRefs, MemberFlags.Public,
                 typ, localCount: 0, maxStack: 256, code: builder.Code.ToArray(),
                 exceptions: new List<ExceptionTableEntry>(), lines: new List<DebugLineEntry>(),
                 localNames: new List<LocalNameEntry>(), sourceFiles: new List<string>());
-            return new HelixDelegate(target, methode);
+            return new HelixDelegate(target, method);
         });
 
         // ---- System.Math (Gleitkomma – rohe VM-Fähigkeiten) --------
@@ -1007,18 +1007,18 @@ public static class BuiltinIntrinsics
         // VM-Fähigkeiten: Verbinden/Lauschen/Accept/Senden/Empfangen — das
         // Protokoll (HTTP) liegt in der BCL (System.Net.Http).
 
-        static System.Net.Sockets.Socket SocketVon(VirtualMachine machine, object? wert)
+        static System.Net.Sockets.Socket SocketOf(VirtualMachine machine, object? value)
         {
-            if (wert is HelixInstance instanz && instanz.Fields.Length > 0 && instanz.Fields[0] is int handle)
+            if (value is HelixInstance instance && instance.Fields.Length > 0 && instance.Fields[0] is int handle)
             {
-                return machine.SocketAbrufen(handle);
+                return machine.GetSocket(handle);
             }
             throw new HelixRuntimeException("Socket-Objekt ohne gültiges Handle.");
         }
 
         // DualMode: verbindet/bindet je nach Auflösung über IPv4 oder IPv6
         // ("localhost" löst je nach System auf ::1 oder 127.0.0.1).
-        static System.Net.Sockets.Socket NeuerTcpSocket()
+        static System.Net.Sockets.Socket CreateTcpSocket()
         {
             try
             {
@@ -1043,9 +1043,9 @@ public static class BuiltinIntrinsics
             int port = (int)args[1]!;
             try
             {
-                var socket = NeuerTcpSocket();
+                var socket = CreateTcpSocket();
                 socket.Connect(host, port);
-                return machine.CreateInstanceWithFields("System.Net.Socket", machine.SocketRegistrieren(socket));
+                return machine.CreateInstanceWithFields("System.Net.Socket", machine.RegisterSocket(socket));
             }
             catch (Exception ex)
             {
@@ -1059,12 +1059,12 @@ public static class BuiltinIntrinsics
             int port = (int)args[0]!;
             try
             {
-                var socket = NeuerTcpSocket();
+                var socket = CreateTcpSocket();
                 socket.Bind(new System.Net.IPEndPoint(
                     socket.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
                         ? System.Net.IPAddress.IPv6Any : System.Net.IPAddress.Any, port));
                 socket.Listen(16);
-                return machine.CreateInstanceWithFields("System.Net.Socket", machine.SocketRegistrieren(socket));
+                return machine.CreateInstanceWithFields("System.Net.Socket", machine.RegisterSocket(socket));
             }
             catch (Exception ex)
             {
@@ -1075,7 +1075,7 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Net.Socket::LocalPort", 1, (machine, args) =>
         {
-            var socket = SocketVon(machine, args[0]);
+            var socket = SocketOf(machine, args[0]);
             try
             {
                 return socket.LocalEndPoint is System.Net.IPEndPoint ende ? ende.Port : 0;
@@ -1088,11 +1088,11 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Net.Socket::Accept", 1, (machine, args) =>
         {
-            var socket = SocketVon(machine, args[0]);
+            var socket = SocketOf(machine, args[0]);
             try
             {
                 var verbunden = socket.Accept();
-                return machine.CreateInstanceWithFields("System.Net.Socket", machine.SocketRegistrieren(verbunden));
+                return machine.CreateInstanceWithFields("System.Net.Socket", machine.RegisterSocket(verbunden));
             }
             catch (Exception ex)
             {
@@ -1103,15 +1103,15 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Net.Socket::Send", 4, (machine, args) =>
         {
-            var socket = SocketVon(machine, args[0]);
-            var puffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
+            var socket = SocketOf(machine, args[0]);
+            var buffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
             int offset = (int)args[2]!;
-            int anzahl = (int)args[3]!;
+            int count = (int)args[3]!;
             try
             {
-                var temp = new byte[anzahl];
-                for (int i = 0; i < anzahl; i++) temp[i] = (byte)(int)puffer.Data[offset + i]!;
-                return socket.Send(temp, 0, anzahl, System.Net.Sockets.SocketFlags.None);
+                var temp = new byte[count];
+                for (int i = 0; i < count; i++) temp[i] = (byte)(int)buffer.Data[offset + i]!;
+                return socket.Send(temp, 0, count, System.Net.Sockets.SocketFlags.None);
             }
             catch (Exception ex)
             {
@@ -1121,16 +1121,16 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Net.Socket::Receive", 4, (machine, args) =>
         {
-            var socket = SocketVon(machine, args[0]);
-            var puffer = (HelixArray)args[1]!;
+            var socket = SocketOf(machine, args[0]);
+            var buffer = (HelixArray)args[1]!;
             int offset = (int)args[2]!;
-            int anzahl = (int)args[3]!;
+            int count = (int)args[3]!;
             try
             {
-                var temp = new byte[anzahl];
-                int gelesen = socket.Receive(temp, 0, anzahl, System.Net.Sockets.SocketFlags.None);
-                for (int i = 0; i < gelesen; i++) puffer.Data[offset + i] = (int)temp[i];
-                return gelesen;
+                var temp = new byte[count];
+                int read = socket.Receive(temp, 0, count, System.Net.Sockets.SocketFlags.None);
+                for (int i = 0; i < read; i++) buffer.Data[offset + i] = (int)temp[i];
+                return read;
             }
             catch (Exception ex)
             {
@@ -1140,9 +1140,9 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Net.Socket::SetReceiveTimeout", 2, (machine, args) =>
         {
-            var socket = SocketVon(machine, args[0]);
-            int millisekunden = (int)args[1]!;
-            try { socket.ReceiveTimeout = millisekunden; }
+            var socket = SocketOf(machine, args[0]);
+            int milliseconds = (int)args[1]!;
+            try { socket.ReceiveTimeout = milliseconds; }
             catch (Exception ex)
             {
                 throw machine.CreateIntrinsicThrow("System.SocketException", ex.Message);
@@ -1153,9 +1153,9 @@ public static class BuiltinIntrinsics
         registry.Register("System.Net.Socket::Close", 1, (machine, args) =>
         {
             int handle = HandleVon(args[0]);
-            try { machine.SocketAbrufen(handle).Dispose(); }
+            try { machine.GetSocket(handle).Dispose(); }
             catch (HelixRuntimeException) { /* bereits geschlossen — kein Fehler */ }
-            machine.SocketFreigeben(handle);
+            machine.ReleaseSocket(handle);
             return IntrinsicRegistry.VoidResult;
         });
 
@@ -1165,20 +1165,20 @@ public static class BuiltinIntrinsics
         // yield (Wert -> Fields[1]) oder bis zum Ende (false).
         registry.Register("System.Linq.Generators::Start", 1, (machine, args) =>
         {
-            var sequenz = args[0] as HelixInstance
+            var sequence = args[0] as HelixInstance
                 ?? throw new HelixRuntimeException("Start braucht eine YieldSequence-Instanz.");
-            if (sequenz.Fields.Length == 0 || sequenz.Fields[0] is not int zustandHandle)
+            if (sequence.Fields.Length == 0 || sequence.Fields[0] is not int stateHandle)
                 throw new HelixRuntimeException("YieldSequence ohne gültigen Zustands-Handle.");
-            var zustand = machine.GetGeneratorState(zustandHandle);
-            var frame = new Frame(zustand.Method, zustand.Args);
+            var state = machine.GetGeneratorState(stateHandle);
+            var frame = new Frame(state.Method, state.Args);
             return machine.ParkGenerator(frame);
         });
 
         registry.Register("System.Linq.Generators::Resume", 1, (machine, args) =>
         {
-            var instanz = args[0] as HelixInstance
+            var instance = args[0] as HelixInstance
                 ?? throw new HelixRuntimeException("Resume braucht eine YieldEnumerator-Instanz.");
-            return machine.ResumeGenerator(instanz);
+            return machine.ResumeGenerator(instance);
         });
     }
 

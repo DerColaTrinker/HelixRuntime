@@ -54,16 +54,16 @@ namespace System.Reflection
             {
                 if (!this.GetTypeName(i).StartsWith("__Closure_")) { sichtbar++; }
             }
-            TypeInfo[] liste = new TypeInfo[sichtbar];
-            int ziel = 0;
+            TypeInfo[] list = new TypeInfo[sichtbar];
+            int target = 0;
             for (int i = 0; i < this.GetTypeCount(); i++)
             {
                 string name = this.GetTypeName(i);
                 if (name.StartsWith("__Closure_")) { continue; }
-                liste[ziel] = this.FindType(name);
-                ziel++;
+                list[target] = this.FindType(name);
+                target++;
             }
-            return liste;
+            return list;
         }
     }
 }

@@ -11,10 +11,10 @@ public static class TypeFileReader
     private static List<AttributeEntry> ReadAttributes(BinaryReader reader)
     {
         int count = reader.ReadInt32();
-        var liste = new List<AttributeEntry>(count);
+        var list = new List<AttributeEntry>(count);
         for (int i = 0; i < count; i++)
         {
-            liste.Add(new AttributeEntry
+            list.Add(new AttributeEntry
             {
                 Name = reader.ReadString(),
                 Kind = reader.ReadByte(),
@@ -24,7 +24,7 @@ public static class TypeFileReader
                 StringValue = reader.ReadString(),
             });
         }
-        return liste;
+        return list;
     }
 
     /// <summary>Liest eine Typdefinition aus dem Stream.</summary>

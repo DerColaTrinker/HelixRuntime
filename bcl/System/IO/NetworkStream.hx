@@ -38,14 +38,14 @@ namespace System.IO
             throw new InvalidOperationException("In einem NetworkStream kann nicht gesucht werden.");
         }
 
-        public override int Read(byte[] puffer, int offset, int anzahl)
+        public override int Read(byte[] buffer, int offset, int count)
         {
-            return this.socket.Receive(puffer, offset, anzahl);
+            return this.socket.Receive(buffer, offset, count);
         }
 
-        public override void Write(byte[] puffer, int offset, int anzahl)
+        public override void Write(byte[] buffer, int offset, int count)
         {
-            this.socket.Send(puffer, offset, anzahl);
+            this.socket.Send(buffer, offset, count);
         }
 
         public override void Close()

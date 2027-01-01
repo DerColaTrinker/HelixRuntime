@@ -189,12 +189,12 @@ public sealed class ExpressionBinder
                 }
                 ctx.HasYield = true;
                 {
-                    var wertTyp = BindExpression(yieldReturn.Expression, ctx);
+                    var valueType = BindExpression(yieldReturn.Expression, ctx);
                     TypeSymbol? elementTyp = HelixBinder.ElementTypeOf(ctx.CurrentMethod.ReturnType);
-                    if (elementTyp != null && wertTyp.FullName != elementTyp.FullName)
+                    if (elementTyp != null && valueType.FullName != elementTyp.FullName)
                     {
                         _diag.Add(DiagnosticSeverity.Error, "HX2197",
-                            $"'yield return' liefert '{wertTyp.FullName}', der Iterator erwartet '{elementTyp.FullName}'.", statement.Span);
+                            $"'yield return' liefert '{valueType.FullName}', der Iterator erwartet '{elementTyp.FullName}'.", statement.Span);
                     }
                 }
                 break;
@@ -402,7 +402,7 @@ public sealed class ExpressionBinder
                 continue;
             }
 
-            TypeSymbol zielTyp;
+            TypeSymbol targetType;
             if (istVar)
             {
                 // Inferenz: der Initializer bestimmt den Typ.
@@ -426,21 +426,21 @@ public sealed class ExpressionBinder
                         "'var' kann aus 'null' keinen Typ ableiten — gib den Typ explizit an.", declarator.Span);
                     return;
                 }
-                zielTyp = abgeleitet;
+                targetType = abgeleitet;
             }
             else
             {
-                zielTyp = type!;
+                targetType = type!;
                 if (declarator.Initializer != null)
                 {
                     var initType = BindExpression(declarator.Initializer, ctx);
-                    RequireConvertible(initType, zielTyp, declarator.Initializer, ctx,
-                        $"Der Wert kann nicht dem Typ '{zielTyp.FullName}' zugewiesen werden.");
+                    RequireConvertible(initType, targetType, declarator.Initializer, ctx,
+                        $"Der Wert kann nicht dem Typ '{targetType.FullName}' zugewiesen werden.");
                 }
             }
 
             var slot = ctx.NextSlot++;
-            var symbol = new LocalSymbol(declarator.Name, zielTyp, slot);
+            var symbol = new LocalSymbol(declarator.Name, targetType, slot);
             ctx.DeclareLocal(symbol);
             declarator.BoundSymbol = symbol;
         }
@@ -606,12 +606,12 @@ public sealed class ExpressionBinder
         // behandelt, bevor diese Stelle erreicht wird).
         if (ctx.HasThis)
         {
-            var instanzMethode = ctx.CurrentType.GetMethodCandidates(identifier.Name)
+            var instanceMethod = ctx.CurrentType.GetMethodCandidates(identifier.Name)
                 .FirstOrDefault(m => !m.IsStatic && CheckAccess(m, ctx, identifier.Span));
-            if (instanzMethode != null)
+            if (instanceMethod != null)
             {
-                identifier.BoundSymbol = instanzMethode;
-                return instanzMethode.ReturnType;
+                identifier.BoundSymbol = instanceMethod;
+                return instanceMethod.ReturnType;
             }
         }
         var eigeneStatisch = ctx.CurrentType.GetMethodCandidates(identifier.Name)
@@ -705,7 +705,7 @@ public sealed class ExpressionBinder
                     $"Der Operator '-' braucht einen numerischen Operanden (ist '{operandType.FullName}').", unary.Span);
                 return _binder.IntType;
             case UnaryOperatorKind.Tilde:
-                // ~x dreht alle Bits um. long bleibt long, alles Ganzzahlige wird int.
+                // ~x dreht alle Bits um. long bleibt long, all Ganzzahlige wird int.
                 if (operandType.Primitive == HelixPrimitiveKind.Long) return _binder.LongType;
                 if (operandType.Primitive is HelixPrimitiveKind.Int or HelixPrimitiveKind.Byte
                     or HelixPrimitiveKind.Char)
@@ -745,9 +745,9 @@ public sealed class ExpressionBinder
                 // Überladene Operatoren haben Vorrang (wie in C#).
                 if (left.IsClass || right.IsClass)
                 {
-                    var vergleichsOp = ResolveOperatorOptional(binary, left, right, ctx,
+                    var compareOp = ResolveOperatorOptional(binary, left, right, ctx,
                         binary.Op == BinaryOperatorKind.Eq ? "op_Equality" : "op_Inequality");
-                    if (vergleichsOp != null) return _binder.BoolType;
+                    if (compareOp != null) return _binder.BoolType;
                 }
                 if (IsComparable(left, right)) return _binder.BoolType;
                 _diag.Add(DiagnosticSeverity.Error, "HX2072",
@@ -1171,7 +1171,7 @@ public sealed class ExpressionBinder
         // Fall A: Aufruf über Member-Zugriff (z. B. obj.Methode() oder Typ.Methode()).
         if (receiver is MemberAccessExpressionSyntax memberAccess)
         {
-            var receiverType = BindMemberAccess(memberAccess, ctx, allowMethod: true);
+            var accessedType = BindMemberAccess(memberAccess, ctx, allowMethod: true);
 
             // Der Zugriff hat sich als punktierter Typname aufgelöst (z. B. System.Console).
             if (memberAccess.BoundSymbol is TypeSymbol typeFromDotted)
@@ -1214,14 +1214,14 @@ public sealed class ExpressionBinder
                 // mit demselben Namen darf trotzdem greifen ("liste.Count()"
                 // gegen die Count-Property, wie in C#).
                 var (extNs2, extUsings2) = _binder.GetFileScopeForContext(ctx);
-                var empfangsTyp2 = memberAccess.Receiver.BoundType;
-                if (empfangsTyp2 != null)
+                var receiverType2 = memberAccess.Receiver.BoundType;
+                if (receiverType2 != null)
                 {
-                    var extMethode2 = _binder.FindExtensionMethod(empfangsTyp2, memberAccess.MemberName,
+                    var extMethod2 = _binder.FindExtensionMethod(receiverType2, memberAccess.MemberName,
                         extNs2, extUsings2, out var extMap2);
-                    if (extMethode2 != null)
+                    if (extMethod2 != null)
                     {
-                        memberAccess.BoundSymbol = extMethode2;
+                        memberAccess.BoundSymbol = extMethod2;
                         memberAccess.BoundViaExtension = true;
                         memberAccess.BoundExtensionMap = extMap2;
                         if (!invocation.ExtensionReceiverInserted)
@@ -1229,7 +1229,7 @@ public sealed class ExpressionBinder
                             invocation.ExtensionReceiverInserted = true;
                             invocation.Arguments.Insert(0, memberAccess.Receiver);
                         }
-                        ResolveOverloadAndSet(invocation, extMethode2, ctx, extMap2);
+                        ResolveOverloadAndSet(invocation, extMethod2, ctx, extMap2);
                         return invocation.BoundType;
                     }
                 }
@@ -1240,7 +1240,7 @@ public sealed class ExpressionBinder
 
             _diag.Add(DiagnosticSeverity.Error, "HX2090",
                 $"'{memberAccess.MemberName}' ist keine Methode.", invocation.Span);
-            return receiverType;
+            return accessedType;
         }
 
         // Fall B: Statischer Aufruf über einen Typnamen oder Methoden der eigenen Klasse.
@@ -1329,13 +1329,13 @@ public sealed class ExpressionBinder
         }
 
         // Fall C: Delegat-Aufruf über einen Ausdruck ("liste[0](7, 1)").
-        var empfangsTyp = BindExpression(receiver, ctx);
-        if (empfangsTyp.IsDelegateType)
+        var receiverType = BindExpression(receiver, ctx);
+        if (receiverType.IsDelegateType)
         {
-            var invokeAusdruck = FindInvokeSignature(empfangsTyp);
-            if (invokeAusdruck != null)
+            var invokeExpression = FindInvokeSignature(receiverType);
+            if (invokeExpression != null)
             {
-                ResolveOverloadAndSet(invocation, invokeAusdruck, ctx);
+                ResolveOverloadAndSet(invocation, invokeExpression, ctx);
                 return invocation.BoundType;
             }
         }
@@ -1346,7 +1346,7 @@ public sealed class ExpressionBinder
     }
 
     private void ResolveOverloadAndSet(InvocationExpressionSyntax invocation, MethodSymbol primary, BindingContext ctx,
-        Dictionary<string, TypeSymbol>? klassenMap = null)
+        Dictionary<string, TypeSymbol>? classMap = null)
     {
         // Alle Überladungen desselben Namens sammeln (in der Besitzerklasse beginnend).
         var owner = primary.Owner;
@@ -1357,9 +1357,9 @@ public sealed class ExpressionBinder
         // Extension-Aufruf mit generischer extension-Klasse: die Kandidaten
         // mit der Empfänger-Map substituieren (T -> int), bevor die
         // Überladungsprüfung die Signaturen vergleicht.
-        if (klassenMap != null && klassenMap.Count > 0)
+        if (classMap != null && classMap.Count > 0)
         {
-            candidates = candidates.Select(m => _binder.SubstituteReceiverArgs(m, klassenMap)).ToList();
+            candidates = candidates.Select(m => _binder.SubstituteReceiverArgs(m, classMap)).ToList();
         }
 
         var argTypes = invocation.Arguments.Select(a => BindExpression(a, ctx)).ToList();
@@ -1393,9 +1393,9 @@ public sealed class ExpressionBinder
             {
                 var param = kandidat.Parameters[i];
                 var arg = invocation.Arguments[i];
-                if (param.Type.IsDelegateType && arg.BoundSymbol is MethodSymbol gruppe)
+                if (param.Type.IsDelegateType && arg.BoundSymbol is MethodSymbol group)
                 {
-                    ConvertMethodGroup(arg, gruppe, param.Type);
+                    ConvertMethodGroup(arg, group, param.Type);
                 }
                 else if (IsExpressionTreeType(param.Type) && arg is LambdaExpressionSyntax treeLambda
                          && !treeLambda.BoundAsDelegate && !treeLambda.BoundAsExpressionTree)
@@ -1466,10 +1466,10 @@ public sealed class ExpressionBinder
     /// (ein Parameter vom Typ T und ein int-Argument -> T = int).
     /// </summary>
     private Dictionary<string, TypeSymbol>? DetermineTypeArguments(
-        InvocationExpressionSyntax invocation, MethodSymbol methode, List<TypeSymbol> argTypes, BindingContext ctx)
+        InvocationExpressionSyntax invocation, MethodSymbol method, List<TypeSymbol> argTypes, BindingContext ctx)
     {
         var map = new Dictionary<string, TypeSymbol>();
-        var typparams = methode.TypeParameters;
+        var typparams = method.TypeParameters;
 
         // 1) Explizite Typargumente.
         if (invocation.TypeArguments.Count > 0)
@@ -1477,7 +1477,7 @@ public sealed class ExpressionBinder
             if (invocation.TypeArguments.Count != typparams.Count)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2153",
-                    $"Die generische Methode '{methode.Name}' erwartet {typparams.Count} Typargument(e), aber {invocation.TypeArguments.Count} wurden angegeben.",
+                    $"Die generische Methode '{method.Name}' erwartet {typparams.Count} Typargument(e), aber {invocation.TypeArguments.Count} wurden angegeben.",
                     invocation.Span);
                 return null;
             }
@@ -1495,10 +1495,10 @@ public sealed class ExpressionBinder
         // (rekursiv: direkt, über Arrays und generische Instanzen; Typparameter
         // der UMGEBUNG fließen mit — "Sammle<E>(quelle)" mit Quelle
         // "IEnumerable<T>" bindet E an den Klassen-Typparameter T).
-        int n = Math.Min(methode.Parameters.Count, argTypes.Count);
+        int n = Math.Min(method.Parameters.Count, argTypes.Count);
         for (int i = 0; i < n; i++)
         {
-            if (!Unify(methode.Parameters[i].Type, argTypes[i], map, invocation))
+            if (!Unify(method.Parameters[i].Type, argTypes[i], map, invocation))
             {
                 return null;
             }
@@ -1510,7 +1510,7 @@ public sealed class ExpressionBinder
             if (!map.ContainsKey(tp))
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2155",
-                    $"Das Typargument '{tp}' der generischen Methode '{methode.Name}' konnte nicht abgeleitet werden – bitte explizit angeben: {methode.Name}<{string.Join(", ", typparams)}>(...).",
+                    $"Das Typargument '{tp}' der generischen Methode '{method.Name}' konnte nicht abgeleitet werden – bitte explizit angeben: {method.Name}<{string.Join(", ", typparams)}>(...).",
                     invocation.Span);
                 return null;
             }
@@ -1530,10 +1530,10 @@ public sealed class ExpressionBinder
         // umgebenden generischen Klasse (die fließen mit).
         if (paramTyp.IsTypeParameter)
         {
-            if (map.TryGetValue(paramTyp.FullName, out var vorhanden) && vorhanden.FullName != argTyp.FullName)
+            if (map.TryGetValue(paramTyp.FullName, out var existing) && existing.FullName != argTyp.FullName)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2154",
-                    $"Das Typargument '{paramTyp.FullName}' ist widersprüchlich: '{vorhanden.FullName}' und '{argTyp.FullName}'.",
+                    $"Das Typargument '{paramTyp.FullName}' ist widersprüchlich: '{existing.FullName}' und '{argTyp.FullName}'.",
                     invocation.Span);
                 return false;
             }
@@ -1599,19 +1599,19 @@ public sealed class ExpressionBinder
     /// </summary>
     private MethodSymbol InstantiateGenericMethod(MethodSymbol definition, Dictionary<string, TypeSymbol> map)
     {
-        var instanz = new MethodSymbol(definition.Name,
+        var instance = new MethodSymbol(definition.Name,
             TypeSymbol.SubstituteType(definition.ReturnType, map), definition.Flags, definition.Owner, definition.Body);
         foreach (var param in definition.Parameters)
         {
-            instanz.Parameters.Add(new ParameterSymbol(param.Name, TypeSymbol.SubstituteType(param.Type, map))
+            instance.Parameters.Add(new ParameterSymbol(param.Name, TypeSymbol.SubstituteType(param.Type, map))
             {
                 Slot = param.Slot,
                 DefaultValue = param.DefaultValue,
             });
         }
-        instanz.IsParams = definition.IsParams;
-        instanz.GenericDefinition = definition; // für Methoden-Referenzen
-        return instanz;
+        instance.IsParams = definition.IsParams;
+        instance.GenericDefinition = definition; // für Methoden-Referenzen
+        return instance;
     }
 
     /// <summary>
@@ -1766,16 +1766,16 @@ public sealed class ExpressionBinder
                     node.Span);
                 return _binder.ObjectType;
             }
-            var objektTyp = _binder.ResolveWrittenName("System.Object", "", new List<string>());
-            if (objektTyp != null)
+            var objectType = _binder.ResolveWrittenName("System.Object", "", new List<string>());
+            if (objectType != null)
             {
-                var objektMember = objektTyp.GetMethodCandidates(node.MemberName)
+                var objectMember = objectType.GetMethodCandidates(node.MemberName)
                     .FirstOrDefault(m => !m.IsStatic && CheckAccess(m, ctx, node.Span));
-                if (objektMember != null)
+                if (objectMember != null)
                 {
-                    node.BoundSymbol = objektMember;
-                    node.BoundType = objektMember.ReturnType;
-                    return objektMember.ReturnType;
+                    node.BoundSymbol = objectMember;
+                    node.BoundType = objectMember.ReturnType;
+                    return objectMember.ReturnType;
                 }
             }
             _diag.Add(DiagnosticSeverity.Error, "HX2156",
@@ -2107,32 +2107,32 @@ public sealed class ExpressionBinder
     /// </summary>
     private TypeSymbol BindOutArgument(OutArgumentSyntax outArg, BindingContext ctx)
     {
-        LocalSymbol zielLocal;
-        TypeSymbol zielTyp;
+        LocalSymbol targetLocal;
+        TypeSymbol targetType;
         if (outArg.Name != null)
         {
             // Inline-Deklaration: "out int x".
-            var zielType = ResolveTypeInContext(outArg.Type!, ctx, outArg.Span);
-            if (zielType is null) return _binder.ObjectType;
+            var declaredType = ResolveTypeInContext(outArg.Type!, ctx, outArg.Span);
+            if (declaredType is null) return _binder.ObjectType;
             if (ctx.Locals.ContainsKey(outArg.Name))
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2059",
                     $"Die lokale Variable '{outArg.Name}' existiert bereits.", outArg.Span);
                 return _binder.ObjectType;
             }
-            var zielSlot = ctx.NextSlot++;
-            zielLocal = new LocalSymbol(outArg.Name, zielType, zielSlot);
-            ctx.DeclareLocal(zielLocal);
-            zielTyp = zielType;
+            var targetSlot = ctx.NextSlot++;
+            targetLocal = new LocalSymbol(outArg.Name, declaredType, targetSlot);
+            ctx.DeclareLocal(targetLocal);
+            targetType = declaredType;
         }
         else
         {
             // Bestehende Variable: "out x".
-            var ausdruckTyp = BindExpression(outArg.Value!, ctx);
+            var expressionType = BindExpression(outArg.Value!, ctx);
             if (outArg.Value is IdentifierExpressionSyntax ident && ident.BoundSymbol is LocalSymbol bestehend)
             {
-                zielLocal = bestehend;
-                zielTyp = bestehend.Type;
+                targetLocal = bestehend;
+                targetType = bestehend.Type;
             }
             else
             {
@@ -2143,7 +2143,7 @@ public sealed class ExpressionBinder
         }
 
         var (ns, usings) = _binder.GetFileScopeForContext(ctx);
-        var boxTyp = _binder.ResolveWrittenName("System.OutRef<" + zielTyp.FullName + ">", ns, usings);
+        var boxTyp = _binder.ResolveWrittenName("System.OutRef<" + targetType.FullName + ">", ns, usings);
         if (boxTyp is null)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2194",
@@ -2151,10 +2151,10 @@ public sealed class ExpressionBinder
             return _binder.ObjectType;
         }
         var boxSlot = ctx.NextSlot++;
-        var boxLocal = new LocalSymbol("__out_" + zielLocal.Name, boxTyp, boxSlot);
+        var boxLocal = new LocalSymbol("__out_" + targetLocal.Name, boxTyp, boxSlot);
         ctx.DeclareLocal(boxLocal);
         outArg.BoundTempSymbol = boxLocal;
-        outArg.BoundTargetSymbol = zielLocal;
+        outArg.BoundTargetSymbol = targetLocal;
         outArg.BoundValueField = boxTyp.Fields.FirstOrDefault(f => f.Name == "value");
         return boxTyp;
     }
@@ -2235,7 +2235,7 @@ public sealed class ExpressionBinder
         var (ns, usings) = _binder.GetFileScopeForContext(outerContext);
         for (int i = 0; i < lambda.Parameters.Count; i++)
         {
-            var zielTyp = invoke.Parameters[i].Type;
+            var targetType = invoke.Parameters[i].Type;
             var gesch = lambda.Parameters[i];
             if (gesch.TypeName != null)
             {
@@ -2246,15 +2246,15 @@ public sealed class ExpressionBinder
                         $"Der Typ '{gesch.TypeName}' wurde nicht gefunden.", gesch.Span);
                     return;
                 }
-                if (geschrieben.FullName != zielTyp.FullName)
+                if (geschrieben.FullName != targetType.FullName)
                 {
                     _diag.Add(DiagnosticSeverity.Error, "HX2166",
-                        $"Der Lambda-Parameter '{gesch.Name}' hat den Typ '{geschrieben.FullName}', der Delegat erwartet '{zielTyp.FullName}'.",
+                        $"Der Lambda-Parameter '{gesch.Name}' hat den Typ '{geschrieben.FullName}', der Delegat erwartet '{targetType.FullName}'.",
                         gesch.Span);
                     return;
                 }
             }
-            parameter.Add(new ParameterSymbol(gesch.Name, zielTyp));
+            parameter.Add(new ParameterSymbol(gesch.Name, targetType));
         }
 
         // Versteckte Methode: IMMER Instanz-Methode auf der Display-Klasse
@@ -2262,7 +2262,7 @@ public sealed class ExpressionBinder
         // leere Display-Instanz — korrekt und einheitlich; die Optimierung
         // (statisch ohne Capture) bleibt späterem Feinschliff vorbehalten.
         var block = new BlockSyntax { Span = lambda.Span };
-        _lambdaNummer++;
+        _lambdaCounter++;
 
         // this der Umgebung erfassen, falls vorhanden (wie in .NET):
         // implizite this-Zugriffe im Lambda laufen über das Display-Feld.
@@ -2284,9 +2284,9 @@ public sealed class ExpressionBinder
             display = _binder.EnsureClosure(outerContext.CurrentMethod);
         }
 
-        var methode = new MethodSymbol("<Lambda>" + _lambdaNummer, invoke.ReturnType,
+        var method = new MethodSymbol("<Lambda>" + _lambdaCounter, invoke.ReturnType,
             MemberFlags.Public, display, block);
-        methode.ClosureThisField = closureThisField;
+        method.ClosureThisField = closureThisField;
 
         // Capture-Vorrat: alle Variablen der Umgebung als erfassbare
         // Referenzen vorbereiten. Was der Körper TATSÄCHLICH benutzt,
@@ -2295,7 +2295,7 @@ public sealed class ExpressionBinder
         var ctx = new BindingContext
         {
             CurrentType = outerContext.CurrentType,   // Member-Auflösung bleibt im umgebenden Typ
-            CurrentMethod = methode,
+            CurrentMethod = method,
             ClosureThisField = closureThisField,
             ClosureType = display,
             InLambdaBody = true,
@@ -2303,7 +2303,7 @@ public sealed class ExpressionBinder
         for (int i = 0; i < parameter.Count; i++)
         {
             parameter[i].Slot = i + 1; // Instanz-Methode: this = Slot 0
-            methode.Parameters.Add(parameter[i]);
+            method.Parameters.Add(parameter[i]);
             ctx.DeclareLocal(new LocalSymbol(parameter[i].Name, parameter[i].Type, parameter[i].Slot) { IsParameter = true });
         }
 
@@ -2322,7 +2322,7 @@ public sealed class ExpressionBinder
 
         ctx.NextSlot = parameter.Count + 1;
 
-        int diagVorher = _diag.Items.Count;
+        int diagBefore = _diag.Items.Count;
 
         if (lambda.BlockBody != null)
         {
@@ -2340,7 +2340,7 @@ public sealed class ExpressionBinder
         }
         else
         {
-            var wertTyp = BindExpression(lambda.ExpressionBody!, ctx);
+            var valueType = BindExpression(lambda.ExpressionBody!, ctx);
             if (invoke.ReturnType.Primitive == HelixPrimitiveKind.Void)
             {
                 // Ausdruck als Anweisung ausführen (bei Wert-Ausdrücken
@@ -2350,7 +2350,7 @@ public sealed class ExpressionBinder
             }
             else
             {
-                RequireConvertible(wertTyp, invoke.ReturnType, lambda.ExpressionBody!, ctx,
+                RequireConvertible(valueType, invoke.ReturnType, lambda.ExpressionBody!, ctx,
                     "Der Lambda-Rückgabewert passt nicht zum Delegat.");
                 block.Statements.Add(new ReturnStatementSyntax(lambda.ExpressionBody, lambda.Span));
             }
@@ -2370,14 +2370,14 @@ public sealed class ExpressionBinder
             capture.CapturedField = _binder.CaptureVariable(display, outerContext.CurrentMethod, original!);
         }
 
-        methode.TotalLocalSlots = ctx.NextSlot;
-        display.Methods.Add(methode);
+        method.TotalLocalSlots = ctx.NextSlot;
+        display.Methods.Add(method);
         lambda.BoundAsDelegate = true;
-        lambda.BoundSymbol = new DelegateConversionSymbol(methode, delegatTyp, implicitThis: false);
+        lambda.BoundSymbol = new DelegateConversionSymbol(method, delegatTyp, implicitThis: false);
         lambda.BoundType = delegatTyp;
     }
 
-    private int _lambdaNummer;
+    private int _lambdaCounter;
 
     private TypeSymbol BindNewObject(NewObjectExpressionSyntax node, BindingContext ctx)
     {
@@ -2515,9 +2515,9 @@ public sealed class ExpressionBinder
         }
 
         int cost = ConversionCost(sourceType, targetType);
-        bool enumUmwandlung = (sourceType.IsEnum && targetType.Primitive == HelixPrimitiveKind.Int)
+        bool enumConversion = (sourceType.IsEnum && targetType.Primitive == HelixPrimitiveKind.Int)
                            || (sourceType.Primitive == HelixPrimitiveKind.Int && targetType.IsEnum);
-        if (enumUmwandlung)
+        if (enumConversion)
         {
             // int <-> enum: immer explizit (wie in C#).
         }
@@ -2702,9 +2702,9 @@ public sealed class ExpressionBinder
 
         // Methodengruppe -> Delegat: "Vergleich v = Werkzeuge.Max;".
         // Die Signatur der Methode muss zum Delegatentyp passen.
-        if (to.IsDelegateType && expr.BoundSymbol is MethodSymbol gruppe)
+        if (to.IsDelegateType && expr.BoundSymbol is MethodSymbol group)
         {
-            ConvertMethodGroup(expr, gruppe, to);
+            ConvertMethodGroup(expr, group, to);
             return;
         }
 
@@ -2736,7 +2736,7 @@ public sealed class ExpressionBinder
     /// NewDelegate). Regeln wie in C#: Parameter kontravariant, Rückgabe
     /// kovariant.
     /// </summary>
-    private void ConvertMethodGroup(ExpressionSyntax expr, MethodSymbol gruppe, TypeSymbol delegatTyp)
+    private void ConvertMethodGroup(ExpressionSyntax expr, MethodSymbol group, TypeSymbol delegatTyp)
     {
         var invoke = FindInvokeSignature(delegatTyp);
         if (invoke == null)
@@ -2746,10 +2746,10 @@ public sealed class ExpressionBinder
             return;
         }
 
-        if (gruppe.Parameters.Count != invoke.Parameters.Count)
+        if (group.Parameters.Count != invoke.Parameters.Count)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                $"Die Methode '{gruppe.Name}' hat {gruppe.Parameters.Count} Parameter, der Delegat '{delegatTyp.FullName}' erwartet {invoke.Parameters.Count}.",
+                $"Die Methode '{group.Name}' hat {group.Parameters.Count} Parameter, der Delegat '{delegatTyp.FullName}' erwartet {invoke.Parameters.Count}.",
                 expr.Span);
             return;
         }
@@ -2758,10 +2758,10 @@ public sealed class ExpressionBinder
         // Delegat-Parametertypen müssen an die Methodenparameter passen.
         for (int i = 0; i < invoke.Parameters.Count; i++)
         {
-            if (ConversionCost(invoke.Parameters[i].Type, gruppe.Parameters[i].Type) < 0)
+            if (ConversionCost(invoke.Parameters[i].Type, group.Parameters[i].Type) < 0)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                    $"Parameter {i + 1}: '{invoke.Parameters[i].Type.FullName}' passt nicht zu '{gruppe.Parameters[i].Type.FullName}' (Delegat '{delegatTyp.FullName}').",
+                    $"Parameter {i + 1}: '{invoke.Parameters[i].Type.FullName}' passt nicht zu '{group.Parameters[i].Type.FullName}' (Delegat '{delegatTyp.FullName}').",
                     expr.Span);
                 return;
             }
@@ -2769,24 +2769,24 @@ public sealed class ExpressionBinder
 
         // Rückgabe: die Methode liefert an den Delegat -> muss passend sein.
         if (invoke.ReturnType.Primitive != HelixPrimitiveKind.Void
-            && gruppe.ReturnType.Primitive == HelixPrimitiveKind.Void)
+            && group.ReturnType.Primitive == HelixPrimitiveKind.Void)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                $"Die Methode '{gruppe.Name}' liefert kein Ergebnis, der Delegat '{delegatTyp.FullName}' erwartet '{invoke.ReturnType.FullName}'.",
+                $"Die Methode '{group.Name}' liefert kein Ergebnis, der Delegat '{delegatTyp.FullName}' erwartet '{invoke.ReturnType.FullName}'.",
                 expr.Span);
             return;
         }
         if (invoke.ReturnType.Primitive != HelixPrimitiveKind.Void
-            && ConversionCost(gruppe.ReturnType, invoke.ReturnType) < 0)
+            && ConversionCost(group.ReturnType, invoke.ReturnType) < 0)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                $"Die Rückgabe '{gruppe.ReturnType.FullName}' passt nicht zu '{invoke.ReturnType.FullName}' (Delegat '{delegatTyp.FullName}').",
+                $"Die Rückgabe '{group.ReturnType.FullName}' passt nicht zu '{invoke.ReturnType.FullName}' (Delegat '{delegatTyp.FullName}').",
                 expr.Span);
             return;
         }
 
-        bool implizitThis = expr is IdentifierExpressionSyntax && !gruppe.IsStatic;
-        expr.BoundSymbol = new DelegateConversionSymbol(gruppe, delegatTyp, implizitThis);
+        bool implizitThis = expr is IdentifierExpressionSyntax && !group.IsStatic;
+        expr.BoundSymbol = new DelegateConversionSymbol(group, delegatTyp, implizitThis);
         expr.BoundType = delegatTyp; // für Kostenrechnung/Überladungsprüfung
     }
 

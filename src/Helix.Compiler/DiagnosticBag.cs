@@ -64,32 +64,32 @@ public sealed class DiagnosticBag
     /// </summary>
     public IEnumerable<string> FormatAllWithSource(IReadOnlyList<SourceText> sources)
     {
-        var quelleNachPfad = new Dictionary<string, SourceText>();
+        var sourceAfterPath = new Dictionary<string, SourceText>();
         foreach (var source in sources)
         {
-            quelleNachPfad[source.Path] = source;
+            sourceAfterPath[source.Path] = source;
         }
 
         foreach (var diag in _items.OrderBy(d => d.File).ThenBy(d => d.Line).ThenBy(d => d.Column))
         {
             yield return diag.Format();
 
-            if (!quelleNachPfad.TryGetValue(diag.File, out var source)) continue;
+            if (!sourceAfterPath.TryGetValue(diag.File, out var source)) continue;
             if (diag.Line < 1 || diag.Line > source.LineCount) continue;
 
-            string zeilenText = source.GetLineText(diag.Line);
-            if (string.IsNullOrWhiteSpace(zeilenText)) continue;
+            string lineText = source.GetLineText(diag.Line);
+            if (string.IsNullOrWhiteSpace(lineText)) continue;
 
             // Die Quellzeile mit 4 Leerzeichen Einzug.
             yield return "";
-            yield return "    " + zeilenText;
+            yield return "    " + lineText;
 
             // Caret-Zeile: ^ unter dem Fehlerbereich.
             int spalte = Math.Max(0, diag.Column - 1);
-            int laenge = Math.Max(1, Math.Min(zeilenText.Length - spalte, diag.Message.Length > 20 ? 10 : diag.Message.Length));
+            int length = Math.Max(1, Math.Min(lineText.Length - spalte, diag.Message.Length > 20 ? 10 : diag.Message.Length));
             // Die Länge schätzen: so viele Zeichen wie sinnvoll markieren.
-            laenge = Math.Max(1, Math.Min(laenge, zeilenText.Length - spalte));
-            string caret = new string(' ', 4 + spalte) + new string('^', laenge);
+            length = Math.Max(1, Math.Min(length, lineText.Length - spalte));
+            string caret = new string(' ', 4 + spalte) + new string('^', length);
             yield return caret;
             yield return "";
         }

@@ -49,15 +49,15 @@ namespace System.UnitTest
                     bestanden = bestanden + 1;
                     Console.WriteLine("  ✓ " + this.names[i]);
                 }
-                catch (AssertionException fehl)
+                catch (AssertionException failure)
                 {
                     fehlgeschlagen = fehlgeschlagen + 1;
-                    Console.WriteLine("  ✗ " + this.names[i] + " — " + fehl.Message);
+                    Console.WriteLine("  ✗ " + this.names[i] + " — " + failure.Message);
                 }
-                catch (Exception anderer)
+                catch (Exception other)
                 {
                     fehlgeschlagen = fehlgeschlagen + 1;
-                    Console.WriteLine("  ✗ " + this.names[i] + " — Ausnahme: " + anderer.Message);
+                    Console.WriteLine("  ✗ " + this.names[i] + " — Ausnahme: " + other.Message);
                 }
             }
             Console.WriteLine("");

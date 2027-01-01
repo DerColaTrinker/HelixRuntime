@@ -11,7 +11,7 @@ namespace System.UnitTest
         /// Prüft, dass die Methode mindestens einmal gerufen wurde.
         public static void Called(List<string> log, string method)
         {
-            if (AnzahlAufrufe(log, method) == 0)
+            if (callCount(log, method) == 0)
             {
                 throw new AssertionException("Die Methode '" + method + "' wurde nie gerufen.");
             }
@@ -20,7 +20,7 @@ namespace System.UnitTest
         /// Prüft, dass die Methode genau "expected"-mal gerufen wurde.
         public static void CallCount(List<string> log, string method, int expected)
         {
-            int tatsächlich = AnzahlAufrufe(log, method);
+            int tatsächlich = callCount(log, method);
             if (tatsächlich != expected)
             {
                 throw new AssertionException("Die Methode '" + method + "' wurde " + tatsächlich
@@ -31,21 +31,21 @@ namespace System.UnitTest
         /// Prüft, dass die Methode NIEMALS gerufen wurde.
         public static void Never(List<string> log, string method)
         {
-            if (AnzahlAufrufe(log, method) > 0)
+            if (callCount(log, method) > 0)
             {
                 throw new AssertionException("Die Methode '" + method + "' sollte nie gerufen werden.");
             }
         }
 
         /// Zählt die Protokoll-Einträge einer Methode ("Methode(" beginnt).
-        private static int AnzahlAufrufe(List<string> log, string method)
+        private static int callCount(List<string> log, string method)
         {
-            int anzahl = 0;
+            int count = 0;
             for (int i = 0; i < log.Count; i++)
             {
-                if (log[i].StartsWith(method + "(")) { anzahl = anzahl + 1; }
+                if (log[i].StartsWith(method + "(")) { count = count + 1; }
             }
-            return anzahl;
+            return count;
         }
     }
 }

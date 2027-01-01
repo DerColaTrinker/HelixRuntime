@@ -5,13 +5,13 @@ namespace System.IO
     public static class File
     {
         /// Öffnet eine Datei zum Lesen (als FileStream; immer mit using verwenden).
-        public static extern FileStream OpenRead(string pfad);
+        public static extern FileStream OpenRead(string path);
 
         /// Öffnet/erstellt eine Datei zum Schreiben (Inhalt wird ersetzt).
-        public static extern FileStream OpenWrite(string pfad);
+        public static extern FileStream OpenWrite(string path);
 
         /// Öffnet eine Datei zum Anhängen (neue Daten landen am Ende).
-        public static extern FileStream OpenAppend(string pfad);
+        public static extern FileStream OpenAppend(string path);
 
         // Liest den gesamten Inhalt einer Textdatei.
         public static extern string ReadAllText(string path);

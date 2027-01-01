@@ -71,15 +71,15 @@ public sealed class HelixParser
     {
         int offset = 0;
         if (Peek(offset).Kind != HelixTokenKind.LParen) return false;
-        int tiefe = 0;
+        int depth = 0;
         while (true)
         {
             var kind = Peek(offset).Kind;
-            if (kind == HelixTokenKind.LParen) tiefe++;
+            if (kind == HelixTokenKind.LParen) depth++;
             else if (kind == HelixTokenKind.RParen)
             {
-                tiefe--;
-                if (tiefe == 0) { offset++; break; }
+                depth--;
+                if (depth == 0) { offset++; break; }
             }
             else if (kind == HelixTokenKind.EndOfFile) return false;
             offset++;
@@ -166,7 +166,7 @@ public sealed class HelixParser
     /// Parst Attribut-Sektionen: "[Test]", "[Ignore(\"Grund\")]", auch
     /// mehrere kommasepariert in einer Klammer und mehrere Sektionen hintereinander.
     /// </summary>
-    private void ParseAttributeSections(List<AttributeSyntax> ziel)
+    private void ParseAttributeSections(List<AttributeSyntax> target)
     {
         while (Current.Kind == HelixTokenKind.LBracket)
         {
@@ -184,7 +184,7 @@ public sealed class HelixParser
                     }
                     Expect(HelixTokenKind.RParen);
                 }
-                ziel.Add(attribut);
+                target.Add(attribut);
                 if (Current.Kind == HelixTokenKind.Comma) { Advance(); continue; }
                 break;
             }
@@ -197,15 +197,15 @@ public sealed class HelixParser
     {
         while (Peek(offset).Kind == HelixTokenKind.LBracket)
         {
-            int tiefe = 0;
+            int depth = 0;
             while (true)
             {
                 var k = Peek(offset).Kind;
-                if (k == HelixTokenKind.LBracket) tiefe++;
+                if (k == HelixTokenKind.LBracket) depth++;
                 else if (k == HelixTokenKind.RBracket)
                 {
-                    tiefe--;
-                    if (tiefe == 0) { offset++; break; }
+                    depth--;
+                    if (depth == 0) { offset++; break; }
                 }
                 else if (k == HelixTokenKind.EndOfFile) return offset;
                 offset++;
@@ -222,7 +222,7 @@ public sealed class HelixParser
     private bool IsTypeArgumentList()
     {
         int gesichert = _index;
-        int diagAnzahl = _diagnostics.Items.Count;
+        int diagCount = _diagnostics.Items.Count;
         try
         {
             Advance(); // <
@@ -242,7 +242,7 @@ public sealed class HelixParser
         {
             _index = gesichert; // Backtracking: Parserstand restaurieren
             // Beim Scheitern erzeugte Diagnosen verwerfen (Lookahead darf nichts melden).
-            if (_diagnostics.Items.Count > diagAnzahl) _diagnostics.RemoveFrom(diagAnzahl);
+            if (_diagnostics.Items.Count > diagCount) _diagnostics.RemoveFrom(diagCount);
         }
     }
 
@@ -254,7 +254,7 @@ public sealed class HelixParser
     }
 
     /// <summary>
-    /// Parst einen interpolierten String $"Text {ausdruck} mehr" und baut ihn
+    /// Parst einen interpolierten String $"Text {expression} mehr" und baut ihn
     /// als Verkettung aus String-Literalen und Teilausdrücken auf:
     ///   $"a {x} b"  ->  ("a" + x + " b")
     /// Die Konvertierung nicht-stringlicher Werte übernimmt die bestehende
@@ -266,7 +266,7 @@ public sealed class HelixParser
         var parts = Current.InterpolatedParts!;
         Advance();
 
-        ExpressionSyntax? ergebnis = null;
+        ExpressionSyntax? result = null;
         foreach (var part in parts)
         {
             ExpressionSyntax stueck;
@@ -276,9 +276,9 @@ public sealed class HelixParser
                 var subDiag = new DiagnosticBag();
                 var subParser = new HelixParser(new SourceText(start.Span.File, part.Text), subDiag);
                 stueck = subParser.ParseExpressionForDebug();
-                foreach (var meldung in subDiag.Items)
+                foreach (var message in subDiag.Items)
                 {
-                    _diagnostics.Add(meldung.Severity, meldung.Code, meldung.Message, start.Span);
+                    _diagnostics.Add(message.Severity, message.Code, message.Message, start.Span);
                 }
             }
             else
@@ -286,13 +286,13 @@ public sealed class HelixParser
                 stueck = new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', part.Text, start.Span);
             }
 
-            ergebnis = ergebnis == null
+            result = result == null
                 ? stueck
-                : new BinaryExpressionSyntax(BinaryOperatorKind.Add, ergebnis, stueck, start.Span);
+                : new BinaryExpressionSyntax(BinaryOperatorKind.Add, result, stueck, start.Span);
         }
 
         // Leerer interpolierter String: $"" -> "".
-        return ergebnis ?? new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "", Span(start));
+        return result ?? new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "", Span(start));
     }
 
     // ------------------------------------------------------------------
@@ -401,10 +401,10 @@ public sealed class HelixParser
             unit.Classes.Add(d);
             return;
         }
-        var klasse = ParseClass();
-        klasse.Doc = topDoc;
-        klasse.Attributes.AddRange(attributeList);
-        unit.Classes.Add(klasse);
+        var classInfo = ParseClass();
+        classInfo.Doc = topDoc;
+        classInfo.Attributes.AddRange(attributeList);
+        unit.Classes.Add(classInfo);
     }
 
     /// <summary>Steht hier eine delegate-Deklaration?</summary>
@@ -686,10 +686,10 @@ public sealed class HelixParser
             ns.Nested.Add(nested);
             return;
         }
-        var klasse = ParseClass();
-        klasse.Doc = topDoc;
-        klasse.Attributes.AddRange(attributeList);
-        ns.Classes.Add(klasse);
+        var classInfo = ParseClass();
+        classInfo.Doc = topDoc;
+        classInfo.Attributes.AddRange(attributeList);
+        ns.Classes.Add(classInfo);
     }
 
     /// <summary>
@@ -702,15 +702,15 @@ public sealed class HelixParser
         int lt = written.IndexOf('<');
         if (lt < 0) return;
         string argsText = written[(lt + 1)..^1];
-        int tiefe = 0;
+        int depth = 0;
         int start = 0;
         for (int i = 0; i <= argsText.Length; i++)
         {
             if (i < argsText.Length)
             {
-                if (argsText[i] == '<') { tiefe++; continue; }
-                if (argsText[i] == '>') { tiefe--; continue; }
-                if (argsText[i] != ',' || tiefe > 0) { continue; }
+                if (argsText[i] == '<') { depth++; continue; }
+                if (argsText[i] == '>') { depth--; continue; }
+                if (argsText[i] != ',' || depth > 0) { continue; }
             }
             string arg = argsText[start..i].Trim();
             start = i + 1;
@@ -724,8 +724,8 @@ public sealed class HelixParser
             if (arg.EndsWith("[]")) { arg = arg[..^2]; }
             if (!into.Contains(arg) && arg.Length > 0 && (char.IsLetter(arg[0]) || arg[0] == '_'))
             {
-                bool allesOk = arg.All(c => char.IsLetterOrDigit(c) || c == '_');
-                if (allesOk) { into.Add(arg); }
+                bool allOk = arg.All(c => char.IsLetterOrDigit(c) || c == '_');
+                if (allOk) { into.Add(arg); }
             }
         }
     }
@@ -860,12 +860,12 @@ public sealed class HelixParser
             bool istImplicit = type.Name == "implicit";
             var rueckgabeTyp = ParseTypeSyntax();
             string konvName = istImplicit ? "op_Implicit" : "op_Explicit";
-            var konvMethode = ParseMethodRest(rueckgabeTyp,
+            var conversionMethod = ParseMethodRest(rueckgabeTyp,
                 new HelixToken(HelixTokenKind.Identifier, konvName, 0, "", Span(start)), start);
-            konvMethode.Doc = TakeDoc();
-            konvMethode.Attributes.AddRange(attributeList);
-            konvMethode.Modifiers.AddRange(modifiers);
-            classDecl.Members.Add(konvMethode);
+            conversionMethod.Doc = TakeDoc();
+            conversionMethod.Attributes.AddRange(attributeList);
+            conversionMethod.Modifiers.AddRange(modifiers);
+            classDecl.Members.Add(conversionMethod);
             return;
         }
 
@@ -1125,8 +1125,8 @@ public sealed class HelixParser
                     else
                     {
                         // Bestehende Variable: "out x".
-                        var ausdruck = ParseExpression();
-                        args.Add(new OutArgumentSyntax(isRef, null, null, ausdruck.Span) { Value = ausdruck });
+                        var expression = ParseExpression();
+                        args.Add(new OutArgumentSyntax(isRef, null, null, expression.Span) { Value = expression });
                     }
                 }
                 else
@@ -1179,22 +1179,22 @@ public sealed class HelixParser
         Expect(HelixTokenKind.Assign);
         var init = ParseExpression();
         Expect(HelixTokenKind.RParen);
-        var rumpf = ParseBlock();
+        var body = ParseBlock();
 
         // Deklaration: "Typ name = init;"
         var deklaration = new LocalDeclarationStatementSyntax(type, start.Span);
         deklaration.Declarators.Add(new VariableDeclaratorSyntax(name, init, start.Span));
 
         // finally { name.Close(); }
-        var closeAufruf = new InvocationExpressionSyntax(
+        var closeCall = new InvocationExpressionSyntax(
             new MemberAccessExpressionSyntax(
                 new IdentifierExpressionSyntax(name, start.Span), "Close", start.Span),
             start.Span);
         var finallyBlock = new BlockSyntax { Span = start.Span };
-        finallyBlock.Statements.Add(new ExpressionStatementSyntax(closeAufruf, start.Span));
+        finallyBlock.Statements.Add(new ExpressionStatementSyntax(closeCall, start.Span));
 
         // try { rumpf } finally { ... }
-        var tryStmt = new TryStatementSyntax(rumpf, start.Span);
+        var tryStmt = new TryStatementSyntax(body, start.Span);
         tryStmt.Finally = finallyBlock;
 
         // Äußerer Block: Deklaration + try/finally (name bleibt im Geltungsbereich).
@@ -1221,9 +1221,9 @@ public sealed class HelixParser
                 if (Current.Kind == HelixTokenKind.ReturnKw)
                 {
                     Advance();
-                    var yieldWert = ParseExpression();
+                    var yieldValue = ParseExpression();
                     Expect(HelixTokenKind.Semicolon);
-                    return new YieldReturnStatementSyntax { Expression = yieldWert, Span = start.Span };
+                    return new YieldReturnStatementSyntax { Expression = yieldValue, Span = start.Span };
                 }
                 if (Current.Kind == HelixTokenKind.BreakKw)
                 {
@@ -1608,8 +1608,8 @@ public sealed class HelixParser
             if (minPrecedence <= 1 && Current.Kind == HelixTokenKind.QuestionQuestion)
             {
                 Advance();
-                var rechts = ParseBinary(minPrecedence);
-                left = new BinaryExpressionSyntax(BinaryOperatorKind.NullCoalescing, left, rechts, left.Span);
+                var rightSide = ParseBinary(minPrecedence);
+                left = new BinaryExpressionSyntax(BinaryOperatorKind.NullCoalescing, left, rightSide, left.Span);
                 continue;
             }
 
@@ -1620,11 +1620,11 @@ public sealed class HelixParser
                 && ((Current.Kind == HelixTokenKind.Lt && Peek(1).Kind == HelixTokenKind.Lt)
                     || (Current.Kind == HelixTokenKind.Gt && Peek(1).Kind == HelixTokenKind.Gt)))
             {
-                bool links = Current.Kind == HelixTokenKind.Lt;
+                bool isLeftShift = Current.Kind == HelixTokenKind.Lt;
                 Advance();
                 Advance();
                 var shiftRight = ParseBinary(9); // linksassoziativ
-                left = new BinaryExpressionSyntax(links ? BinaryOperatorKind.Shl : BinaryOperatorKind.Shr,
+                left = new BinaryExpressionSyntax(isLeftShift ? BinaryOperatorKind.Shl : BinaryOperatorKind.Shr,
                     left, shiftRight, left.Span);
                 continue;
             }
@@ -2023,7 +2023,7 @@ public sealed class HelixParser
             offset += 2;
         }
         // Optional generische Argumente "<...>".
-        offset = UeberspringeGenerics(offset);
+        offset = SkipGenerics(offset);
         // Optionaler Array-Suffix "[]".
         if (Peek(offset).Kind == HelixTokenKind.LBracket && Peek(offset + 1).Kind == HelixTokenKind.RBracket)
         {
@@ -2038,18 +2038,18 @@ public sealed class HelixParser
     }
 
     /// <summary>Überspringt eine generische Argumentliste "&lt;...&gt;" im Tokenstrom (Lookahead).</summary>
-    private int UeberspringeGenerics(int offset)
+    private int SkipGenerics(int offset)
     {
         if (Peek(offset).Kind != HelixTokenKind.Lt) return offset;
-        int tiefe = 0;
+        int depth = 0;
         while (Peek(offset).Kind != HelixTokenKind.EndOfFile)
         {
             var kind = Peek(offset).Kind;
-            if (kind == HelixTokenKind.Lt) tiefe++;
+            if (kind == HelixTokenKind.Lt) depth++;
             else if (kind == HelixTokenKind.Gt)
             {
-                tiefe--;
-                if (tiefe == 0) return offset + 1;
+                depth--;
+                if (depth == 0) return offset + 1;
             }
             offset++;
         }

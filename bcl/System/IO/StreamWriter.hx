@@ -3,22 +3,22 @@ namespace System.IO
 {
     public abstract class StreamWriter
     {
-        protected Stream basis;
+        protected Stream baseStream;
 
-        protected StreamWriter(Stream basis)
+        protected StreamWriter(Stream baseStream)
         {
-            this.basis = basis;
+            this.baseStream = baseStream;
         }
 
         // Der zugrunde liegende Stream.
-        public Stream BasisStream
+        public Stream BaseStream
         {
-            get { return this.basis; }
+            get { return this.baseStream; }
         }
 
         public virtual void Close()
         {
-            this.basis.Close();
+            this.baseStream.Close();
         }
     }
 }

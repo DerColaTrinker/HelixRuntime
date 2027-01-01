@@ -18,40 +18,40 @@ namespace System.IO
 
         public override bool CanRead
         {
-            get { return this.Kann("CanRead"); }
+            get { return this.CanDo("CanRead"); }
         }
 
         public override bool CanWrite
         {
-            get { return this.Kann("CanWrite"); }
+            get { return this.CanDo("CanWrite"); }
         }
 
         public override bool CanSeek { get { return true; } }
 
         public override long Length
         {
-            get { return this.LängeHolen(); }
+            get { return this.GetLength(); }
         }
 
         public override long Position
         {
-            get { return this.PositionHolen(); }
+            get { return this.GetPosition(); }
             set { this.Seek(value); }
         }
 
-        public override int Read(byte[] puffer, int offset, int anzahl)
+        public override int Read(byte[] buffer, int offset, int count)
         {
-            return this.LesenBytes(puffer, offset, anzahl);
+            return this.ReadBytes(buffer, offset, count);
         }
 
-        public override void Write(byte[] puffer, int offset, int anzahl)
+        public override void Write(byte[] buffer, int offset, int count)
         {
-            this.SchreibenBytes(puffer, offset, anzahl);
+            this.WriteBytes(buffer, offset, count);
         }
 
         public override long Seek(long position)
         {
-            return this.PositionSetzen(position);
+            return this.SeekTo(position);
         }
 
         /// Schließt die Datei; danach sind weitere Lese-/Schreibzugriffe Fehler.
@@ -62,12 +62,12 @@ namespace System.IO
 
         // ---- Externe Brücken zu den Intrinsics ---------------------------
 
-        private extern bool Kann(string art);
-        private extern long LängeHolen();
-        private extern long PositionHolen();
-        private extern long PositionSetzen(long position);
-        private extern int LesenBytes(byte[] puffer, int offset, int anzahl);
-        private extern void SchreibenBytes(byte[] puffer, int offset, int anzahl);
+        private extern bool CanDo(string art);
+        private extern long GetLength();
+        private extern long GetPosition();
+        private extern long SeekTo(long position);
+        private extern int ReadBytes(byte[] buffer, int offset, int count);
+        private extern void WriteBytes(byte[] buffer, int offset, int count);
         private extern void HandleSchließen();
     }
 }

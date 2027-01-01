@@ -18,8 +18,8 @@ public static class DocCommand
 {
     public static int Run(CliArguments args)
     {
-        string? pfad = args.Positional.Count > 0 ? args.Positional[0] : null;
-        if (pfad == null || !File.Exists(pfad))
+        string? path = args.Positional.Count > 0 ? args.Positional[0] : null;
+        if (path == null || !File.Exists(path))
         {
             Console.Error.WriteLine("Verwendung: helix doc <archiv> [--out <datei.md>]");
             return 2;
@@ -27,10 +27,10 @@ public static class DocCommand
 
         // Ausgabe-Datei: --out oder <archivname>.md im aktuellen Ordner.
         string ausgabe = args.Option("out")
-            ?? Path.ChangeExtension(Path.GetFileName(pfad), ".md");
+            ?? Path.ChangeExtension(Path.GetFileName(path), ".md");
 
-        var fehler = new List<string>();
-        using var reader = new ArchiveReader(pfad);
+        var error = new List<string>();
+        using var reader = new ArchiveReader(path);
 
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("# " + reader.Manifest.Name);
@@ -41,7 +41,7 @@ public static class DocCommand
         sb.AppendLine();
 
         // Typen nach Namespace gruppieren (Präfix vor dem letzten Punkt).
-        var gruppen = new SortedDictionary<string, List<TypeDefinition>>(StringComparer.Ordinal);
+        var groups = new SortedDictionary<string, List<TypeDefinition>>(StringComparer.Ordinal);
         foreach (string typeName in reader.TypeNames)
         {
             if (IstGeneriert(typeName)) continue;
@@ -50,32 +50,32 @@ public static class DocCommand
             string ns = def.FullName.Contains('.')
                 ? def.FullName[..def.FullName.LastIndexOf('.')]
                 : "";
-            if (!gruppen.TryGetValue(ns, out var liste))
+            if (!groups.TryGetValue(ns, out var list))
             {
-                liste = new List<TypeDefinition>();
-                gruppen[ns] = liste;
+                list = new List<TypeDefinition>();
+                groups[ns] = list;
             }
-            liste.Add(def);
+            list.Add(def);
         }
 
-        if (gruppen.Count == 0)
+        if (groups.Count == 0)
         {
             Console.Error.WriteLine("Fehler: Das Archiv enthält keine dokumentierbaren Typen.");
             return 1;
         }
 
-        foreach (var gruppe in gruppen)
+        foreach (var group in groups)
         {
-            sb.AppendLine("## " + (gruppe.Key.Length == 0 ? "(global)" : gruppe.Key));
+            sb.AppendLine("## " + (group.Key.Length == 0 ? "(global)" : group.Key));
             sb.AppendLine();
-            foreach (var def in gruppe.Value.OrderBy(d => d.FullName, StringComparer.Ordinal))
+            foreach (var def in group.Value.OrderBy(d => d.FullName, StringComparer.Ordinal))
             {
                 DokumentiereTyp(sb, def);
             }
         }
 
         File.WriteAllText(ausgabe, sb.ToString());
-        Console.WriteLine($"Dokumentation erzeugt: {ausgabe} ({gruppen.Sum(g => g.Value.Count)} Typen)");
+        Console.WriteLine($"Dokumentation erzeugt: {ausgabe} ({groups.Sum(g => g.Value.Count)} Typen)");
         return 0;
     }
 
@@ -114,7 +114,7 @@ public static class DocCommand
         // Doku (///-Text, mehrere Zeilen erhalten)
         if (def.Doc.Length > 0)
         {
-            foreach (string zeile in def.Doc.Split('\n')) sb.AppendLine(zeile.Trim());
+            foreach (string line in def.Doc.Split('\n')) sb.AppendLine(line.Trim());
             sb.AppendLine();
         }
 
@@ -130,24 +130,24 @@ public static class DocCommand
         {
             foreach (var feld in def.Fields)
             {
-                string wert = feld.Constant?.ToString() ?? "?";
-                sb.AppendLine("- `" + feld.Name + "` = " + wert + (feld.Doc.Length > 0 ? " — " + ErsteZeile(feld.Doc) : ""));
+                string value = feld.Constant?.ToString() ?? "?";
+                sb.AppendLine("- `" + feld.Name + "` = " + value + (feld.Doc.Length > 0 ? " — " + firstLine(feld.Doc) : ""));
             }
             sb.AppendLine();
             return;
         }
 
         // Öffentliche Felder
-        var felder = def.Fields.Where(f => f.Flags.HasFlag(MemberFlags.Public) && !f.Name.Contains("k__BackingField")).ToList();
-        if (felder.Count > 0)
+        var fields = def.Fields.Where(f => f.Flags.HasFlag(MemberFlags.Public) && !f.Name.Contains("k__BackingField")).ToList();
+        if (fields.Count > 0)
         {
             sb.AppendLine("**Felder**");
             sb.AppendLine();
-            foreach (var feld in felder)
+            foreach (var feld in fields)
             {
                 string statisch = feld.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
                 sb.AppendLine("- `" + statisch + feld.TypeRef + " " + feld.Name + "`"
-                    + (feld.Doc.Length > 0 ? " — " + ErsteZeile(feld.Doc) : ""));
+                    + (feld.Doc.Length > 0 ? " — " + firstLine(feld.Doc) : ""));
             }
             sb.AppendLine();
         }
@@ -166,30 +166,30 @@ public static class DocCommand
                 else if (prop.SetterName.Length > 0) zugriff = "{ set; }";
                 string statisch = prop.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
                 sb.AppendLine("- `" + statisch + prop.TypeRef + " " + prop.Name + " " + zugriff + "`"
-                    + (prop.Doc.Length > 0 ? " — " + ErsteZeile(prop.Doc) : ""));
+                    + (prop.Doc.Length > 0 ? " — " + firstLine(prop.Doc) : ""));
             }
             sb.AppendLine();
         }
 
         // Öffentliche Methoden (ohne Accessoren/Operatoren-Noise)
-        var methoden = def.Methods.Where(m => m.Flags.HasFlag(MemberFlags.Public)
+        var methods = def.Methods.Where(m => m.Flags.HasFlag(MemberFlags.Public)
             && !m.Name.StartsWith("get_") && !m.Name.StartsWith("set_")
             && !m.Name.StartsWith("<Lambda>")).ToList();
-        if (methoden.Count > 0)
+        if (methods.Count > 0)
         {
             sb.AppendLine("**Methoden**");
             sb.AppendLine();
-            foreach (var m in methoden)
+            foreach (var m in methods)
             {
-                sb.AppendLine("- `" + MethodenSignatur(m) + "`"
-                    + (m.Doc.Length > 0 ? " — " + ErsteZeile(m.Doc) : ""));
+                sb.AppendLine("- `" + methodSignature(m) + "`"
+                    + (m.Doc.Length > 0 ? " — " + firstLine(m.Doc) : ""));
             }
             sb.AppendLine();
         }
     }
 
     /// <summary>Signatur einer Methode als Text ("int Add(int a, int b)").</summary>
-    private static string MethodenSignatur(MethodDefinition m)
+    private static string methodSignature(MethodDefinition m)
     {
         string name = m.Name == ".ctor" ? "new" : m.Name;
         string statisch = m.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
@@ -205,14 +205,14 @@ public static class DocCommand
         var teile = new List<string>();
         foreach (var a in attribute)
         {
-            string wert = a.ValueAsText();
-            teile.Add(wert.Length > 0 ? "[" + a.Name + "(\"" + wert + "\")]" : "[" + a.Name + "]");
+            string value = a.ValueAsText();
+            teile.Add(value.Length > 0 ? "[" + a.Name + "(\"" + value + "\")]" : "[" + a.Name + "]");
         }
         return string.Join(" ", teile);
     }
 
     /// <summary>Erste Zeile eines Doku-Texts (für Listen-Kommentare).</summary>
-    private static string ErsteZeile(string doc)
+    private static string firstLine(string doc)
     {
         int umbruch = doc.IndexOf('\n');
         return umbruch < 0 ? doc.Trim() : doc[..umbruch].Trim();

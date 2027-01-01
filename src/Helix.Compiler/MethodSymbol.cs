@@ -78,7 +78,7 @@ public sealed class MethodSymbol : Symbol
     /// Erfasste Parameter: (Display-Feld, Quell-Slot). Der Emitter kopiert im
     /// Prolog der Methode die Slot-Werte in die Display-Felder.
     /// </summary>
-    public List<(FieldSymbol Feld, int QuellSlot)> ClosureFieldCopies { get; } = new();
+    public List<(FieldSymbol Feld, int sourceSlot)> ClosureFieldCopies { get; } = new();
 
     /// <summary>Attribute der Methode ([Test], [Ignore("…")], …).</summary>
     public List<Helix.Common.AttributeEntry> Attributes { get; } = new();

@@ -108,7 +108,7 @@ public static class DumpCommand
         {
             string catchName = exc.CatchTypeRefIndex >= 0 && exc.CatchTypeRefIndex < type.TypeRefs.Count
                 ? type.TypeRefs[exc.CatchTypeRefIndex]
-                : (exc.CatchTypeRefIndex < 0 ? "(alles)" : "?");
+                : (exc.CatchTypeRefIndex < 0 ? "(all)" : "?");
             Console.WriteLine($"    try [{exc.TryStart}..{exc.TryEnd}) -> Handler @{exc.HandlerStart} (Stapeltiefe {exc.HandlerStackDepth}, fängt {catchName})");
         }
     }

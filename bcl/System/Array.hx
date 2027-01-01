@@ -92,43 +92,43 @@ namespace System
 
         public static void Reverse(int[] array)
         {
-            int links = 0;
-            int rechts = array.Length - 1;
-            while (links < rechts)
+            int left = 0;
+            int right = array.Length - 1;
+            while (left < right)
             {
-                int temp = array[links];
-                array[links] = array[rechts];
-                array[rechts] = temp;
-                links++;
-                rechts--;
+                int temp = array[left];
+                array[left] = array[right];
+                array[right] = temp;
+                left++;
+                right--;
             }
         }
 
         public static void Reverse(string[] array)
         {
-            int links = 0;
-            int rechts = array.Length - 1;
-            while (links < rechts)
+            int left = 0;
+            int right = array.Length - 1;
+            while (left < right)
             {
-                string temp = array[links];
-                array[links] = array[rechts];
-                array[rechts] = temp;
-                links++;
-                rechts--;
+                string temp = array[left];
+                array[left] = array[right];
+                array[right] = temp;
+                left++;
+                right--;
             }
         }
 
         public static void Reverse(double[] array)
         {
-            int links = 0;
-            int rechts = array.Length - 1;
-            while (links < rechts)
+            int left = 0;
+            int right = array.Length - 1;
+            while (left < right)
             {
-                double temp = array[links];
-                array[links] = array[rechts];
-                array[rechts] = temp;
-                links++;
-                rechts--;
+                double temp = array[left];
+                array[left] = array[right];
+                array[right] = temp;
+                left++;
+                right--;
             }
         }
     }

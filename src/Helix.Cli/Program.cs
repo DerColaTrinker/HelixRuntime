@@ -11,7 +11,7 @@ public static class Program
     public static int Main(string[] args)
     {
         // Deutsche Ausgaben in der Windows-Konsole: UTF-8 aktivieren. Bei
-        // umgeleiteten Strömen kann das fehlschlagen – dann bleibt alles beim Alten.
+        // umgeleiteten Strömen kann das fehlschlagen – dann bleibt all beim Alten.
         try
         {
             Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -67,26 +67,26 @@ public static class Program
 
             Verwendung:
               helix new <name> [--lib]         Neues Projekt anlegen (src/Main.hx)
-              helix build [pfad]               Projekt kompilieren -> bin/<name>.hxa
+              helix build [path]               Projekt kompilieren -> bin/<name>.hxa
               helix run <app.hxa> [-- args]    Archiv ausführen
               helix debug <app.hxa>            Im Debugger ausführen
-              helix dump <archiv> [--code]     Archivinhalt/Bytecode anzeigen
+              helix dump <archiv> [--code]     archiveContent/Bytecode anzeigen
               helix doc <archiv> [--out <md>]  Markdown-Doku aus ///-Kommentaren
               helix version                    Version anzeigen
 
             Optionen für build:
               --lib                Als Bibliothek bauen (.lib.hxa, kein Entry-Point)
               --embed              Referenzierte Bibliotheken ins Archiv einbetten
-              --ref <datei>        Bibliothek referenzieren (mehrfach möglich)
-              --bcl <datei>        Pfad zur Basisklassenbibliothek überschreiben
+              --ref <file>        Bibliothek referenzieren (mehrfach möglich)
+              --bcl <file>        Pfad zur BaseClassLibrary überschreiben
               --name <name>        Archivname überschreiben (Standard: Ordnername)
-              --out <datei>        Ausgabepfad überschreiben
-              --no-src             Quelltexte nicht ins Archiv packen
+              --out <file>        outputPath überschreiben
+              --no-src             sourceTexts nicht ins Archiv packen
 
-            Konventionen (statt einer Projektdatei):
-              src/                 Quellcode (oder *.hx direkt im Projektordner)
+            Konventionen (statt einer projectFile):
+              src/                 sourceCode (oder *.hx direkt im Projektordner)
               libs/                Referenzierte Bibliotheken (*.lib.hxa)
-              bin/                 Ausgabe; referenzierte Libs landen in bin/libs/
+              bin/                 output; referenzierte Libs landen in bin/libs/
             """);
     }
 }

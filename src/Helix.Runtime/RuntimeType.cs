@@ -137,25 +137,25 @@ public sealed class RuntimeType
     /// </summary>
     public bool IsAssignableFrom(RuntimeType? other)
     {
-        var besucht = new HashSet<RuntimeType>();
+        var visited = new HashSet<RuntimeType>();
         for (RuntimeType? t = other; t != null; t = t.Base)
         {
             if (ReferenceEquals(t, this)) return true;
             foreach (var iface in t.Interfaces)
             {
-                if (InterfaceInherits(iface, this, besucht)) return true;
+                if (InterfaceInherits(iface, this, visited)) return true;
             }
         }
         return false;
     }
 
-    private static bool InterfaceInherits(RuntimeType iface, RuntimeType target, HashSet<RuntimeType> besucht)
+    private static bool InterfaceInherits(RuntimeType iface, RuntimeType target, HashSet<RuntimeType> visited)
     {
-        if (!besucht.Add(iface)) return false;
+        if (!visited.Add(iface)) return false;
         if (ReferenceEquals(iface, target) || iface.FullName == target.FullName) return true;
         foreach (var b in iface.Interfaces)
         {
-            if (InterfaceInherits(b, target, besucht)) return true;
+            if (InterfaceInherits(b, target, visited)) return true;
         }
         return false;
     }

@@ -18,26 +18,26 @@ namespace System.Json
         public static JsonValue Parse(string text)
         {
             JsonReader reader = new JsonReader(text);
-            JsonValue wert = reader.ParseValue();
+            JsonValue value = reader.ParseValue();
             reader.SkipWhitespace();
             if (reader.position < reader.text.Length)
             {
                 throw new FormatException("Nach dem JSON-Wert folgt weiterer Text an Position " + reader.position.ToString() + ".");
             }
-            return wert;
+            return value;
         }
 
         /// Wie Parse, liefert aber false statt einer Ausnahme.
-        public static bool TryParse(string text, out JsonValue wert)
+        public static bool TryParse(string text, out JsonValue value)
         {
             try
             {
-                wert = JsonReader.Parse(text);
+                value = JsonReader.Parse(text);
                 return true;
             }
             catch (FormatException)
             {
-                wert = null;
+                value = null;
                 return false;
             }
         }
@@ -100,8 +100,8 @@ namespace System.Json
                     throw new FormatException("':' wird nach dem Member-Namen erwartet an Position " + this.position.ToString() + ".");
                 }
                 this.position = this.position + 1;
-                JsonValue wert = this.ParseValue();
-                obj[name] = wert;
+                JsonValue value = this.ParseValue();
+                obj[name] = value;
                 this.SkipWhitespace();
                 if (this.position >= this.text.Length)
                 {
@@ -138,8 +138,8 @@ namespace System.Json
             bool more = true;
             while (more)
             {
-                JsonValue wert = this.ParseValue();
-                array.Add(wert);
+                JsonValue value = this.ParseValue();
+                array.Add(value);
                 this.SkipWhitespace();
                 if (this.position >= this.text.Length)
                 {

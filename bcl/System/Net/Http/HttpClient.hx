@@ -50,10 +50,10 @@ namespace System.Net.Http
                 byte[] headerBytes = HttpClient.EncodeUtf8(request);
                 if (method == "POST")
                 {
-                    byte[] alles = new byte[headerBytes.Length + bodyBytes.Length];
-                    for (int i = 0; i < headerBytes.Length; i++) { alles[i] = headerBytes[i]; }
-                    for (int i = 0; i < bodyBytes.Length; i++) { alles[headerBytes.Length + i] = bodyBytes[i]; }
-                    stream.Write(alles, 0, alles.Length);
+                    byte[] all = new byte[headerBytes.Length + bodyBytes.Length];
+                    for (int i = 0; i < headerBytes.Length; i++) { all[i] = headerBytes[i]; }
+                    for (int i = 0; i < bodyBytes.Length; i++) { all[headerBytes.Length + i] = bodyBytes[i]; }
+                    stream.Write(all, 0, all.Length);
                 }
                 else
                 {
@@ -160,9 +160,9 @@ namespace System.Net.Http
                 if (n <= 0) { break; }
                 for (int i = 0; i < n; i++) { byteList.Add(buffer[i]); }
             }
-            byte[] ergebnis = new byte[byteList.Count];
-            for (int i = 0; i < byteList.Count; i++) { ergebnis[i] = byteList[i]; }
-            return ergebnis;
+            byte[] result = new byte[byteList.Count];
+            for (int i = 0; i < byteList.Count; i++) { result[i] = byteList[i]; }
+            return result;
         }
 
         // Chunked: Größenzeile (Hex), Bytes, Leerzeile — bis Größe 0. Danach
@@ -195,9 +195,9 @@ namespace System.Net.Http
                 for (int i = 0; i < received; i++) { byteList.Add(chunk[i]); }
                 reader.ReadLine();   // CRLF nach dem Chunk
             }
-            byte[] ergebnis = new byte[byteList.Count];
-            for (int i = 0; i < byteList.Count; i++) { ergebnis[i] = byteList[i]; }
-            return ergebnis;
+            byte[] result = new byte[byteList.Count];
+            for (int i = 0; i < byteList.Count; i++) { result[i] = byteList[i]; }
+            return result;
         }
 
         // Größenzeile in Hex; der Rest der Zeile (Extensions wie ";ext")
@@ -241,9 +241,9 @@ namespace System.Net.Http
                     byteList.Add(0x80 | (c & 0x3F));
                 }
             }
-            byte[] ergebnis = new byte[byteList.Count];
-            for (int i = 0; i < byteList.Count; i++) { ergebnis[i] = byteList[i]; }
-            return ergebnis;
+            byte[] result = new byte[byteList.Count];
+            for (int i = 0; i < byteList.Count; i++) { result[i] = byteList[i]; }
+            return result;
         }
     }
 }

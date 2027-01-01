@@ -241,7 +241,7 @@ public sealed class HelixLexer
             return new HelixToken(HelixTokenKind.StringLiteral, _source.Text[start.._pos], 0, sb.ToString(), span);
         }
 
-        // Interpolierter String: $"Text {ausdruck} mehr"
+        // Interpolierter String: $"Text {expression} mehr"
         if (c == '$' && _pos + 1 < _source.Text.Length && _source.Text[_pos + 1] == '"')
         {
             Advance(); // $
@@ -286,14 +286,14 @@ public sealed class HelixLexer
                         literal.Clear();
                     }
                     Advance(); // {
-                    int tiefe = 1;
+                    int depth = 1;
                     var expr = new System.Text.StringBuilder();
-                    while (tiefe > 0 && _pos < _source.Text.Length)
+                    while (depth > 0 && _pos < _source.Text.Length)
                     {
                         char ec = _source.Text[_pos];
-                        if (ec == '{') tiefe++;
-                        else if (ec == '}') tiefe--;
-                        if (tiefe > 0) expr.Append(ec);
+                        if (ec == '{') depth++;
+                        else if (ec == '}') depth--;
+                        if (depth > 0) expr.Append(ec);
                         Advance();
                     }
                     parts.Add((true, expr.ToString()));
@@ -326,7 +326,7 @@ public sealed class HelixLexer
         if (c == '\'')
         {
             Advance();
-            char zeichen;
+            char character;
             if (_pos >= _source.Text.Length)
             {
                 Error("Nicht abgeschlossenes Zeichenliteral (fehlendes ').", span);
@@ -341,20 +341,20 @@ public sealed class HelixLexer
                 else
                 {
                     char esc = _source.Text[_pos];
-                    zeichen = esc switch { 'n' => '\n', 't' => '\t', 'r' => '\r', '0' => '\0', _ => esc };
+                    character = esc switch { 'n' => '\n', 't' => '\t', 'r' => '\r', '0' => '\0', _ => esc };
                     Advance();
                     if (_pos < _source.Text.Length && _source.Text[_pos] == '\'') Advance();
                     else Error("Nicht abgeschlossenes Zeichenliteral (fehlendes ').", span);
-                    return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], zeichen, 0, "", span);
+                    return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], character, 0, "", span);
                 }
             }
             else
             {
-                zeichen = ch;
+                character = ch;
                 Advance();
                 if (_pos < _source.Text.Length && _source.Text[_pos] == '\'') Advance();
                 else Error("Nicht abgeschlossenes Zeichenliteral (fehlendes ').", span);
-                return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], zeichen, 0, "", span);
+                return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], character, 0, "", span);
             }
             return new HelixToken(HelixTokenKind.CharLiteral, _source.Text[start.._pos], 0, 0, "", span);
         }

@@ -1,7 +1,7 @@
 namespace Helix.Compiler;
 
 /// <summary>
-/// Eine catch-Klausel. Typ == null bedeutet "catch { }" (fängt alles).
+/// Eine catch-Klausel. Typ == null bedeutet "catch { }" (fängt all).
 /// </summary>
 public sealed class CatchClauseSyntax : SyntaxNode
 {

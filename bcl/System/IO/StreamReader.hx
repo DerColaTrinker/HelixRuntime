@@ -5,28 +5,28 @@ namespace System.IO
 {
     public abstract class StreamReader
     {
-        protected Stream basis;
+        protected Stream baseStream;
 
-        protected StreamReader(Stream basis)
+        protected StreamReader(Stream baseStream)
         {
-            this.basis = basis;
+            this.baseStream = baseStream;
         }
 
         // Der zugrunde liegende Stream.
-        public Stream BasisStream
+        public Stream BaseStream
         {
-            get { return this.basis; }
+            get { return this.baseStream; }
         }
 
         // Ein einzelnes Byte; -1 = Ende.
         public int ReadByte()
         {
-            return this.basis.ReadByte();
+            return this.baseStream.ReadByte();
         }
 
         public virtual void Close()
         {
-            this.basis.Close();
+            this.baseStream.Close();
         }
     }
 }

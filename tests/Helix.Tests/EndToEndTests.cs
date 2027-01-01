@@ -38,10 +38,10 @@ public static class EndToEndTests
         tests.Add(("Struct (immutable, Wert-Semantik)", TestStruct));
         tests.Add(("long, float, byte, DateTime", TestNewPrimitives));
         tests.Add(("String-Interpolation ($\"...\")", TestStringInterpolation));
-        tests.Add(("Generische Methoden (Inferenz + explizit)", TestGenerischeMethoden));
+        tests.Add(("Generische Methoden (Inferenz + explizit)", TestGenericMethods));
         tests.Add(("Delegates (Methoden als Werte)", TestDelegates));
         tests.Add(("BCL-Delegates (Action, Func)", TestBclDelegates));
-        tests.Add(("System.Delegate Basisklasse (GetName/GetTarget)", TestSystemDelegateBasisklasse));
+        tests.Add(("System.Delegate Basisklasse (GetName/GetTarget)", TestSystemDelegateBaseClass));
         tests.Add(("Reflection (Packages inspizieren)", TestReflection));
         tests.Add(("Exception.StackTrace (Fangstelle)", TestExceptionStackTrace));
         tests.Add(("Bitweise Operatoren (& | ^ ~ << >>)", TestBitwiseOperators));
@@ -112,7 +112,7 @@ public static class EndToEndTests
                         this.name = name;
                     }
 
-                    // Auto-Property (mit Schreibzugriff von outer).
+                    // Auto-Property (mit writeAccess von outer).
                     public int Alter { get; set; }
 
                     public string Name
@@ -183,11 +183,11 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        int[] zahlen = new int[] { 5, 3, 8, 1 };
+                        int[] numbers = new int[] { 5, 3, 8, 1 };
                         int summe = 0;
-                        for (int i = 0; i < zahlen.Length; i = i + 1)
+                        for (int i = 0; i < numbers.Length; i = i + 1)
                         {
-                            summe = summe + zahlen[i];
+                            summe = summe + numbers[i];
                         }
                         Console.WriteLine(summe);
 
@@ -267,7 +267,7 @@ public static class EndToEndTests
                         try
                         {
                             object o = "Text";
-                            int zahl = (int)o;
+                            int number = (int)o;
                         }
                         catch (InvalidCastException)
                         {
@@ -324,19 +324,19 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        List<string> liste = new List<string>();
-                        liste.Add("a");
-                        liste.Add("b");
-                        liste.Add("c");
-                        Console.WriteLine(liste.Count);
-                        Console.WriteLine(liste[1]);
-                        liste[1] = "B";
-                        Console.WriteLine(liste[1]);
-                        Console.WriteLine(liste.Contains("c"));
-                        Console.WriteLine(liste.Contains("z"));
-                        liste.RemoveAt(0);
-                        Console.WriteLine(liste.Count);
-                        Console.WriteLine(liste[0]);
+                        List<string> list = new List<string>();
+                        list.Add("a");
+                        list.Add("b");
+                        list.Add("c");
+                        Console.WriteLine(list.Count);
+                        Console.WriteLine(list[1]);
+                        list[1] = "B";
+                        Console.WriteLine(list[1]);
+                        Console.WriteLine(list.Contains("c"));
+                        Console.WriteLine(list.Contains("z"));
+                        list.RemoveAt(0);
+                        Console.WriteLine(list.Count);
+                        Console.WriteLine(list[0]);
                     }
                 }
             }
@@ -377,8 +377,8 @@ public static class EndToEndTests
                         Console.WriteLine(teile.Length);
                         Console.WriteLine(teile[1]);
 
-                        int zahl = int.Parse("42");
-                        Console.WriteLine(zahl + 1);
+                        int number = int.Parse("42");
+                        Console.WriteLine(number + 1);
 
                         Console.WriteLine("Zahl: " + 7 + " bool: " + true + " null: " + null);
                         Console.WriteLine(String.IsNullOrEmpty(""));
@@ -549,18 +549,18 @@ public static class EndToEndTests
             {
                 public class Cargo
                 {
-                    private int wert;
+                    private int value;
                     private string text;
 
-                    public Cargo(int wert)
+                    public Cargo(int value)
                     {
-                        this.wert = wert;
-                        this.text = "Cargo " + wert;
+                        this.value = value;
+                        this.text = "Cargo " + value;
                     }
 
                     public int GetWert()
                     {
-                        return this.wert;
+                        return this.value;
                     }
                 }
 
@@ -568,7 +568,7 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        // Viele Objekte erzeugen und wieder verwerfen – zwingt den
+                        // Viele Objects erzeugen und wieder verwerfen – zwingt den
                         // Mark-and-Sweep-GC mehrfach zum Arbeiten.
                         for (int i = 0; i < 20000; i = i + 1)
                         {
@@ -578,7 +578,7 @@ public static class EndToEndTests
                         GC.Collect();
                         GC.Collect();
 
-                        // Ein behaltenes Objekt muss den GC überleben.
+                        // Ein behaltenes ObjectInfo muss den GC überleben.
                         Cargo behalten = new Cargo(12345);
                         for (int i = 0; i < 5000; i = i + 1)
                         {
@@ -651,12 +651,12 @@ public static class EndToEndTests
             {
                 public class Folder
                 {
-                    private object[] daten = new object[4];
+                    private object[] data = new object[4];
 
                     public object this[int index]
                     {
-                        get { return this.daten[index]; }
-                        set { this.daten[index] = value; }
+                        get { return this.data[index]; }
+                        set { this.data[index] = value; }
                     }
                 }
 
@@ -765,9 +765,9 @@ public static class EndToEndTests
                         Console.WriteLine(char.IsDigit('7'));
                         Console.WriteLine(char.IsDigit('x'));
 
-                        int[] zahlen = new int[] { 3, 1, 2 };
-                        zahlen[0] += 10;
-                        Console.WriteLine(zahlen[0]);
+                        int[] numbers = new int[] { 3, 1, 2 };
+                        numbers[0] += 10;
+                        Console.WriteLine(numbers[0]);
 
                         double dd = 1.5;
                         dd++;
@@ -815,7 +815,7 @@ public static class EndToEndTests
                         finally { Trail.Text = Trail.Text + "R"; }
                     }
 
-                    public static void MitAusnahme()
+                    public static void withException()
                     {
                         try { throw new Exception("boom"); }
                         finally { Trail.Text = Trail.Text + "F"; }
@@ -838,7 +838,7 @@ public static class EndToEndTests
                         Console.WriteLine(MitReturn());
                         Console.WriteLine(Trail.Text);
                         Trail.Text = "";
-                        try { MitAusnahme(); }
+                        try { withException(); }
                         catch (Exception f) { Console.WriteLine(f.Message); }
                         Console.WriteLine(Trail.Text);
                         MitBreak();
@@ -1002,12 +1002,12 @@ public static class EndToEndTests
             {
                 public class Calculator
                 {
-                    public static int Summe(params int[] werte)
+                    public static int Summe(params int[] values)
                     {
                         int summe = 0;
-                        for (int i = 0; i < werte.Length; i++)
+                        for (int i = 0; i < values.Length; i++)
                         {
-                            summe = summe + werte[i];
+                            summe = summe + values[i];
                         }
                         return summe;
                     }
@@ -1031,10 +1031,10 @@ public static class EndToEndTests
                         Console.WriteLine(Calculator.Greet("Ben", "Hi"));
                         Console.WriteLine(Calculator.Greet("Cleo", "Hola", true));
 
-                        List<int> liste = new List<int>();
-                        liste.Add(5);
-                        liste[0] += 100;
-                        Console.WriteLine(liste[0]);
+                        List<int> list = new List<int>();
+                        list.Add(5);
+                        list[0] += 100;
+                        Console.WriteLine(list[0]);
                     }
                 }
             }
@@ -1082,21 +1082,21 @@ public static class EndToEndTests
                         Console.WriteLine(b is Car);
 
                         // Typsicher: List<IMovable> nimmt beide Implementierungen.
-                        List<IMovable> liste = new List<IMovable>();
-                        liste.Add(new Car());
-                        liste.Add(new Ship());
-                        foreach (IMovable fahrzeug in liste)
+                        List<IMovable> list = new List<IMovable>();
+                        list.Add(new Car());
+                        list.Add(new Ship());
+                        foreach (IMovable fahrzeug in list)
                         {
                             Console.WriteLine(fahrzeug.Bewege());
                         }
 
-                        int[] zahlen = new int[] { 10, 20, 30 };
-                        foreach (int z in zahlen)
+                        int[] numbers = new int[] { 10, 20, 30 };
+                        foreach (int z in numbers)
                         {
                             Console.WriteLine(z);
                         }
 
-                        foreach (int z in zahlen)
+                        foreach (int z in numbers)
                         {
                             if (z == 20) { continue; }
                             if (z == 30) { break; }
@@ -1133,32 +1133,32 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        List<int> zahlen = new List<int>();
-                        zahlen.Add(10);
-                        zahlen.Add(20);
-                        zahlen.Add(30);
-                        Console.WriteLine(zahlen.Count);
-                        Console.WriteLine(zahlen[1]);
-                        zahlen[1] = 25;
-                        Console.WriteLine(zahlen[1]);
-                        Console.WriteLine(zahlen.Contains(30));
-                        foreach (int z in zahlen)
+                        List<int> numbers = new List<int>();
+                        numbers.Add(10);
+                        numbers.Add(20);
+                        numbers.Add(30);
+                        Console.WriteLine(numbers.Count);
+                        Console.WriteLine(numbers[1]);
+                        numbers[1] = 25;
+                        Console.WriteLine(numbers[1]);
+                        Console.WriteLine(numbers.Contains(30));
+                        foreach (int z in numbers)
                         {
                             Console.WriteLine(z);
                         }
 
-                        List<string> worte = new List<string>();
-                        worte.Add("Hallo");
-                        worte.Add("Helix");
-                        foreach (string w in worte)
+                        List<string> words = new List<string>();
+                        words.Add("Hallo");
+                        words.Add("Helix");
+                        foreach (string w in words)
                         {
                             Console.WriteLine(w);
                         }
 
-                        List<Person> leute = new List<Person>();
-                        leute.Add(new Person("Anna"));
-                        leute.Add(new Person("Ben"));
-                        foreach (Person p in leute)
+                        List<Person> people = new List<Person>();
+                        people.Add(new Person("Anna"));
+                        people.Add(new Person("Ben"));
+                        foreach (Person p in people)
                         {
                             Console.WriteLine(p.Name);
                         }
@@ -1205,37 +1205,37 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         // List<T> implementiert IEnumerable<T>.
-                        List<int> zahlen = new List<int>();
-                        zahlen.Add(1);
-                        zahlen.Add(2);
-                        zahlen.Add(3);
+                        List<int> numbers = new List<int>();
+                        numbers.Add(1);
+                        numbers.Add(2);
+                        numbers.Add(3);
 
-                        // Über das Interface nutzen (virtueller Aufruf).
-                        System.Collections.IEnumerable<int> aufzaehlbar = zahlen;
-                        System.Collections.IEnumerator<int> enumerator = aufzaehlbar.GetEnumerator();
+                        // Über das Interface nutzen (virtueller Call).
+                        System.Collections.IEnumerable<int> enumerable = numbers;
+                        System.Collections.IEnumerator<int> enumerator = enumerable.GetEnumerator();
                         while (enumerator.MoveNext())
                         {
                             Console.WriteLine(enumerator.Current);
                         }
 
                         // foreach nutzt die generische Version automatisch.
-                        foreach (int z in zahlen)
+                        foreach (int z in numbers)
                         {
                             Console.WriteLine("f:" + z);
                         }
 
-                        // Generic interface als Parametertyp.
-                        Console.WriteLine(Counte(zahlen));
+                        // Generic interface als parameterType.
+                        Console.WriteLine(Counte(numbers));
                     }
 
-                    public static int Counte(System.Collections.IEnumerable<int> quelle)
+                    public static int Counte(System.Collections.IEnumerable<int> source)
                     {
-                        int anzahl = 0;
-                        foreach (int item in quelle)
+                        int count = 0;
+                        foreach (int item in source)
                         {
-                            anzahl++;
+                            count++;
                         }
-                        return anzahl;
+                        return count;
                     }
                 }
             }
@@ -1278,20 +1278,20 @@ public static class EndToEndTests
                         Console.WriteLine("abc".CompareTo("abc"));
 
                         // Random (Bereich prüfen)
-                        int zufall = Random.NextMax(100);
-                        Console.WriteLine(zufall >= 0 && zufall < 100);
+                        int random = Random.NextMax(100);
+                        Console.WriteLine(random >= 0 && random < 100);
 
                         // File IO
-                        string pfad = "/tmp/helix_test_output.txt";
-                        File.WriteAllText(pfad, "eins\nzwei");
-                        Console.WriteLine(File.Exists(pfad));
-                        string inhalt = File.ReadAllText(pfad);
+                        string path = "/tmp/helix_test_output.txt";
+                        File.WriteAllText(path, "eins\nzwei");
+                        Console.WriteLine(File.Exists(path));
+                        string inhalt = File.ReadAllText(path);
                         Console.WriteLine(inhalt == "eins\nzwei");
-                        string[] zeilen = File.ReadAllLines(pfad);
-                        Console.WriteLine(zeilen.Length);
-                        Console.WriteLine(zeilen[0]);
-                        File.Delete(pfad);
-                        Console.WriteLine(File.Exists(pfad));
+                        string[] lines = File.ReadAllLines(path);
+                        Console.WriteLine(lines.Length);
+                        Console.WriteLine(lines[0]);
+                        File.Delete(path);
+                        Console.WriteLine(File.Exists(path));
 
                         // Directory
                         Directory.CreateDirectory("/tmp/helix_dir_test");
@@ -1324,7 +1324,7 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        // Wertetyp: Zuweisung kopiert
+                        // valueType: Zuweisung copied
                         int a = 42;
                         int b = a;
                         b = 100;
@@ -1346,19 +1346,19 @@ public static class EndToEndTests
                         Console.WriteLine(bool.Parse("false"));
 
                         // Array-Operationen
-                        int[] zahlen = new int[] { 5, 3, 8, 1, 9 };
-                        Array.Sort(zahlen);
-                        Console.WriteLine(zahlen[0]);
-                        Console.WriteLine(zahlen[4]);
-                        Console.WriteLine(Array.IndexOf(zahlen, 8));
-                        Array.Reverse(zahlen);
-                        Console.WriteLine(zahlen[0]);
+                        int[] numbers = new int[] { 5, 3, 8, 1, 9 };
+                        Array.Sort(numbers);
+                        Console.WriteLine(numbers[0]);
+                        Console.WriteLine(numbers[4]);
+                        Console.WriteLine(Array.IndexOf(numbers, 8));
+                        Array.Reverse(numbers);
+                        Console.WriteLine(numbers[0]);
 
-                        string[] namen = new string[] { "Cleo", "Anna", "Ben" };
-                        Array.Sort(namen);
-                        Console.WriteLine(namen[0]);
-                        Array.Reverse(namen);
-                        Console.WriteLine(namen[0]);
+                        string[] names = new string[] { "Cleo", "Anna", "Ben" };
+                        Array.Sort(names);
+                        Console.WriteLine(names[0]);
+                        Array.Reverse(names);
+                        Console.WriteLine(names[0]);
                     }
                 }
             }
@@ -1473,8 +1473,8 @@ public static class EndToEndTests
 
                         // DateTime
                         DateTime jetzt = DateTime.Now();
-                        string datum = jetzt.ToDateString();
-                        Console.WriteLine(datum.Length == 10);
+                        string date = jetzt.ToDateString();
+                        Console.WriteLine(date.Length == 10);
                         Console.WriteLine(jetzt.ToTimeString().Length == 8);
 
                         // DateOnly
@@ -1521,7 +1521,7 @@ public static class EndToEndTests
                         // Ausdrücke in Löchern
                         Console.WriteLine($"Summe: {1 + 2 + 3}");
 
-                        // Methodenaufrufe
+                        // methodCalls
                         Console.WriteLine($"Groß: {name.ToUpper()}");
 
                         // Escapes: {{ }} und \n
@@ -1530,8 +1530,8 @@ public static class EndToEndTests
 
                         // bool und char
                         bool aktiv = true;
-                        char zeichen = 'X';
-                        Console.WriteLine($"Aktiv: {aktiv}, Zeichen: {zeichen}");
+                        char character = 'X';
+                        Console.WriteLine($"Aktiv: {aktiv}, Zeichen: {character}");
 
                         // Leerer interpolierter String
                         Console.WriteLine($"Leer: [{$""}]");
@@ -1547,7 +1547,7 @@ public static class EndToEndTests
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
-    private static bool TestGenerischeMethoden()
+    private static bool TestGenericMethods()
     {
         string source = """
             using System;
@@ -1562,16 +1562,16 @@ public static class EndToEndTests
                         return a > b ? a : b;
                     }
 
-                    // Mehrere Typparameter.
+                    // Mehrere typeParameter.
                     public static string Paar<T, U>(T a, U b)
                     {
                         return "(" + a + ", " + b + ")";
                     }
 
-                    // T in lokaler Variable + ToString (dynamisch).
-                    public static string Describe<T>(T wert)
+                    // T in lokaler Variable + ToString (dynamic).
+                    public static string Describe<T>(T value)
                     {
-                        string s = wert.ToString();
+                        string s = value.ToString();
                         return s;
                     }
                 }
@@ -1585,13 +1585,13 @@ public static class EndToEndTests
                         Console.WriteLine(Tools.Max(2.5, 1.5));
                         Console.WriteLine(Tools.Max("Apfel", "Banane"));
 
-                        // Explizite Typargumente
+                        // Explizite typeArguments
                         Console.WriteLine(Tools.Max<int>(10, 20));
 
-                        // Mehrere Typparameter
+                        // Mehrere typeParameter
                         Console.WriteLine(Tools.Paar(1, "zwei"));
 
-                        // ToString auf Typparameter-Wert
+                        // ToString auf typeParameter-Wert
                         Console.WriteLine(Tools.Describe(99));
                     }
                 }
@@ -1632,7 +1632,7 @@ public static class EndToEndTests
 
                     public static void Main()
                     {
-                        // Methodengruppe -> Delegat (statisch)
+                        // methodGroup -> Delegat (statisch)
                         Calculator add = Tools.Add;
                         Console.WriteLine(add(2, 3));
 
@@ -1640,7 +1640,7 @@ public static class EndToEndTests
                         Console.WriteLine(Apply(add, 10, 20));
                         Console.WriteLine(Apply(Tools.Multiply, 6, 7));
 
-                        // Instanzmethode als Delegat (Empfänger wird festgehalten)
+                        // instanceMethod als Delegat (Empfänger wird festgehalten)
                         Tools w = new Tools();
                         Calculator sub = w.Subtract;
                         Console.WriteLine(sub(10, 4));
@@ -1650,9 +1650,9 @@ public static class EndToEndTests
                         Console.WriteLine(leer == null);
 
                         // Delegat im Array
-                        Calculator[] liste = new Calculator[] { Tools.Add, Tools.Multiply };
-                        Console.WriteLine(liste[0](7, 1));
-                        Console.WriteLine(liste[1](7, 1));
+                        Calculator[] list = new Calculator[] { Tools.Add, Tools.Multiply };
+                        Console.WriteLine(list[0](7, 1));
+                        Console.WriteLine(list[1](7, 1));
                     }
                 }
             }
@@ -1696,29 +1696,29 @@ public static class EndToEndTests
                         aktion();
                     }
 
-                    public static void ForEachOf(List<string> liste, Action<string> aktion)
+                    public static void ForEachOf(List<string> list, Action<string> aktion)
                     {
-                        for (int i = 0; i < liste.Count; i++)
+                        for (int i = 0; i < list.Count; i++)
                         {
-                            aktion(liste[i]);
+                            aktion(list[i]);
                         }
                     }
 
-                    public static List<int> MapAll(List<int> quelle, Func<int, int> funktion)
+                    public static List<int> MapAll(List<int> source, Func<int, int> funktion)
                     {
-                        List<int> ziel = new List<int>();
-                        for (int i = 0; i < quelle.Count; i++)
+                        List<int> target = new List<int>();
+                        for (int i = 0; i < source.Count; i++)
                         {
-                            ziel.Add(funktion(quelle[i]));
+                            target.Add(funktion(source[i]));
                         }
-                        return ziel;
+                        return target;
                     }
 
                     public static void Main()
                     {
                         // Action (nicht generisch)
-                        Action meldung = App.ShowMessage;
-                        meldung();
+                        Action message = App.ShowMessage;
+                        message();
 
                         // Action<T> (generisch)
                         Action<string> drucke = App.Print;
@@ -1729,19 +1729,19 @@ public static class EndToEndTests
                         Console.WriteLine(verdoppeln(21));
 
                         // Callback
-                        RunAction(meldung);
+                        RunAction(message);
 
                         // Action<string> ueber Liste
-                        List<string> namen = new List<string>();
-                        namen.Add("Anna");
-                        namen.Add("Ben");
-                        ForEachOf(namen, App.Print);
+                        List<string> names = new List<string>();
+                        names.Add("Anna");
+                        names.Add("Ben");
+                        ForEachOf(names, App.Print);
 
                         // Func<int, int> als Map ueber Liste
-                        List<int> zahlen = new List<int>();
-                        zahlen.Add(1);
-                        zahlen.Add(2);
-                        List<int> verdoppelt = MapAll(zahlen, App.DoubleValue);
+                        List<int> numbers = new List<int>();
+                        numbers.Add(1);
+                        numbers.Add(2);
+                        List<int> verdoppelt = MapAll(numbers, App.DoubleValue);
                         Console.WriteLine(verdoppelt[0]);
                         Console.WriteLine(verdoppelt[1]);
 
@@ -1760,7 +1760,7 @@ public static class EndToEndTests
     }
 
 
-    private static bool TestSystemDelegateBasisklasse()
+    private static bool TestSystemDelegateBaseClass()
     {
         string source = """
             using System;
@@ -1784,7 +1784,7 @@ public static class EndToEndTests
                         Calculator add = Tools.Add;
                         Calculator ziehe = w.Subtract;
 
-                        // GetName: Name der Ziel-Methode
+                        // GetName: Name der Target-Method
                         Console.WriteLine(add.GetName());
                         Console.WriteLine(ziehe.GetName());
 
@@ -1795,10 +1795,10 @@ public static class EndToEndTests
                         // ToString
                         Console.WriteLine(add.ToString());
 
-                        // is System.Delegate (Basisklasse aller Delegates)
+                        // is System.Delegate (baseClass aller Delegates)
                         Console.WriteLine(add is System.Delegate);
 
-                        // Aufruf weiterhin
+                        // Call weiterhin
                         Console.WriteLine(add(2, 3));
                         Console.WriteLine(ziehe(10, 4));
                     }
@@ -1835,7 +1835,7 @@ public static class EndToEndTests
                     public int Counter;
                     private int secret;
                     public string Name { get; }
-                    public int Breite { get; set; }
+                    public int Width { get; set; }
 
                     public int DoubleValue(int x) { return x * 2; }
                     public static int Add(int a, int b) { return a + b; }
@@ -1858,15 +1858,15 @@ public static class EndToEndTests
 
                         // Member-Details von App
                         TypeInfo app = ich.FindType("Demo.App");
-                        Console.WriteLine(app.GetFieldCount());        // Counter, geheim, Name-Backing, Breite-Backing
-                        Console.WriteLine(app.GetProperties().Length); // Name, Breite
+                        Console.WriteLine(app.GetFieldCount());        // Counter, geheim, Name-Backing, Width-Backing
+                        Console.WriteLine(app.GetProperties().Length); // Name, Width
 
-                        PropertyInfo breite = app.GetProperty(1);
-                        Console.WriteLine(breite.GetName());
-                        Console.WriteLine(breite.HasGetter);
-                        Console.WriteLine(breite.HasSetter);
+                        PropertyInfo width = app.GetProperty(1);
+                        Console.WriteLine(width.GetName());
+                        Console.WriteLine(width.HasGetter);
+                        Console.WriteLine(width.HasSetter);
 
-                        // Methoden per Name suchen (Reihenfolge im Archiv ist nicht garantiert).
+                        // Methods per Name search (Reihenfolge im Archiv ist nicht garantiert).
                         MethodInfo addiere = null;
                         MethodInfo[] alle = app.GetMethods();
                         for (int i = 0; i < alle.Length; i++)
@@ -1878,7 +1878,7 @@ public static class EndToEndTests
                         Console.WriteLine(addiere.GetParameterTypeName(0));
                         Console.WriteLine(addiere.GetReturnTypeName());
 
-                        // Ein fremdes Package laden (die eigene .hxa-Datei neu
+                        // Ein fremdes Package laden (die eigene .hxa-File newBuffer
                         // von der Festplatte) – nur zum Inspizieren.
                         Package fremd = Package.LoadPackage(args[0]);
                         Console.WriteLine(fremd.FindType("Demo.Point").IsStruct);
@@ -1891,18 +1891,18 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
 
         // Das Archiv als Datei ablegen, damit LoadPackage es laden kann.
-        string pfad = Path.Combine(Path.GetTempPath(), "helix-refl-" + Guid.NewGuid().ToString("N") + ".hxa");
-        File.WriteAllBytes(pfad, archive!);
+        string path = Path.Combine(Path.GetTempPath(), "helix-refl-" + Guid.NewGuid().ToString("N") + ".hxa");
+        File.WriteAllBytes(path, archive!);
         try
         {
-            var (exit, outText, errText) = TestHost.Run(archive!, new[] { pfad });
-            string expected = "true\ntrue\nSystem.ValueType\ntrue\ntrue\n4\n2\nBreite\ntrue\ntrue\ntrue\n2\nint\nint\ntrue\ntrue\n";
+            var (exit, outText, errText) = TestHost.Run(archive!, new[] { path });
+            string expected = "true\ntrue\nSystem.ValueType\ntrue\ntrue\n4\n2\nWidth\ntrue\ntrue\ntrue\n2\nint\nint\ntrue\ntrue\n";
             return Check("Exit-Code 0", exit == 0, errText)
                 && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
         }
         finally
         {
-            File.Delete(pfad);
+            File.Delete(path);
         }
     }
 
@@ -1924,7 +1924,7 @@ public static class EndToEndTests
                         }
                         catch (Exception e)
                         {
-                            // Der Trace gehört zum Ausnahme-Objekt:
+                            // Der Trace gehört zum Exception-ObjectInfo:
                             Console.WriteLine(e.Message);
                             Console.WriteLine(e.StackTrace.Contains("::C"));
                             Console.WriteLine(e.StackTrace.Contains("::B"));
@@ -2043,7 +2043,7 @@ public static class EndToEndTests
                         TextStreamReader rein = new TextStreamReader(textSpeicher);
                         string z1 = rein.ReadLine();
                         string z2 = rein.ReadLine();
-                        Console.WriteLine(z1);                 // Erste Zeile
+                        Console.WriteLine(z1);                 // Erste Line
                         Console.WriteLine(z2.Length);          // 18 (Zeichen, nicht Bytes)
                         Console.WriteLine(rein.ReadAll());     // Rest
                         Console.WriteLine(rein.ReadLine() == null);  // Ende
@@ -2068,12 +2068,12 @@ public static class EndToEndTests
                         Console.WriteLine(binIn.ReadBool());           // true
                         Console.WriteLine(binIn.ReadString());         // Grüße
 
-                        // ---- Breitenkonvertierung: long-Arithmetik ----
-                        long wert = 0;
-                        wert = wert + 9000000000L;
-                        Console.WriteLine(wert);               // 9000000000
-                        wert = wert - 1;
-                        Console.WriteLine(wert);               // 8999999999
+                        // ---- widthConversion: long-Arithmetik ----
+                        long value = 0;
+                        value = value + 9000000000L;
+                        Console.WriteLine(value);               // 9000000000
+                        value = value - 1;
+                        Console.WriteLine(value);               // 8999999999
                         double d = 5;                           // int -> double
                         d = d / 2;
                         Console.WriteLine(d);                   // 2.5
@@ -2097,16 +2097,16 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                // Span<T> als Klassenfeld (gemanagter Cursor; in .NET wäre
+                // Span<T> als classField (gemanagter Cursor; in .NET wäre
                 // dafür Memory<T> nötig — der GC verfolgt hier überall).
                 public class BufferHolder
                 {
                     private Span<byte> view;
                     private int position;
 
-                    public BufferHolder(byte[] daten)
+                    public BufferHolder(byte[] data)
                     {
-                        this.view = new Span<byte>(daten);
+                        this.view = new Span<byte>(data);
                         this.position = 0;
                     }
 
@@ -2124,17 +2124,17 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        // Dereferenzieren + Schreiben durch die Sicht
-                        int[] zahlen = new int[] { 10, 20, 30, 40, 50 };
-                        Span<int> s = new Span<int>(zahlen);
+                        // Dereferenzieren + Write durch die Sicht
+                        int[] numbers = new int[] { 10, 20, 30, 40, 50 };
+                        Span<int> s = new Span<int>(numbers);
                         Span<int> p = s.Slice(2);
                         Console.WriteLine(p[0]);           // 30
                         p = p.Slice(2);                    // "p += 2"
                         Console.WriteLine(p[0]);           // 50
-                        p[0] = 99;                         // schreibt ins Basis-Array
-                        Console.WriteLine(zahlen[4]);      // 99
+                        p[0] = 99;                         // writes ins Base-Array
+                        Console.WriteLine(numbers[4]);      // 99
 
-                        // Bereichsfehler sind garantiert
+                        // rangeError sind garantiert
                         try { p[1] = 1; Console.WriteLine("kein Fehler"); }
                         catch (IndexOutOfRangeException) { Console.WriteLine("Index-Fehler"); }
                         try { s.Slice(3, 5); Console.WriteLine("kein Fehler"); }
@@ -2142,30 +2142,30 @@ public static class EndToEndTests
 
                         // Fill / IndexOf / CopyTo / ToArray
                         s.Slice(0, 3).Fill(7);
-                        Console.WriteLine(zahlen[0]);      // 7
+                        Console.WriteLine(numbers[0]);      // 7
                         Console.WriteLine(s.IndexOf(40));  // 3
-                        Span<int> ziel = new Span<int>(new int[2]);
-                        s.Slice(3, 2).CopyTo(ziel);
-                        Console.WriteLine(ziel[0]);        // 40
+                        Span<int> target = new Span<int>(new int[2]);
+                        s.Slice(3, 2).CopyTo(target);
+                        Console.WriteLine(target[0]);        // 40
                         Console.WriteLine(s.ToArray().Length);  // 5
 
-                        // ReadOnlySpan: nur lesend, für Text
-                        ReadOnlySpan<int> lesend = s.AsReadOnly();
-                        Console.WriteLine(lesend[3]);      // 40
+                        // ReadOnlySpan: nur reading, für Text
+                        ReadOnlySpan<int> reading = s.AsReadOnly();
+                        Console.WriteLine(reading[3]);      // 40
                         ReadOnlySpan<char> text = new ReadOnlySpan<char>("Hä".ToCharArray());
                         Console.WriteLine(text.Length);    // 2
                         Console.WriteLine(text.Slice(1)[0]);  // ä
 
                         // Binär-Parsing: [2 Bytes Länge][Nutzdaten]
                         byte[] raw = new byte[] { 0, 2, 65, 66, 99 };
-                        Span<byte> puffer = new Span<byte>(raw);
-                        int laenge = (puffer[0] << 8) | puffer[1];
-                        Span<byte> daten = puffer.Slice(2, laenge);
-                        Console.WriteLine(daten[0]);       // 65
-                        Console.WriteLine(daten[1]);       // 66
-                        Console.WriteLine(daten.Length);   // 2
+                        Span<byte> buffer = new Span<byte>(raw);
+                        int length = (buffer[0] << 8) | buffer[1];
+                        Span<byte> data = buffer.Slice(2, length);
+                        Console.WriteLine(data[0]);       // 65
+                        Console.WriteLine(data[1]);       // 66
+                        Console.WriteLine(data.Length);   // 2
 
-                        // Cursor über ein Klassenfeld
+                        // Cursor über ein classField
                         BufferHolder halter = new BufferHolder(raw);
                         Console.WriteLine(halter.Take());  // 0
                         Console.WriteLine(halter.Remaining);    // 4
@@ -2219,17 +2219,17 @@ public static class EndToEndTests
                         Package ich = Package.Current();
                         TypeInfo punkt = ich.FindType("Point");
 
-                        // Dokumentation ueber mehrere ///-Zeilen.
+                        // Dokumentation ueber mehrere ///-Lines.
                         Console.WriteLine(punkt.GetDocumentation().Contains("2D-Punkt"));
                         Console.WriteLine(punkt.GetDocumentation().Contains("unveraenderlich"));
 
-                        // Klassen-Attribut
+                        // Classes-Attribut
                         Console.WriteLine(punkt.GetAttributeCount());
                         AttributeInfo a = punkt.GetAttribute(0);
                         Console.WriteLine(a.GetName());
                         Console.WriteLine(a.GetValue());
 
-                        // Methoden-Attribut mit Argument
+                        // Methods-Attribut mit Argument
                         MethodInfo origin = null;
                         MethodInfo[] alle = punkt.GetMethods();
                         for (int i = 0; i < alle.Length; i++)
@@ -2317,8 +2317,8 @@ public static class EndToEndTests
             {
                 public interface ISpeicher
                 {
-                    string Lesen(string schlüssel);
-                    void Schreiben(string schlüssel, string wert);
+                    string Read(string schlüssel);
+                    void Write(string schlüssel, string value);
                 }
 
                 public class Tier
@@ -2356,17 +2356,17 @@ public static class EndToEndTests
                     test public static void InterfaceMock()
                     {
                         Mock<ISpeicher> speicher = new Mock<ISpeicher>();
-                        speicher.SetupLesen((string k) => "Wert");
+                        speicher.SetupRead((string k) => "Wert");
 
                         ISpeicher ersatz = speicher;
-                        Assert.Equal("Wert", ersatz.Lesen("k"));
+                        Assert.Equal("Wert", ersatz.Read("k"));
 
-                        ersatz.Schreiben("a", "b");
-                        Verify.Called(speicher.Protokoll(), "Lesen");
-                        Verify.CallCount(speicher.Protokoll(), "Schreiben", 1);
+                        ersatz.Write("a", "b");
+                        Verify.Called(speicher.Protokoll(), "Read");
+                        Verify.CallCount(speicher.Protokoll(), "Write", 1);
                     }
 
-                    test public static void KlassenMock()
+                    test public static void ClassMock()
                     {
                         Mock<Tier> tier = new Mock<Tier>();
                         tier.SetupLaut(() => "Miau!");
@@ -2380,10 +2380,10 @@ public static class EndToEndTests
                         int[] tatsächlich = new int[] { 1, 2, 3 };
                         AssertCollection.Equal(erwartet, tatsächlich);
 
-                        List<string> namen = new List<string>();
-                        namen.Add("Anna");
-                        AssertCollection.Contains(namen, "Anna");
-                        AssertCollection.Count(namen, 1);
+                        List<string> names = new List<string>();
+                        names.Add("Anna");
+                        AssertCollection.Contains(names, "Anna");
+                        AssertCollection.Count(names, 1);
                     }
                 }
             }
@@ -2394,7 +2394,7 @@ public static class EndToEndTests
         bool ausgabeOk = outText.Contains("✓ Demo.RechnerTests::AddiertKorrekt")
                          && outText.Contains("⊘ Demo.RechnerTests::NochNicht — übersprungen: später")
                          && outText.Contains("✓ Demo.Program::InterfaceMock")
-                         && outText.Contains("✓ Demo.Program::KlassenMock")
+                         && outText.Contains("✓ Demo.Program::ClassMock")
                          && outText.Contains("✓ Demo.Program::Sammlungen")
                          && outText.Contains("4 bestanden, 0 fehlgeschlagen, 1 übersprungen (4 gesamt).")
                          && !outText.Contains("Main lief!");
@@ -2476,24 +2476,24 @@ public static class EndToEndTests
                         Func<int, int, int> addiere = (a, b) => a + b;
                         Console.WriteLine(addiere(2, 3));
 
-                        // Explizite Parametertypen
+                        // Explizite parameterTypes
                         Func<int, int, int> subtrahiere = (int a, int b) => a - b;
                         Console.WriteLine(subtrahiere(10, 4));
 
                         // Blockkörper mit lokalen Variablen
                         Func<int, int> fakultaet = n =>
                         {
-                            int ergebnis = 1;
-                            for (int i = 2; i <= n; i++) { ergebnis = ergebnis * i; }
-                            return ergebnis;
+                            int result = 1;
+                            for (int i = 2; i <= n; i++) { result = result * i; }
+                            return result;
                         };
                         Console.WriteLine(fakultaet(5));
 
-                        // Action als Variable, mehrfach aufrufbar
+                        // Action als Variable, mehrfach callable
                         Action begruessung = () => Console.WriteLine("Hallo vom Lambda!");
                         begruessung();
 
-                        // Inline in Assert.Throws (keine Hilfsmethode nötig)
+                        // Inline in Assert.Throws (keine helperMethod nötig)
                         Assert.Throws(() => Mathe.Dividiere(1, 0));
                         Console.WriteLine("Throws inline OK");
 
@@ -2526,23 +2526,23 @@ public static class EndToEndTests
                 {
                     static int Main()
                     {
-                        int fehler = 0;
+                        int error = 0;
 
                         // 1) Mutation im Lambda ist außen sichtbar
-                        int zaehler = 0;
-                        Action erhoehen = () => { zaehler = zaehler + 1; };
+                        int counter = 0;
+                        Action erhoehen = () => { counter = counter + 1; };
                         erhoehen();
                         erhoehen();
                         erhoehen();
-                        if (zaehler != 3) { fehler++; }
-                        Console.WriteLine("1: " + zaehler);
+                        if (counter != 3) { error++; }
+                        Console.WriteLine("1: " + counter);
 
-                        // 2) Mutation NACH Lambda-Erzeugung bleibt sichtbar
+                        // 2) Mutation NACH Lambda-creation bleibt sichtbar
                         int a = 10;
                         int b = 20;
                         Func<int> summe = () => a + b;
                         a = 100;
-                        if (summe() != 120) { fehler++; }
+                        if (summe() != 120) { error++; }
                         Console.WriteLine("2: " + summe());
 
                         // 3) Zwei Lambdas teilen sich dieselbe Variable
@@ -2550,10 +2550,10 @@ public static class EndToEndTests
                         Action plus = () => { gemeinsam = gemeinsam + 5; };
                         Action minus = () => { gemeinsam = gemeinsam - 2; };
                         plus(); plus(); minus();
-                        if (gemeinsam != 8) { fehler++; }
+                        if (gemeinsam != 8) { error++; }
                         Console.WriteLine("3: " + gemeinsam);
 
-                        // 4) Capture in einer Schleife
+                        // 4) Capture in einer Loop
                         int gesamt = 0;
                         for (int i = 0; i < 5; i++)
                         {
@@ -2561,46 +2561,46 @@ public static class EndToEndTests
                             Action addieren = () => { gesamt = gesamt + lokal; };
                             addieren();
                         }
-                        if (gesamt != 10) { fehler++; }
+                        if (gesamt != 10) { error++; }
                         Console.WriteLine("4: " + gesamt);
 
                         // 5) this-Capture: Lambda nutzt Instanzfeld
-                        Zaehler rechner = new Zaehler();
+                        Counter rechner = new Counter();
                         rechner.Run();
-                        if (rechner.Wert != 7) { fehler++; }
+                        if (rechner.Wert != 7) { error++; }
                         Console.WriteLine("5: " + rechner.Wert);
 
                         // 6) Erfasster Parameter
-                        if (Verdoppler(21)() != 42) { fehler++; }
+                        if (Verdoppler(21)() != 42) { error++; }
                         Console.WriteLine("6: " + Verdoppler(21)());
 
-                        // 7) Verschachtelte Lambdas teilen die Display-Klasse
-                        Func<int> verschachtelt = Erzeuge(3);
-                        if (verschachtelt() != 30) { fehler++; }
+                        // 7) Verschachtelte Lambdas teilen die Display-ClassInfo
+                        Func<int> verschachtelt = create(3);
+                        if (verschachtelt() != 30) { error++; }
                         Console.WriteLine("7: " + verschachtelt());
 
-                        Console.WriteLine(fehler == 0 ? "ALLE OK" : "FEHLER: " + fehler);
-                        return fehler == 0 ? 0 : 1;
+                        Console.WriteLine(error == 0 ? "ALLE OK" : "FEHLER: " + error);
+                        return error == 0 ? 0 : 1;
                     }
 
-                    static Func<int> Verdoppler(int wert)
+                    static Func<int> Verdoppler(int value)
                     {
-                        return () => wert * 2;
+                        return () => value * 2;
                     }
 
-                    static Func<int> Erzeuge(int basis)
+                    static Func<int> create(int baseType)
                     {
-                        int faktor = 10;
+                        int factor = 10;
                         Func<int> äußeres = () =>
                         {
-                            Func<int> inneres = () => basis * faktor;
+                            Func<int> inneres = () => baseType * factor;
                             return inneres();
                         };
                         return äußeres;
                     }
                 }
 
-                public class Zaehler
+                public class Counter
                 {
                     public int Wert;
 
@@ -2638,12 +2638,12 @@ public static class EndToEndTests
                     {
                         string name = "Helix";
                         Console.WriteLine(name.Umkehren());
-                        Console.WriteLine(name.Wiederhole(2));
+                        Console.WriteLine(name.Repeat(2));
                         Console.WriteLine(name.Trennen("-", 2));
 
-                        List<int> zahlen = new List<int>();
-                        zahlen.Add(5); zahlen.Add(1); zahlen.Add(9);
-                        Console.WriteLine(zahlen.Größter());
+                        List<int> numbers = new List<int>();
+                        numbers.Add(5); numbers.Add(1); numbers.Add(9);
+                        Console.WriteLine(numbers.Größter());
                         return 0;
                     }
                 }
@@ -2656,32 +2656,32 @@ public static class EndToEndTests
                     /// Dreht den Text um.
                     public string Umkehren()
                     {
-                        string ergebnis = "";
+                        string result = "";
                         for (int i = stg.Length - 1; i >= 0; i--)
                         {
-                            ergebnis = ergebnis + stg[i];
+                            result = result + stg[i];
                         }
-                        return ergebnis;
+                        return result;
                     }
 
-                    /// Wiederholt den Text n-mal.
-                    public string Wiederhole(int n)
+                    /// Repeated den Text n-mal.
+                    public string Repeat(int n)
                     {
-                        string ergebnis = "";
-                        for (int i = 0; i < n; i++) { ergebnis = ergebnis + stg; }
-                        return ergebnis;
+                        string result = "";
+                        for (int i = 0; i < n; i++) { result = result + stg; }
+                        return result;
                     }
 
                     /// Trennt den Text nach jeder n-ten Stelle.
                     public string Trennen(string trenner, int stück)
                     {
-                        string ergebnis = "";
+                        string result = "";
                         for (int i = 0; i < stg.Length; i++)
                         {
-                            if (i > 0 && i % stück == 0) { ergebnis = ergebnis + trenner; }
-                            ergebnis = ergebnis + stg[i];
+                            if (i > 0 && i % stück == 0) { result = result + trenner; }
+                            result = result + stg[i];
                         }
-                        return ergebnis;
+                        return result;
                     }
 
                     /// Privater Helfer — keine Erweiterung.
@@ -2691,21 +2691,21 @@ public static class EndToEndTests
                     }
                 }
 
-                public extension class SammlungErweiterungen<T>(List<T> liste)
+                public extension class SammlungErweiterungen<T>(List<T> list)
                 {
                     /// Größtes Element über die Textdarstellung (Demo).
                     public T Größter()
                     {
-                        T größtes = liste[0];
-                        for (int i = 1; i < liste.Count; i++)
+                        T größtes = list[0];
+                        for (int i = 1; i < list.Count; i++)
                         {
-                            if (Vergleiche(liste[i], größtes) > 0) { größtes = liste[i]; }
+                            if (Compare(list[i], größtes) > 0) { größtes = list[i]; }
                         }
                         return größtes;
                     }
 
-                    /// Privater Helfer: vergleicht die Textdarstellung.
-                    private static int Vergleiche(T a, T b)
+                    /// Privater Helfer: compares die Textdarstellung.
+                    private static int Compare(T a, T b)
                     {
                         string sa = a.ToString();
                         string sb = b.ToString();
@@ -2742,31 +2742,31 @@ public static class EndToEndTests
                 {
                     static int Main()
                     {
-                        List<int> zahlen = new List<int>();
-                        zahlen.Add(5); zahlen.Add(1); zahlen.Add(9); zahlen.Add(3); zahlen.Add(7);
+                        List<int> numbers = new List<int>();
+                        numbers.Add(5); numbers.Add(1); numbers.Add(9); numbers.Add(3); numbers.Add(7);
 
-                        Console.WriteLine(zahlen.First());
-                        Console.WriteLine(zahlen.First(x => x > 4));
-                        Console.WriteLine(zahlen.FirstOrDefault(x => x > 100) == 0);
+                        Console.WriteLine(numbers.First());
+                        Console.WriteLine(numbers.First(x => x > 4));
+                        Console.WriteLine(numbers.FirstOrDefault(x => x > 100) == 0);
 
-                        List<int> grosse = zahlen.Where(x => x > 2).ToList();
-                        Console.WriteLine(grosse.Count);
-                        Console.WriteLine(grosse.Any(x => x > 8));
-                        Console.WriteLine(zahlen.All(x => x > 0));
-                        Console.WriteLine(zahlen.Contains(9));
-                        Console.WriteLine(zahlen.Contains(99));
+                        List<int> large = numbers.Where(x => x > 2).ToList();
+                        Console.WriteLine(large.Count);
+                        Console.WriteLine(large.Any(x => x > 8));
+                        Console.WriteLine(numbers.All(x => x > 0));
+                        Console.WriteLine(numbers.Contains(9));
+                        Console.WriteLine(numbers.Contains(99));
 
-                        List<string> texte = zahlen.Select<string>(x => "n" + x).ToList();
+                        List<string> texte = numbers.Select<string>(x => "n" + x).ToList();
                         Console.WriteLine(texte.First());
 
-                        int[] arr = zahlen.ToArray();
+                        int[] arr = numbers.ToArray();
                         Console.WriteLine(arr.Length);
-                        Console.WriteLine(zahlen.Last());
+                        Console.WriteLine(numbers.Last());
 
-                        List<string> namen = new List<string>();
-                        namen.Add("Anna"); namen.Add("Ben"); namen.Add("Clara");
-                        Console.WriteLine(namen.Where(n => n.Length > 3).Count());
-                        Console.WriteLine(namen.FirstOrDefault(n => n.StartsWith("B")));
+                        List<string> names = new List<string>();
+                        names.Add("Anna"); names.Add("Ben"); names.Add("Clara");
+                        Console.WriteLine(names.Where(n => n.Length > 3).Count());
+                        Console.WriteLine(names.FirstOrDefault(n => n.StartsWith("B")));
                         return 0;
                     }
                 }
@@ -2807,24 +2807,24 @@ public static class EndToEndTests
                 {
                     static int Main()
                     {
-                        List<Person> leute = new List<Person>();
-                        leute.Add(new Person("Ben", 31));
-                        leute.Add(new Person("Anna", 28));
-                        leute.Add(new Person("Clara", 28));
-                        leute.Add(new Person("Dieter", 35));
+                        List<Person> people = new List<Person>();
+                        people.Add(new Person("Ben", 31));
+                        people.Add(new Person("Anna", 28));
+                        people.Add(new Person("Clara", 28));
+                        people.Add(new Person("Dieter", 35));
 
                         // Mehrstufig: Alter, dann Name (ThenBy ist stabil).
-                        List<string> geordnet = leute
+                        List<string> ordered = people
                             .OrderBy(p => p.Alter)
                             .ThenBy(p => p.Name)
                             .Select<string>(p => p.Name + "@" + p.Alter)
                             .ToList();
-                        foreach (string name in geordnet) { Console.WriteLine(name); }
+                        foreach (string name in ordered) { Console.WriteLine(name); }
 
-                        List<int> zahlen = new List<int>();
-                        zahlen.Add(3); zahlen.Add(1); zahlen.Add(2);
-                        List<int> sortiert = zahlen.OrderBy(x => x).ToList();
-                        Console.WriteLine(sortiert[0] + "," + sortiert[1] + "," + sortiert[2]);
+                        List<int> numbers = new List<int>();
+                        numbers.Add(3); numbers.Add(1); numbers.Add(2);
+                        List<int> sorted = numbers.OrderBy(x => x).ToList();
+                        Console.WriteLine(sorted[0] + "," + sorted[1] + "," + sorted[2]);
 
                         List<int> a = new List<int>();
                         a.Add(1); a.Add(2);
@@ -2832,23 +2832,23 @@ public static class EndToEndTests
                         b.Add(3);
                         Console.WriteLine(a.Concat(b).Count);
 
-                        List<int> mitDoppel = new List<int>();
-                        mitDoppel.Add(1); mitDoppel.Add(2); mitDoppel.Add(2);
-                        Console.WriteLine(mitDoppel.Union(b).Count);
-                        Console.WriteLine(mitDoppel.Distinct().Count);
+                        List<int> withDuplicates = new List<int>();
+                        withDuplicates.Add(1); withDuplicates.Add(2); withDuplicates.Add(2);
+                        Console.WriteLine(withDuplicates.Union(b).Count);
+                        Console.WriteLine(withDuplicates.Distinct().Count);
 
-                        List<int> ausschluss = new List<int>();
-                        ausschluss.Add(2);
-                        Console.WriteLine(mitDoppel.Except(ausschluss).Count);
+                        List<int> exclusion = new List<int>();
+                        exclusion.Add(2);
+                        Console.WriteLine(withDuplicates.Except(exclusion).Count);
 
-                        List<string> namen = new List<string>();
-                        namen.Add("x"); namen.Add("y");
-                        List<string> kombiniert = zahlen.Zip<string, string>(namen, (zahl, text) => zahl + text);
-                        Console.WriteLine(kombiniert[0] + kombiniert[1]);
+                        List<string> names = new List<string>();
+                        names.Add("x"); names.Add("y");
+                        List<string> combined = numbers.Zip<string, string>(names, (number, text) => number + text);
+                        Console.WriteLine(combined[0] + combined[1]);
 
-                        Console.WriteLine(zahlen.Reverse().First());
-                        Console.WriteLine(zahlen.Take(2).Count());
-                        Console.WriteLine(zahlen.Skip(1).First());
+                        Console.WriteLine(numbers.Reverse().First());
+                        Console.WriteLine(numbers.Take(2).Count());
+                        Console.WriteLine(numbers.Skip(1).First());
                         return 0;
                     }
                 }
@@ -2902,18 +2902,18 @@ public static class EndToEndTests
                         // Member + erfasste Variable (.NET-artig über die Display-Constant)
                         int grenzwert = 30;
                         Expression<Func<Person, bool>> filter = p => p.Alter > grenzwert;
-                        BinaryExpression vergleich = (BinaryExpression)((LambdaExpression)filter).Body;
-                        MemberExpression member = (MemberExpression)vergleich.Left;
+                        BinaryExpression comparison = (BinaryExpression)((LambdaExpression)filter).Body;
+                        MemberExpression member = (MemberExpression)comparison.Left;
                         Console.WriteLine(member.MemberName);
                         Console.WriteLine(member.Target.NodeType == ExpressionType.Parameter);
-                        MemberExpression erfasst = (MemberExpression)vergleich.Right;
+                        MemberExpression erfasst = (MemberExpression)comparison.Right;
                         Console.WriteLine(erfasst.Target.NodeType == ExpressionType.Constant);
 
                         // Ternär + Binary mit Call
-                        Expression<Func<int, string>> beschreibung = n => n > 0 ? "positiv" : "sonst";
-                        Console.WriteLine(ExpressionFormatter.Format(beschreibung));
-                        Expression<Func<string, int>> laenge = s => s.Length * 2;
-                        Console.WriteLine(ExpressionFormatter.Format(laenge));
+                        Expression<Func<int, string>> description = n => n > 0 ? "positiv" : "sonst";
+                        Console.WriteLine(ExpressionFormatter.Format(description));
+                        Expression<Func<string, int>> length = s => s.Length * 2;
+                        Console.WriteLine(ExpressionFormatter.Format(length));
                         return 0;
                     }
                 }
@@ -2944,8 +2944,8 @@ public static class EndToEndTests
                 {
                     static int Main()
                     {
-                        Expression<Func<int, bool>> pruefung = x => x > 5 && x < 100;
-                        Func<int, bool> istGueltig = pruefung.Compile();
+                        Expression<Func<int, bool>> check = x => x > 5 && x < 100;
+                        Func<int, bool> istGueltig = check.Compile();
                         Console.WriteLine(istGueltig(10));
                         Console.WriteLine(istGueltig(3));
                         Console.WriteLine(istGueltig(150));
@@ -2998,26 +2998,26 @@ public static class EndToEndTests
                 {
                     static int Main()
                     {
-                        var zahl = 42;
+                        var number = 42;
                         var text = "Helix";
                         var kommazahl = 1.5;
-                        var liste = new List<int>();
-                        liste.Add(7);
+                        var list = new List<int>();
+                        list.Add(7);
                         var person = new Person("Anna");
-                        var zahlen = new int[] { 1, 2, 3 };
+                        var numbers = new int[] { 1, 2, 3 };
 
-                        Console.WriteLine(zahl + 1);
+                        Console.WriteLine(number + 1);
                         Console.WriteLine(text.Length);
-                        Console.WriteLine(liste.Count);
+                        Console.WriteLine(list.Count);
                         Console.WriteLine(person.Name);
-                        Console.WriteLine(zahlen[2]);
+                        Console.WriteLine(numbers[2]);
 
                         int summe = 0;
                         for (var i = 0; i < 5; i = i + 1) { summe = summe + i; }
                         Console.WriteLine(summe);
 
                         int produkt = 1;
-                        foreach (var z in zahlen) { produkt = produkt * z; }
+                        foreach (var z in numbers) { produkt = produkt * z; }
                         Console.WriteLine(produkt);
 
                         string? vielleicht = null;
@@ -3055,16 +3055,16 @@ public static class EndToEndTests
             {
                 public class Rechner
                 {
-                    public static int DivisionMitRest(int dividend, int divisor, out int rest)
+                    public static int DivideWithRemainder(int dividend, int divisor, out int rest)
                     {
                         int quotient = dividend / divisor;
                         rest = dividend - quotient * divisor;
                         return quotient;
                     }
 
-                    public static void Verdopple(ref int wert)
+                    public static void Double(ref int value)
                     {
-                        wert = wert * 2;
+                        value = value * 2;
                     }
                 }
 
@@ -3072,21 +3072,21 @@ public static class EndToEndTests
                 {
                     static int Main()
                     {
-                        int quotient = Rechner.DivisionMitRest(17, 5, out int rest);
+                        int quotient = Rechner.DivideWithRemainder(17, 5, out int rest);
                         Console.WriteLine(quotient);
                         Console.WriteLine(rest);
 
                         int r = 0;
-                        Rechner.DivisionMitRest(20, 6, out r);
+                        Rechner.DivideWithRemainder(20, 6, out r);
                         Console.WriteLine(r);
 
-                        int wert = 21;
-                        Rechner.Verdopple(ref wert);
-                        Console.WriteLine(wert);
+                        int value = 21;
+                        Rechner.Double(ref value);
+                        Console.WriteLine(value);
 
                         int quotient2;
                         int rest2;
-                        quotient2 = Rechner.DivisionMitRest(100, 7, out rest2);
+                        quotient2 = Rechner.DivideWithRemainder(100, 7, out rest2);
                         Console.WriteLine(quotient2);
                         Console.WriteLine(rest2);
                         return 0;
@@ -3114,24 +3114,24 @@ public static class EndToEndTests
             {
                 public class ClosureTests
                 {
-                    test public static void ZaehlerCapture()
+                    test public static void CounterCapture()
                     {
-                        int zaehler = 0;
-                        Action erhoehen = () => { zaehler = zaehler + 1; };
+                        int counter = 0;
+                        Action erhoehen = () => { counter = counter + 1; };
                         erhoehen();
                         erhoehen();
-                        Assert.Equal(2, zaehler);
+                        Assert.Equal(2, counter);
                     }
 
                     test public static void ParameterCapture()
                     {
-                        Func<int> verdopple = BasisVerdoppler(21);
+                        Func<int> verdopple = BaseDoubler(21);
                         Assert.Equal(42, verdopple());
                     }
 
-                    static Func<int> BasisVerdoppler(int basis)
+                    static Func<int> BaseDoubler(int baseType)
                     {
-                        return () => basis * 2;
+                        return () => baseType * 2;
                     }
                 }
             }
@@ -3187,7 +3187,7 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        // Binär schreiben + lesen (FileStream + Binary-Streams)
+                        // Binär write + read (FileStream + Binary-Streams)
                         using (FileStream ausgabe = File.OpenWrite("daten.bin"))
                         {
                             BinaryStreamWriter raus = new BinaryStreamWriter(ausgabe);
@@ -3205,11 +3205,11 @@ public static class EndToEndTests
                             Console.WriteLine(rein.ReadString());
                         }
 
-                        // using schließt auch bei Ausnahmen
+                        // using schließt auch bei Exceptions
                         bool geschlossen = false;
                         try
                         {
-                            using (FileStream datei = File.OpenWrite("x.txt"))
+                            using (FileStream file = File.OpenWrite("x.txt"))
                             {
                                 geschlossen = true;
                                 throw new Exception("mittendrin");
@@ -3264,16 +3264,16 @@ public static class EndToEndTests
                         // DateTime + TimeSpan
                         DateTime frueher = DateTime.Now();
                         DateTime spaeter = frueher.Plus(TimeSpan.FromHours(3));
-                        Console.WriteLine(frueher.Bis(spaeter).TotalHours > 2.9);
+                        Console.WriteLine(frueher.until(spaeter).TotalHours > 2.9);
                         Console.WriteLine(spaeter > frueher);
 
                         // Path
-                        string pfad = Path.Combine("ordner", "unter", "datei.txt");
-                        Console.WriteLine(Path.GetFileName(pfad));
-                        Console.WriteLine(Path.GetExtension(pfad));
-                        Console.WriteLine(Path.GetDirectoryName(pfad));
+                        string path = Path.Combine("ordner", "unter", "datei.txt");
+                        Console.WriteLine(Path.GetFileName(path));
+                        Console.WriteLine(Path.GetExtension(path));
+                        Console.WriteLine(Path.GetDirectoryName(path));
 
-                        // Path + File kombiniert
+                        // Path + File combined
                         string logPfad = Path.Combine("logs", "app.log");
                         Directory.CreateDirectory("logs");
                         File.WriteAllText(logPfad, "Eintrag");
@@ -3330,10 +3330,10 @@ public static class EndToEndTests
             try { return TestHost.Run(archive!, new[] { "1" }).ExitCode; }
             catch { return -1; }
         });
-        bool fertig = task.Wait(TimeSpan.FromSeconds(5));
-        if (fertig) return Fail("Der hängende Test hat NICHT den Timeout ausgelöst", "Task beendete sich");
+        bool done = task.Wait(TimeSpan.FromSeconds(5));
+        if (done) return Fail("Der hängende Test hat NICHT den Timeout ausgelöst", "Task beendete sich");
 
-        return Check("Timeout bricht hängenden Test ab", !fertig, "");
+        return Check("Timeout bricht hängenden Test ab", !done, "");
     }
 
     private static bool TestPrimitiveAliases()
@@ -3387,9 +3387,9 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        string quelle = "{ \"Name\": \"Anna\", \"Alter\": 42, \"Aktiv\": true, \"Notiz\": null, \"Tags\": [\"a\", \"b\"] }";
-                        JsonValue wert = JsonReader.Parse(quelle);
-                        if (wert is JsonObject obj)
+                        string source = "{ \"Name\": \"Anna\", \"Alter\": 42, \"Aktiv\": true, \"Notiz\": null, \"Tags\": [\"a\", \"b\"] }";
+                        JsonValue value = JsonReader.Parse(source);
+                        if (value is JsonObject obj)
                         {
                             Console.WriteLine(obj.ContainsKey("Name"));
                             if (obj["Name"] is JsonString name) { Console.WriteLine(name.Value); }
@@ -3413,12 +3413,12 @@ public static class EndToEndTests
                         Console.WriteLine(JsonWriter.Write(JsonReader.Parse("0.5")));
 
                         // Round-Trip bleibt stabil
-                        string kompakt = JsonWriter.Write(JsonReader.Parse(quelle));
+                        string kompakt = JsonWriter.Write(JsonReader.Parse(source));
                         Console.WriteLine(JsonWriter.Write(JsonReader.Parse(kompakt)) == kompakt);
 
                         // TryParse erkennt ungültiges JSON
-                        JsonValue fehler;
-                        Console.WriteLine(JsonReader.TryParse("{ kaputt", out fehler));
+                        JsonValue error;
+                        Console.WriteLine(JsonReader.TryParse("{ kaputt", out error));
                     }
                 }
             }
@@ -3463,21 +3463,21 @@ public static class EndToEndTests
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start();
         int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        string empfangen = "";
+        string receive = "";
         var server = System.Threading.Tasks.Task.Run(() =>
         {
             using var client = listener.AcceptTcpClient();
             using var reader = new System.IO.StreamReader(client.GetStream());
             using var writer = new System.IO.StreamWriter(client.GetStream()) { AutoFlush = true };
-            empfangen = reader.ReadLine() ?? "";
-            writer.WriteLine("Echo: " + empfangen);
+            receive = reader.ReadLine() ?? "";
+            writer.WriteLine("Echo: " + receive);
         });
 
         var (exit, outText, errText) = TestHost.Run(archive!, new[] { port.ToString() });
         if (!server.Wait(5000)) return Fail("Der C#-Server hat nicht rechtzeitig geantwortet", "");
         listener.Stop();
         return Check("Exit-Code 0", exit == 0, errText)
-            && Check("Server-Empfang", empfangen == "Hallo vom Helix-TcpClient", "war: '" + empfangen + "'")
+            && Check("Server-Empfang", receive == "Hallo vom Helix-TcpClient", "war: '" + receive + "'")
             && Check("Echo-Ausgabe", outText == "Echo: Hallo vom Helix-TcpClient\n", "war: '" + outText + "'");
     }
 
@@ -3499,9 +3499,9 @@ public static class EndToEndTests
                         NetworkStream stream = client.GetStream();
                         TextStreamWriter writer = new TextStreamWriter(stream);
                         TextStreamReader reader = new TextStreamReader(stream);
-                        string? zeile = reader.ReadLine();
-                        Console.WriteLine("Empfangen: " + (zeile ?? "null"));
-                        writer.WriteLine("Echo: " + (zeile ?? "null"));
+                        string? line = reader.ReadLine();
+                        Console.WriteLine("Empfangen: " + (line ?? "null"));
+                        writer.WriteLine("Echo: " + (line ?? "null"));
                         client.Close();
                         server.Stop();
                     }
@@ -3563,15 +3563,15 @@ public static class EndToEndTests
                 {
                     public static void Main(string[] args)
                     {
-                        string basis = "http://127.0.0.1:" + args[0];
-                        HttpResponse antwort = HttpClient.Get(basis + "/text");
-                        Console.WriteLine(antwort.StatusCode.ToString());
-                        Console.WriteLine(antwort.Body);
+                        string baseType = "http://127.0.0.1:" + args[0];
+                        HttpResponse response = HttpClient.Get(baseType + "/text");
+                        Console.WriteLine(response.StatusCode.ToString());
+                        Console.WriteLine(response.Body);
 
-                        HttpResponse stueck = HttpClient.Get(basis + "/chunked");
+                        HttpResponse stueck = HttpClient.Get(baseType + "/chunked");
                         Console.WriteLine(stueck.Body);
 
-                        HttpResponse echo = HttpClient.Post(basis + "/echo", "text/plain", "Hallo zurueck");
+                        HttpResponse echo = HttpClient.Post(baseType + "/echo", "text/plain", "Hallo zurueck");
                         Console.WriteLine(echo.StatusCode.ToString());
                         Console.WriteLine(echo.Body);
                     }
@@ -3586,49 +3586,49 @@ public static class EndToEndTests
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         listener.Start();
         int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        string postKoerper = "";
+        string postBody = "";
         var server = System.Threading.Tasks.Task.Run(() =>
         {
             for (int i = 0; i < 3; i++)
             {
                 using var client = listener.AcceptTcpClient();
                 var stream = client.GetStream();
-                string anfrage = LiesBisLeerzeile(stream);
-                string[] zeilen = anfrage.Split("\r\n");
-                string startZeile = zeilen[0];
-                int laenge = 0;
-                foreach (var z in zeilen)
+                string anfrage = ReadUntilBlankLine(stream);
+                string[] lines = anfrage.Split("\r\n");
+                string startLine = lines[0];
+                int length = 0;
+                foreach (var z in lines)
                 {
-                    if (z.StartsWith("Content-Length:")) laenge = int.Parse(z.Substring(15).Trim());
+                    if (z.StartsWith("Content-Length:")) length = int.Parse(z.Substring(15).Trim());
                 }
 
-                if (startZeile.StartsWith("GET /text"))
+                if (startLine.StartsWith("GET /text"))
                 {
-                    SchreibeAntwort(stream, "200 OK", System.Text.Encoding.UTF8.GetBytes("Hallo vom HTTP-Server"));
+                    WriteResponse(stream, "200 OK", System.Text.Encoding.UTF8.GetBytes("Hallo vom HTTP-Server"));
                 }
-                else if (startZeile.StartsWith("GET /chunked"))
+                else if (startLine.StartsWith("GET /chunked"))
                 {
-                    byte[] erstes = System.Text.Encoding.UTF8.GetBytes("Stueck ");
+                    byte[] first = System.Text.Encoding.UTF8.GetBytes("Stueck ");
                     byte[] zweites = System.Text.Encoding.UTF8.GetBytes("eins und zwei");
-                    SchreibeKopf(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
-                    SchreibeKopf(stream, erstes.Length.ToString("x") + "\r\n");
-                    stream.Write(erstes, 0, erstes.Length);
-                    SchreibeKopf(stream, "\r\n" + zweites.Length.ToString("x") + "\r\n");
+                    WriteHeader(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+                    WriteHeader(stream, first.Length.ToString("x") + "\r\n");
+                    stream.Write(first, 0, first.Length);
+                    WriteHeader(stream, "\r\n" + zweites.Length.ToString("x") + "\r\n");
                     stream.Write(zweites, 0, zweites.Length);
-                    SchreibeKopf(stream, "\r\n0\r\n\r\n");
+                    WriteHeader(stream, "\r\n0\r\n\r\n");
                 }
-                else if (startZeile.StartsWith("POST /echo"))
+                else if (startLine.StartsWith("POST /echo"))
                 {
-                    var puffer = new byte[laenge];
-                    int gelesen = 0;
-                    while (gelesen < laenge)
+                    var buffer = new byte[length];
+                    int read = 0;
+                    while (read < length)
                     {
-                        int n = stream.Read(puffer, gelesen, laenge - gelesen);
+                        int n = stream.Read(buffer, read, length - read);
                         if (n <= 0) break;
-                        gelesen += n;
+                        read += n;
                     }
-                    postKoerper = System.Text.Encoding.UTF8.GetString(puffer, 0, gelesen);
-                    SchreibeAntwort(stream, "200 OK", System.Text.Encoding.UTF8.GetBytes("Empfangen: " + postKoerper));
+                    postBody = System.Text.Encoding.UTF8.GetString(buffer, 0, read);
+                    WriteResponse(stream, "200 OK", System.Text.Encoding.UTF8.GetBytes("Empfangen: " + postBody));
                 }
             }
         });
@@ -3638,38 +3638,38 @@ public static class EndToEndTests
         listener.Stop();
         string erwartet = "200\nHallo vom HTTP-Server\nStueck eins und zwei\n200\nEmpfangen: Hallo zurueck\n";
         return Check("Exit-Code 0", exit == 0, errText)
-            && Check("POST-Körper beim Server", postKoerper == "Hallo zurueck", "war: '" + postKoerper + "'")
+            && Check("POST-Körper beim Server", postBody == "Hallo zurueck", "war: '" + postBody + "'")
             && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
     }
 
     /// <summary>Liest roh (byte-weise) bis zur Leerzeile — kein BufferedReader,
     /// damit nach den Kopfzeilen noch Körper-Bytes im Stream liegen.</summary>
-    private static string LiesBisLeerzeile(System.IO.Stream stream)
+    private static string ReadUntilBlankLine(System.IO.Stream stream)
     {
         var sb = new System.Text.StringBuilder();
-        var puffer = new byte[1];
+        var buffer = new byte[1];
         while (true)
         {
-            int n = stream.Read(puffer, 0, 1);
+            int n = stream.Read(buffer, 0, 1);
             if (n <= 0) break;
-            sb.Append((char)puffer[0]);
+            sb.Append((char)buffer[0]);
             if (sb.Length >= 4 && sb.ToString(sb.Length - 4, 4) == "\r\n\r\n") break;
         }
         return sb.ToString();
     }
 
-    private static void SchreibeKopf(System.IO.Stream stream, string text)
+    private static void WriteHeader(System.IO.Stream stream, string text)
     {
         byte[] bytes = System.Text.Encoding.ASCII.GetBytes(text);
         stream.Write(bytes, 0, bytes.Length);
     }
 
-    private static void SchreibeAntwort(System.IO.Stream stream, string status, byte[] koerper)
+    private static void WriteResponse(System.IO.Stream stream, string status, byte[] body)
     {
         string kopf = "HTTP/1.1 " + status + "\r\nContent-Type: text/plain\r\nContent-Length: "
-            + koerper.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\r\nConnection: close\r\n\r\n";
-        SchreibeKopf(stream, kopf);
-        stream.Write(koerper, 0, koerper.Length);
+            + body.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\r\nConnection: close\r\n\r\n";
+        WriteHeader(stream, kopf);
+        stream.Write(body, 0, body.Length);
     }
 
     private static bool TestAccessError()
@@ -3689,7 +3689,7 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         Secret g = new Secret();
-                        // Zugriff auf ein privates Feld einer fremden Klasse:
+                        // Zugriff auf ein privates Feld einer fremden ClassInfo:
                         Console.WriteLine(g.value);
                     }
                 }

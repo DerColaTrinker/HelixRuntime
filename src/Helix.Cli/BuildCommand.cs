@@ -107,14 +107,14 @@ public static class BuildCommand
         // ---- Referenzierte Bibliotheken bereitstellen ----
         if (!embed)
         {
-            var zuKopieren = references
+            var toCopy = references
                 .Where(r => bclPath == null || Path.GetFullPath(r) != Path.GetFullPath(bclPath))
                 .ToList();
-            if (zuKopieren.Count > 0)
+            if (toCopy.Count > 0)
             {
                 string libsOutDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, "libs");
                 Directory.CreateDirectory(libsOutDir);
-                foreach (string reference in zuKopieren)
+                foreach (string reference in toCopy)
                 {
                     string target = Path.Combine(libsOutDir, Path.GetFileName(reference));
                     File.Copy(reference, target, overwrite: true);

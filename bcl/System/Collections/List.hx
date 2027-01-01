@@ -42,12 +42,12 @@ namespace System.Collections
         {
             if (this.count == this.items.Length)
             {
-                T[] neu = new T[this.items.Length * 2];
+                T[] newBuffer = new T[this.items.Length * 2];
                 for (int i = 0; i < this.items.Length; i = i + 1)
                 {
-                    neu[i] = this.items[i];
+                    newBuffer[i] = this.items[i];
                 }
-                this.items = neu;
+                this.items = newBuffer;
             }
             this.items[this.count] = item;
             this.count = this.count + 1;

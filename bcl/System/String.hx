@@ -14,26 +14,26 @@ namespace System
         }
 
         // Verkettet eine String-Liste mit einem Trennzeichen.
-        public static string Join(string separator, string[] werte)
+        public static string Join(string separator, string[] values)
         {
-            if (werte.Length == 0) { return ""; }
-            string ergebnis = werte[0];
-            for (int i = 1; i < werte.Length; i++)
+            if (values.Length == 0) { return ""; }
+            string result = values[0];
+            for (int i = 1; i < values.Length; i++)
             {
-                ergebnis = ergebnis + separator + werte[i];
+                result = result + separator + values[i];
             }
-            return ergebnis;
+            return result;
         }
 
         // Alle Zeichen als char[]-Kopie (für Span-Sichten auf Text).
         public char[] ToCharArray()
         {
-            char[] zeichen = new char[this.Length];
+            char[] character = new char[this.Length];
             for (int i = 0; i < this.Length; i++)
             {
-                zeichen[i] = this[i];
+                character[i] = this[i];
             }
-            return zeichen;
+            return character;
         }
 
         // ---- Rohe VM-Operationen (Intrinsics bleiben) ----
@@ -53,38 +53,38 @@ namespace System
 
         public string ToUpper()
         {
-            string ergebnis = "";
+            string result = "";
             for (int i = 0; i < this.Length; i++)
             {
                 char c = this[i];
                 if (c >= 'a' && c <= 'z')
                 {
-                    ergebnis = ergebnis + (char)(c - 32);
+                    result = result + (char)(c - 32);
                 }
                 else
                 {
-                    ergebnis = ergebnis + c;
+                    result = result + c;
                 }
             }
-            return ergebnis;
+            return result;
         }
 
         public string ToLower()
         {
-            string ergebnis = "";
+            string result = "";
             for (int i = 0; i < this.Length; i++)
             {
                 char c = this[i];
                 if (c >= 'A' && c <= 'Z')
                 {
-                    ergebnis = ergebnis + (char)(c + 32);
+                    result = result + (char)(c + 32);
                 }
                 else
                 {
-                    ergebnis = ergebnis + c;
+                    result = result + c;
                 }
             }
-            return ergebnis;
+            return result;
         }
 
         public bool Contains(string value)
@@ -112,7 +112,7 @@ namespace System
 
         public string Replace(string oldValue, string newValue)
         {
-            string ergebnis = "";
+            string result = "";
             int i = 0;
             while (i < this.Length)
             {
@@ -123,16 +123,16 @@ namespace System
                 }
                 if (gefunden)
                 {
-                    ergebnis = ergebnis + newValue;
+                    result = result + newValue;
                     i = i + oldValue.Length;
                 }
                 else
                 {
-                    ergebnis = ergebnis + this[i];
+                    result = result + this[i];
                     i = i + 1;
                 }
             }
-            return ergebnis;
+            return result;
         }
 
         public string Trim()
@@ -189,31 +189,31 @@ namespace System
             }
 
             // Array füllen.
-            string[] ergebnis = new string[teile];
+            string[] result = new string[teile];
             int index = 0;
             int start = 0;
-            int such = 0;
-            while (such <= this.Length - separator.Length)
+            int search = 0;
+            while (search <= this.Length - separator.Length)
             {
                 bool gefunden = true;
                 for (int j = 0; j < separator.Length; j++)
                 {
-                    if (this[such + j] != separator[j]) { gefunden = false; break; }
+                    if (this[search + j] != separator[j]) { gefunden = false; break; }
                 }
                 if (gefunden)
                 {
-                    ergebnis[index] = this.Substring(start, such - start);
+                    result[index] = this.Substring(start, search - start);
                     index++;
-                    such = such + separator.Length;
-                    start = such;
+                    search = search + separator.Length;
+                    start = search;
                 }
                 else
                 {
-                    such++;
+                    search++;
                 }
             }
-            ergebnis[index] = this.Substring(start, this.Length - start);
-            return ergebnis;
+            result[index] = this.Substring(start, this.Length - start);
+            return result;
         }
 
         // Ordinal-Vergleich: < 0 wenn kleiner, 0 wenn gleich, > 0 wenn größer.

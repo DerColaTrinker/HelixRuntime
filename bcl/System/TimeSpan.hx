@@ -19,13 +19,13 @@ namespace System
         // ---- Fabriken ----------------------------------------------------
 
         public static TimeSpan FromDays(double tage) { return new TimeSpan((long)(tage * 864000000000L)); }
-        public static TimeSpan FromHours(double stunden) { return new TimeSpan((long)(stunden * 36000000000L)); }
-        public static TimeSpan FromMinutes(double minuten) { return new TimeSpan((long)(minuten * 600000000L)); }
-        public static TimeSpan FromSeconds(double sekunden) { return new TimeSpan((long)(sekunden * 10000000L)); }
-        public static TimeSpan FromMilliseconds(double millisekunden) { return new TimeSpan((long)(millisekunden * 10000L)); }
+        public static TimeSpan FromHours(double hours) { return new TimeSpan((long)(hours * 36000000000L)); }
+        public static TimeSpan FromMinutes(double minutes) { return new TimeSpan((long)(minutes * 600000000L)); }
+        public static TimeSpan FromSeconds(double seconds) { return new TimeSpan((long)(seconds * 10000000L)); }
+        public static TimeSpan FromMilliseconds(double milliseconds) { return new TimeSpan((long)(milliseconds * 10000L)); }
 
         /// Zeitspanne zwischen zwei Zeitpunkten (später - früher = positiv).
-        public static TimeSpan Zwischen(DateTime von, DateTime bis)
+        public static TimeSpan between(DateTime von, DateTime bis)
         {
             return new TimeSpan(bis.Ticks() - von.Ticks());
         }
@@ -49,30 +49,30 @@ namespace System
         /// Format "t.hh:mm:ss" (Tage nur wenn vorhanden, wie in .NET).
         public override string ToString()
         {
-            long sekundenGesamt = this.ticks / 10000000L;
-            if (sekundenGesamt < 0) { sekundenGesamt = -sekundenGesamt; }
-            long tage = sekundenGesamt / 86400L;
-            long stunden = sekundenGesamt / 3600L % 24L;
-            long minuten = sekundenGesamt / 60L % 60L;
-            long sekunden = sekundenGesamt % 60L;
+            long totalSeconds = this.ticks / 10000000L;
+            if (totalSeconds < 0) { totalSeconds = -totalSeconds; }
+            long tage = totalSeconds / 86400L;
+            long hours = totalSeconds / 3600L % 24L;
+            long minutes = totalSeconds / 60L % 60L;
+            long seconds = totalSeconds % 60L;
 
             string text = "";
             if (tage > 0) { text = tage + "."; }
-            return text + Zwei((int)stunden) + ":" + Zwei((int)minuten) + ":" + Zwei((int)sekunden);
+            return text + Zwei((int)hours) + ":" + Zwei((int)minutes) + ":" + Zwei((int)seconds);
         }
 
-        private static string Zwei(int wert)
+        private static string Zwei(int value)
         {
-            if (wert < 10) { return "0" + wert; }
-            return "" + wert;
+            if (value < 10) { return "0" + value; }
+            return "" + value;
         }
 
         // ---- Operatoren ---------------------------------------------------
 
         public static TimeSpan operator +(TimeSpan a, TimeSpan b) { return new TimeSpan(a.ticks + b.ticks); }
         public static TimeSpan operator -(TimeSpan a, TimeSpan b) { return new TimeSpan(a.ticks - b.ticks); }
-        public static TimeSpan operator *(TimeSpan a, double faktor) { return new TimeSpan((long)(a.ticks * faktor)); }
-        public static TimeSpan operator /(TimeSpan a, double faktor) { return new TimeSpan((long)(a.ticks / faktor)); }
+        public static TimeSpan operator *(TimeSpan a, double factor) { return new TimeSpan((long)(a.ticks * factor)); }
+        public static TimeSpan operator /(TimeSpan a, double factor) { return new TimeSpan((long)(a.ticks / factor)); }
         public static double operator /(TimeSpan a, TimeSpan b) { return (double)a.ticks / (double)b.ticks; }
         public static bool operator ==(TimeSpan a, TimeSpan b) { return a.ticks == b.ticks; }
         public static bool operator !=(TimeSpan a, TimeSpan b) { return !(a == b); }

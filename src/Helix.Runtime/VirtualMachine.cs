@@ -448,17 +448,17 @@ public sealed class VirtualMachine
                     {
                         // Breite vom Stapel; C# maskiert: int & 31, long & 63.
                         // ">>" ist signenerhaltend (arithmetische Verschiebung).
-                        int breite = RequireInt(frame, frame.Pop(), op);
+                        int width = RequireInt(frame, frame.Pop(), op);
                         object? l = frame.Pop();
                         if (l is long lv)
                         {
-                            long count = breite & 63;
+                            long count = width & 63;
                             frame.Push(op == HelixOpCode.Shl ? lv << (int)count : lv >> (int)count);
                         }
                         else
                         {
                             int a = RequireInt(frame, l, op);
-                            int count = breite & 31;
+                            int count = width & 31;
                             frame.Push(op == HelixOpCode.Shl ? a << count : a >> count);
                         }
                         break;
@@ -677,9 +677,9 @@ public sealed class VirtualMachine
                     {
                         // Delegat erzeugen: Methodenreferenz auflösen; bei
                         // Instanzmethoden liegt der Empfänger oben auf dem Stapel.
-                        var methode = declaringType.ResolveMethodRef(Archives, ReadU32(frame))!;
-                        object? ziel = methode.IsStatic ? null : frame.Pop();
-                        frame.Push(new HelixDelegate(ziel, methode));
+                        var method = declaringType.ResolveMethodRef(Archives, ReadU32(frame))!;
+                        object? target = method.IsStatic ? null : frame.Pop();
+                        frame.Push(new HelixDelegate(target, method));
                         break;
                     }
                 case HelixOpCode.CallDelegate:
@@ -688,22 +688,22 @@ public sealed class VirtualMachine
                         // Der Empfänger steckt IM Delegaten (Target), nicht
                         // auf dem Stapel – daher immer N Argumente poppen.
                         var delegat = (HelixDelegate)frame.Pop()!;
-                        int anzahl = delegat.Method.ParamTypeRefs.Length;
-                        var argWerte = frame.PopArgs(anzahl);
+                        int count = delegat.Method.ParamTypeRefs.Length;
+                        var argValues = frame.PopArgs(count);
 
-                        object? ergebnis;
+                        object? result;
                         if (delegat.Method.IsStatic)
                         {
-                            ergebnis = InvokeResolved(delegat.Method, argWerte);
+                            result = InvokeResolved(delegat.Method, argValues);
                         }
                         else
                         {
-                            var voll = new object?[argWerte.Length + 1];
+                            var voll = new object?[argValues.Length + 1];
                             voll[0] = delegat.Target;
-                            Array.Copy(argWerte, 0, voll, 1, argWerte.Length);
-                            ergebnis = InvokeResolved(delegat.Method, voll);
+                            Array.Copy(argValues, 0, voll, 1, argValues.Length);
+                            result = InvokeResolved(delegat.Method, voll);
                         }
-                        if (delegat.Method.ReturnTypeRef != "void") frame.Push(ergebnis);
+                        if (delegat.Method.ReturnTypeRef != "void") frame.Push(result);
                         break;
                     }
                 case HelixOpCode.CallIntr:
@@ -746,8 +746,8 @@ public sealed class VirtualMachine
                         // yield return: Wert liefern und den Frame einfrieren.
                         // frame.Pc steht bereits auf der nächsten Instruktion —
                         // MoveNext setzt genau dort fort.
-                        object? wert = frame.Pop();
-                        return new GeneratorSuspended(wert);
+                        object? value = frame.Pop();
+                        return new GeneratorSuspended(value);
                     }
 
                 // ---- Ausnahmen und Typen ----
@@ -1001,16 +1001,16 @@ public sealed class VirtualMachine
         var feld = exception.Type.FindFieldInChain("stackTrace");
         if (feld != null && feld.Slot >= 0 && feld.Slot < exception.Fields.Length)
         {
-            object? vorhanden = exception.Fields[feld.Slot];
-            if (vorhanden is null or "")
+            object? existing = exception.Fields[feld.Slot];
+            if (existing is null or "")
             {
-                var zeilen = new System.Text.StringBuilder();
+                var lines = new System.Text.StringBuilder();
                 for (int i = 0; i < trace.Count; i++)
                 {
-                    zeilen.Append(trace[i].Format());
-                    zeilen.Append('\n');
+                    lines.Append(trace[i].Format());
+                    lines.Append('\n');
                 }
-                exception.Fields[feld.Slot] = zeilen.ToString();
+                exception.Fields[feld.Slot] = lines.ToString();
             }
         }
 
@@ -1251,39 +1251,39 @@ public sealed class VirtualMachine
         return _reflectionTypes[handle];
     }
 
-    private readonly List<System.IO.FileStream> _offeneDateien = new();
+    private readonly List<System.IO.FileStream> _openFiles = new();
 
     /// <summary>Öffnet eine Datei und liefert das Handle (Index in _offeneDateien).
     /// Modus: 0 = lesen, 1 = erstellen/überschreiben, 2 = anhängen.</summary>
-    public int DateiÖffnen(string pfad, int modus)
+    public int DateiÖffnen(string path, int modus)
     {
         try
         {
             var stream = modus switch
             {
-                1 => new System.IO.FileStream(pfad, System.IO.FileMode.Create, System.IO.FileAccess.Write),
-                2 => new System.IO.FileStream(pfad, System.IO.FileMode.Append, System.IO.FileAccess.Write),
-                _ => new System.IO.FileStream(pfad, System.IO.FileMode.Open, System.IO.FileAccess.Read),
+                1 => new System.IO.FileStream(path, System.IO.FileMode.Create, System.IO.FileAccess.Write),
+                2 => new System.IO.FileStream(path, System.IO.FileMode.Append, System.IO.FileAccess.Write),
+                _ => new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read),
             };
-            _offeneDateien.Add(stream);
-            return _offeneDateien.Count - 1;
+            _openFiles.Add(stream);
+            return _openFiles.Count - 1;
         }
         catch (System.IO.FileNotFoundException)
         {
-            throw new HelixRuntimeException("DATEI_NICHT_GEFUNDEN:" + pfad);
+            throw new HelixRuntimeException("FILE_NOT_FOUND:" + path);
         }
         catch (Exception ex)
         {
-            throw new HelixRuntimeException("DATEI_FEHLER:" + ex.Message);
+            throw new HelixRuntimeException("FILE_ERROR:" + ex.Message);
         }
     }
 
     /// <summary>Liefert den offenen Datei-Stream zu einem Handle.</summary>
-    public System.IO.FileStream DateiAbrufen(int handle)
+    public System.IO.FileStream GetFile(int handle)
     {
-        if (handle < 0 || handle >= _offeneDateien.Count || _offeneDateien[handle] == null)
+        if (handle < 0 || handle >= _openFiles.Count || _openFiles[handle] == null)
             throw new HelixRuntimeException($"Ungültiger Datei-Handle {handle} (Datei bereits geschlossen?).");
-        return _offeneDateien[handle];
+        return _openFiles[handle];
     }
 
     /// <summary>
@@ -1292,28 +1292,28 @@ public sealed class VirtualMachine
     /// </summary>
     public void DateiSchließen(int handle)
     {
-        if (handle < 0 || handle >= _offeneDateien.Count || _offeneDateien[handle] == null)
+        if (handle < 0 || handle >= _openFiles.Count || _openFiles[handle] == null)
             return; // bereits geschlossen — kein Fehler
-        _offeneDateien[handle].Dispose();
-        _offeneDateien[handle] = null!;
+        _openFiles[handle].Dispose();
+        _openFiles[handle] = null!;
     }
 
     // ---- Sockets (rohe Handles für System.Net.Socket) ----------------------
 
     private readonly Dictionary<int, System.Net.Sockets.Socket> _offeneSockets = new();
-    private int _nächsterSocketHandle = 1;
+    private int _nextSocketHandle = 1;
 
     /// <summary>Registriert einen Socket und liefert das Handle.</summary>
-    internal int SocketRegistrieren(System.Net.Sockets.Socket socket)
+    internal int RegisterSocket(System.Net.Sockets.Socket socket)
     {
-        int handle = _nächsterSocketHandle;
-        _nächsterSocketHandle = _nächsterSocketHandle + 1;
+        int handle = _nextSocketHandle;
+        _nextSocketHandle = _nextSocketHandle + 1;
         _offeneSockets[handle] = socket;
         return handle;
     }
 
     /// <summary>Liefert den offenen Socket zu einem Handle.</summary>
-    internal System.Net.Sockets.Socket SocketAbrufen(int handle)
+    internal System.Net.Sockets.Socket GetSocket(int handle)
     {
         if (!_offeneSockets.TryGetValue(handle, out var socket) || socket == null)
             throw new HelixRuntimeException($"Ungültiger Socket-Handle {handle} (bereits geschlossen?).");
@@ -1321,7 +1321,7 @@ public sealed class VirtualMachine
     }
 
     /// <summary>Gibt den Handle frei (idempotent — doppeltes Schließen ist kein Fehler).</summary>
-    internal void SocketFreigeben(int handle)
+    internal void ReleaseSocket(int handle)
     {
         _offeneSockets.Remove(handle);
     }

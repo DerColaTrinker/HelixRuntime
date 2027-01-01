@@ -50,18 +50,18 @@ namespace System.Linq.Expressions
             if (e is IndexExpression)
             {
                 IndexExpression index = (IndexExpression)e;
-                string argumente = ArgumenteText(index.Arguments);
-                return Format(index.Object) + "[" + argumente + "]";
+                string arguments = argumentsText(index.Arguments);
+                return Format(index.Object) + "[" + arguments + "]";
             }
             if (e is InvokeExpression)
             {
                 InvokeExpression invoke = (InvokeExpression)e;
-                return Format(invoke.Target) + "(" + ArgumenteText(invoke.Arguments) + ")";
+                return Format(invoke.Target) + "(" + argumentsText(invoke.Arguments) + ")";
             }
             if (e is CallExpression)
             {
                 CallExpression call = (CallExpression)e;
-                string ziel;
+                string target;
                 if (call.Target == null)
                 {
                     // Letzten Punkt suchen (String.LastIndexOf existiert nicht).
@@ -71,27 +71,27 @@ namespace System.Linq.Expressions
                     {
                         if (voll[i] == '.') { punkt = i; }
                     }
-                    ziel = voll.Substring(0, punkt);
+                    target = voll.Substring(0, punkt);
                 }
                 else
                 {
-                    ziel = Format(call.Target);
+                    target = Format(call.Target);
                 }
                 string punktString = ".";
-                string result = ziel + punktString + call.MethodName;
-                result = result + "(" + ArgumenteText(call.Arguments) + ")";
+                string result = target + punktString + call.MethodName;
+                result = result + "(" + argumentsText(call.Arguments) + ")";
                 return result;
             }
             if (e is NewExpression)
             {
-                NewExpression neu = (NewExpression)e;
-                return "new " + neu.TypeName + "(" + ArgumenteText(neu.Arguments) + ")";
+                NewExpression newBuffer = (NewExpression)e;
+                return "new " + newBuffer.TypeName + "(" + argumentsText(newBuffer.Arguments) + ")";
             }
             if (e is NewArrayExpression)
             {
                 NewArrayExpression array = (NewArrayExpression)e;
                 if (array.Size != null) { return "new " + array.ElementTypeName + "[" + Format(array.Size) + "]"; }
-                return "new " + array.ElementTypeName + "[] { " + ArgumenteText(array.Initializers) + " }";
+                return "new " + array.ElementTypeName + "[] { " + argumentsText(array.Initializers) + " }";
             }
             if (e is ParameterExpression)
             {
@@ -106,13 +106,13 @@ namespace System.Linq.Expressions
             return "?";
         }
 
-        private static string ArgumenteText(Expression[] argumente)
+        private static string argumentsText(Expression[] arguments)
         {
             string text = "";
-            for (int i = 0; i < argumente.Length; i++)
+            for (int i = 0; i < arguments.Length; i++)
             {
                 if (i > 0) { text = text + ", "; }
-                text = text + Format(argumente[i]);
+                text = text + Format(arguments[i]);
             }
             return text;
         }

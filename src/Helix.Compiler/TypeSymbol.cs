@@ -156,7 +156,7 @@ public sealed class TypeSymbol : Symbol
         string fullName = definition.FullName[..definition.FullName.IndexOf('<')] + "<" + argsText + ">";
 
         // Cache-Hit: dieselbe Instanz zurückgeben (bricht Rekursionszyklen).
-        if (instanceCache.TryGetValue(fullName, out var vorhandene)) return vorhandene;
+        if (instanceCache.TryGetValue(fullName, out var existing)) return existing;
 
         var instance = new TypeSymbol(fullName, HelixPrimitiveKind.None, null,
             definition.IsExternal, definition.ExternalDefinition, definition.Declaration)
