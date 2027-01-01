@@ -165,9 +165,9 @@ JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
 | BCL: `Stack<T>`, `Queue<T>`, `HashSet<T>`, `IComparable<T>` + `List<T>.Sort()` | ✅ Reine HCS-Arbeit (HashSet linear ohne Hashing; Sort(compare)/SortBy(key) stabil via Sorter) |
 | BCL: `String.PadLeft/PadRight/Reverse`, `Environment.GetEnvironmentVariable` | ✅ HCS bzw. 1 Intrinsic |
 | `Stopwatch` (1 Intrinsic), `Console.ReadKey` (1 Intrinsic) | ✅ Kleine VM-Zugaben (Monoton-Uhr via GetTimestamp; ReadKey mit Injektions-Stream-Fallback) |
-| `[Timeout]`-Familie ausbauen ([Repeat], [SkipOnOs] …) | Test-only-Attribute |
+| `[Timeout]`-Familie ausbauen ([Repeat], [SkipOnOs] …) | ✅ `[Repeat(n)]` als generierte Wrapper-Methode (n Wiederholungen), `[SkipOnOs("os")]` als Laufzeit-Prüfung über das neue `Environment::GetOsName`-Intrinsic (Registrierung, RunN und Testliste); Primitive-Feld-Defaults 0/false wie in .NET |
 | **Frame-Pool** (VM) | ✅ Frames nach der Ausführung wiederverwenden (Arrays geleert, GC-safe, LIFO-Limit 128) — Sortier-Frame-Overhead ~13× reduziert, Methodenaufrufe generell schneller |
-| `helix doc`: pro Typ eine Datei + Index | Ausbau des bestehenden Generators |
+| `helix doc`: pro Typ eine Datei + Index | ✅ Je Typ eine Markdown-Datei im Namespaces-Ordner (`docs/Demo/Point.md`) plus `index.md` mit verlinkter Typ-Tabelle; `--out <ordner>` (Default `docs/`) |
 
 ### Bewusst zurückgestellt
 

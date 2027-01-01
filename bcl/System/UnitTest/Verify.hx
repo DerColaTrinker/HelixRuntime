@@ -1,11 +1,11 @@
-// Verifikation von Mock-Aufrufen: arbeitet auf dem Protokoll, das jede
+// Verifikation von Mock-Aufrufen: arbeitet auf dem Log, das jede
 // Mock-Instanz führt (Einträge im Format "Methode(arg1, arg2)").
 using System;
 using System.Collections;
 
 namespace System.UnitTest
 {
-    /// Prüfungen für Mock-Protokolle.
+    /// Prüfungen für Mock-Logs.
     public static class Verify
     {
         /// Prüft, dass die Methode mindestens einmal gerufen wurde.
@@ -20,10 +20,10 @@ namespace System.UnitTest
         /// Prüft, dass die Methode genau "expected"-mal gerufen wurde.
         public static void CallCount(List<string> log, string method, int expected)
         {
-            int tatsächlich = callCount(log, method);
-            if (tatsächlich != expected)
+            int actual = callCount(log, method);
+            if (actual != expected)
             {
-                throw new AssertionException("Die Methode '" + method + "' wurde " + tatsächlich
+                throw new AssertionException("Die Methode '" + method + "' wurde " + actual
                     + "-mal gerufen, expected: " + expected + ".");
             }
         }
@@ -37,7 +37,7 @@ namespace System.UnitTest
             }
         }
 
-        /// Zählt die Protokoll-Einträge einer Methode ("Methode(" beginnt).
+        /// Zählt die Log-Einträge einer Methode ("Methode(" beginnt).
         private static int callCount(List<string> log, string method)
         {
             int count = 0;

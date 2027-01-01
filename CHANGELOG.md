@@ -40,6 +40,29 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   Muster enthält (Substring) — Filter-Modus im generierten Runner
   (Exit 1 bei mindestens einem Fehler) plus Filterung in der CLI
   (Ignorierte-Meldung mitgefiltert).
+- **Test-Attribute `[Repeat(n)]` und `[SkipOnOs("os")]`:** `[Repeat(3)]`
+  lässt einen Test dreimal laufen (generierte Wrapper-Methode — wirkt im
+  Sammellauf wie im Einzellauf der CLI), `[SkipOnOs("linux")]` überspringt
+  einen Test zur Laufzeit, wenn das Betriebssystem passt (⊘-Zeile, Zählung
+  als übersprungen, im Sammellauf wie in der Testliste der CLI — dort
+  erscheint der Test als IGNORED-Zeile und wird gar nicht erst gestartet).
+  Grundlage ist das neue Intrinsic `Environment::GetOsName` ("windows",
+  "linux", "osx", "unknown").
+- **Primitive-Feld-Defaults wie in .NET:** Felder von Primitives (int,
+  long, double, bool, char, byte) starten mit 0/false statt null —
+  Instanz- wie statische Felder; Referenz-Felder bleiben null. Ohne
+  Initializer verhielten sich Zähler-Felder sonst still falsch
+  ("null + 1").
+- **`helix doc` pro Typ + Index:** der Doc-Generator schreibt je Typ eine
+  Markdown-Datei in den Namespaces-Ordner (`docs/Demo/Point.md`) plus
+  `index.md` mit verlinkter Typ-Tabelle (Art + Kurzbeschreibung) pro
+  Namespace; `--out <ordner>` setzt das Ziel (Default `docs/`).
+- **Bezeichner auf Englisch (Rest-Sweep):** die generierte Mock-API heißt
+  jetzt `Log()` (vorher `Protokoll()`, Handler-Felder `handler…` statt
+  `bei…`) — **Bruch** für Code, der `mock.Protokoll()` aufruft; die
+  generierten Test-Runner-Methoden heißen `RunN` (vorher `FühreN`), und
+  die Test-Programme der Suite nutzen durchgehend englische Bezeichner
+  (deutsche Kommentare, Meldungen und Ausgaben bleiben).
 - **String.Trim: Leerraum wie in .NET** — Trim entfernt jetzt auch
   Zeilenumbrüche und Tabs (vorher nur Leerzeichen).
 - **Frame-Pool (VM):** Methodenaufrufe geben ihre Frames nach der

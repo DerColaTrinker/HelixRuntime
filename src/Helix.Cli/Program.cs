@@ -74,7 +74,7 @@ public static class Program
               helix add <lib.hxa>              Bibliothek ins Projekt installieren
               helix debug <app.hxa>            Im Debugger ausführen
               helix dump <archiv> [--code]     archiveContent/Bytecode anzeigen
-              helix doc <archiv> [--out <md>]  Markdown-Doku aus ///-Kommentaren
+              helix doc <archiv> [--out <ordner>]  Markdown-Doku (index.md + Typ-Dateien)
               helix version                    Version anzeigen
 
             Optionen für build:

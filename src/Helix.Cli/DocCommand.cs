@@ -7,12 +7,14 @@ namespace Helix.Cli;
 /// ///-Kommentare liegen bereits in der .hxa (FormatVersion 4) — dieser
 /// Befehl liest NUR Metadaten (keine VM, kein Ausführen):
 ///
-///   helix doc bin/App.hxa               → App.md im aktuellen Ordner
-///   helix doc bin/App.hxa --out docs/   → docs/App.md
+///   helix doc bin/App.hxa               → docs/ im aktuellen Ordner
+///   helix doc bin/App.hxa --out docs/   → derselbe Ordner explizit
 ///
-/// Pro Typ: Signatur, Doku, Attribute, öffentliche Member. Compiler-
-/// Generiertes (Backing-Fields, Lambda-Methoden, Mock-Klassen) wird
-/// ausgelassen.
+/// Pro Typ eine Datei (im Namespaces-Ordner, z. B. docs/Demo/Punkt.md)
+/// plus index.md: Der Index listet pro Namespace alle Typen mit Art und
+/// Kurzbeschreibung (verlinkt); jede Typ-Datei enthält Signatur, Doku,
+/// Attribute und öffentliche Member. Compiler-Generiertes (Backing-
+/// Fields, Lambda-Methoden, Mock-Klassen) wird ausgelassen.
 /// </summary>
 public static class DocCommand
 {
@@ -21,24 +23,14 @@ public static class DocCommand
         string? path = args.Positional.Count > 0 ? args.Positional[0] : null;
         if (path == null || !File.Exists(path))
         {
-            Console.Error.WriteLine("Verwendung: helix doc <archiv> [--out <datei.md>]");
+            Console.Error.WriteLine("Verwendung: helix doc <archiv> [--out <ordner>]");
             return 2;
         }
 
-        // Ausgabe-Datei: --out oder <archivname>.md im aktuellen Ordner.
-        string ausgabe = args.Option("out")
-            ?? Path.ChangeExtension(Path.GetFileName(path), ".md");
+        // Ausgabe-Ordner: --out oder "docs" im aktuellen Ordner.
+        string ausgabeOrdner = args.Option("out") ?? "docs";
 
-        var error = new List<string>();
         using var reader = new ArchiveReader(path);
-
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine("# " + reader.Manifest.Name);
-        if (!string.IsNullOrEmpty(reader.Manifest.Version))
-        {
-            sb.AppendLine("Version " + reader.Manifest.Version);
-        }
-        sb.AppendLine();
 
         // Typen nach Namespace gruppieren (Präfix vor dem letzten Punkt).
         var groups = new SortedDictionary<string, List<TypeDefinition>>(StringComparer.Ordinal);
@@ -64,18 +56,26 @@ public static class DocCommand
             return 1;
         }
 
+        // Pro Typ eine Datei im Namespaces-Ordner ("Demo.Punkt" →
+        // <out>/Demo/Punkt.md; Typen ohne Namespace direkt in <out>/).
+        Directory.CreateDirectory(ausgabeOrdner);
+        int typen = 0;
         foreach (var group in groups)
         {
-            sb.AppendLine("## " + (group.Key.Length == 0 ? "(global)" : group.Key));
-            sb.AppendLine();
             foreach (var def in group.Value.OrderBy(d => d.FullName, StringComparer.Ordinal))
             {
-                DokumentiereTyp(sb, def);
+                string name = def.FullName[(def.FullName.LastIndexOf('.') + 1)..];
+                string ordnerAnteil = group.Key.Length == 0 ? "" : group.Key.Replace('.', '/');
+                string dateiPfad = Path.Combine(ausgabeOrdner,
+                    (ordnerAnteil.Length == 0 ? name + ".md" : ordnerAnteil + "/" + name + ".md").Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(dateiPfad)!);
+                File.WriteAllText(dateiPfad, TypMarkdown(def, group.Key));
+                typen++;
             }
         }
 
-        File.WriteAllText(ausgabe, sb.ToString());
-        Console.WriteLine($"Dokumentation erzeugt: {ausgabe} ({groups.Sum(g => g.Value.Count)} Typen)");
+        File.WriteAllText(Path.Combine(ausgabeOrdner, "index.md"), IndexMarkdown(reader, groups));
+        Console.WriteLine($"Dokumentation erzeugt: {ausgabeOrdner}/ (index.md, {typen} Typen)");
         return 0;
     }
 
@@ -85,18 +85,75 @@ public static class DocCommand
            || name.Contains("__Closure_") || name.Contains("<Lambda>")
            || name.EndsWith("__TestRunner");
 
-    private static void DokumentiereTyp(System.Text.StringBuilder sb, TypeDefinition def)
+    /// <summary>Die Index-Datei: Titel, Version, pro Namespace eine Tabelle.</summary>
+    private static string IndexMarkdown(ArchiveReader reader, SortedDictionary<string, List<TypeDefinition>> groups)
     {
-        string art = def.Flags.HasFlag(TypeFlags.Interface) ? "interface"
-            : def.Flags.HasFlag(TypeFlags.Enum) ? "enum"
-            : def.Flags.HasFlag(TypeFlags.Delegate) ? "delegate"
-            : def.Flags.HasFlag(TypeFlags.Struct) ? "struct"
-            : "class";
-
-        string name = def.FullName[(def.FullName.LastIndexOf('.') + 1)..];
-        sb.AppendLine("### " + art + " " + name);
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("# " + reader.Manifest.Name);
+        if (!string.IsNullOrEmpty(reader.Manifest.Version))
+        {
+            sb.AppendLine("Version " + reader.Manifest.Version);
+        }
+        int typen = groups.Sum(g => g.Value.Count);
+        sb.AppendLine();
+        sb.AppendLine(typen + " Typen in " + groups.Count + (groups.Count == 1 ? " Namespace:" : " Namespaces:"));
         sb.AppendLine();
 
+        foreach (var group in groups)
+        {
+            sb.AppendLine("## " + (group.Key.Length == 0 ? "(global)" : group.Key));
+            sb.AppendLine();
+            sb.AppendLine("| Typ | Art | Beschreibung |");
+            sb.AppendLine("| --- | --- | --- |");
+            foreach (var def in group.Value.OrderBy(d => d.FullName, StringComparer.Ordinal))
+            {
+                string name = def.FullName[(def.FullName.LastIndexOf('.') + 1)..];
+                string link = group.Key.Length == 0 ? name + ".md"
+                    : group.Key.Replace('.', '/') + "/" + name + ".md";
+                string beschreibung = firstLine(def.Doc).Replace("|", "\\|");
+                sb.AppendLine("| [" + name + "](" + link + ") | " + TypArt(def) + " | " + beschreibung + " |");
+            }
+            sb.AppendLine();
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Eine Typ-Datei: Zurück-Link, Überschrift, Namespace, dann die
+    /// Member-Details (Modifier, Basis, Doku, Attribute, Felder, ...).
+    /// </summary>
+    private static string TypMarkdown(TypeDefinition def, string ns)
+    {
+        var sb = new System.Text.StringBuilder();
+
+        // Zurück zum Index — so viele Ebenen hoch wie der Namespace tief ist.
+        int tiefe = ns.Length == 0 ? 0 : ns.Split('.').Length;
+        string zurück = tiefe == 0 ? "[← Index](index.md)"
+            : "[← Index](" + string.Join("/", Enumerable.Repeat("..", tiefe)) + "/index.md)";
+        sb.AppendLine(zurück);
+        sb.AppendLine();
+
+        string name = def.FullName[(def.FullName.LastIndexOf('.') + 1)..];
+        sb.AppendLine("# " + TypArt(def) + " " + name);
+        sb.AppendLine();
+        sb.AppendLine("*Namespace: " + (ns.Length == 0 ? "(global)" : ns) + "*");
+        sb.AppendLine();
+
+        DokumentiereMember(sb, def);
+        return sb.ToString();
+    }
+
+    /// <summary>Art eines Typs als Text ("class", "struct", "enum", ...).</summary>
+    private static string TypArt(TypeDefinition def)
+        => def.Flags.HasFlag(TypeFlags.Interface) ? "interface"
+           : def.Flags.HasFlag(TypeFlags.Enum) ? "enum"
+           : def.Flags.HasFlag(TypeFlags.Delegate) ? "delegate"
+           : def.Flags.HasFlag(TypeFlags.Struct) ? "struct"
+           : "class";
+
+    /// <summary>Modifier, Basisklasse, Doku, Attribute und öffentliche Member.</summary>
+    private static void DokumentiereMember(System.Text.StringBuilder sb, TypeDefinition def)
+    {
         // Modifier-Zeile
         var modifier = new List<string>();
         if (def.Flags.HasFlag(TypeFlags.Public)) modifier.Add("public");
@@ -174,6 +231,7 @@ public static class DocCommand
         // Öffentliche Methoden (ohne Accessoren/Operatoren-Noise)
         var methods = def.Methods.Where(m => m.Flags.HasFlag(MemberFlags.Public)
             && !m.Name.StartsWith("get_") && !m.Name.StartsWith("set_")
+            && !m.Name.StartsWith("op_")
             && !m.Name.StartsWith("<Lambda>")).ToList();
         if (methods.Count > 0)
         {

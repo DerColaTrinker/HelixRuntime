@@ -1455,15 +1455,46 @@ kontext bleibt unverändert (keine Typkonflikte, kein Seiteneffekt).
 Die Flags-Getter lesen Bitmasken (dokumentiert in den BCL-Dateien) —
 die Wrapper prüfen Bits mit dem bitweisen Und: `(flags & bit) != 0`.
 
+### Unit-Tests (`helix test`)
+
+Statische Methoden mit dem `test`-Modifier (oder `test`-Klassen, deren
+Methoden alle Tests sind) werden vom Compiler entdeckt — `helix test`
+kompiliert im Test-Modus und führt jeden Test einzeln aus (frische VM pro
+Test, Fehler stoppen die übrigen nicht, Anzahl der Fehlschläge ist der
+Exit-Code). Prüfungen stellt die BCL: `Assert.*`, `AssertCollection.*`,
+`Verify.*` und generierte `Mock<T>`-Instanzen.
+
+| Attribut | Wirkung |
+|---|---|
+| `[Ignore("Grund")]` | Test wird übersprungen (⊘, zählt weder bestanden noch fehlgeschlagen) |
+| `[Timeout(ms)]` | bricht einen hängenden Test nach `ms` Millisekunden ab (✗) |
+| `[Repeat(n)]` | lässt den Test n-mal hintereinander laufen |
+| `[SkipOnOs("os")]` | überspringt den Test zur Laufzeit, wenn das Betriebssystem passt ("windows", "linux", "osx") |
+
+```hx
+[Repeat(3)]
+test public static void ZaehltHoch()
+{
+    Counter.aufrufe = Counter.aufrufe + 1;
+}
+
+[SkipOnOs("windows")]
+test public static void NurAufUnix()
+{
+    Assert.True(File.Exists("/bin/sh"));
+}
+```
+
 ### Markdown-Doku aus dem Archiv
 
 Die ///-Texte liegen in der .hxa — `helix doc` liest sie (ohne die VM zu
-starten) und erzeugt eine Markdown-Datei mit allen Typen, Signaturen,
-Doku-Texten und Attributen:
+starten) und erzeugt eine Markdown-Datei PRO TYP im Namespaces-Ordner
+plus eine `index.md` mit verlinkter Typ-Tabelle (Art + Kurzbeschreibung)
+je Namespace:
 
 ```bash
-helix doc bin/App.hxa               # → App.md im aktuellen Ordner
-helix doc bin/App.hxa --out docs/   # → docs/App.md
+helix doc bin/App.hxa               # → docs/ (index.md, Demo/Point.md, …)
+helix doc bin/App.hxa --out doku/   # → doku/ …
 ```
 
 ## Bewusst nicht in v1

@@ -50,6 +50,7 @@ public static class EndToEndTests
         tests.Add(("Stream-System (Memory/Text/Binary)", TestStreamSystem));
         tests.Add(("Span<T> (sichere Puffer-Sichten)", TestSpanViews));
         tests.Add(("///-Dokumentation + Attribute (Reflection)", TestDocComments));
+        tests.Add(("helix doc: Index + Typ-Dateien", TestDocCommand));
         tests.Add(("Unit-Tests (test + Assert + Runner)", TestUnitTestSystem));
         tests.Add(("Normal-Build strippt test-Code", TestTestStripping));
         tests.Add(("Lambdas (=> Ausdruck/Block)", TestLambdas));
@@ -77,6 +78,7 @@ public static class EndToEndTests
         tests.Add(("Process.Start (externes Programm)", TestProcessStart));
         tests.Add(("Test-Runner --filter", TestRunnerFilter));
         tests.Add(("Bytecode-Verifikation + helix add", TestBytecodeVerification));
+        tests.Add(("[Repeat] + [SkipOnOs]", TestRepeatSkipOnOs));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -127,14 +129,14 @@ public static class EndToEndTests
                         get { return this.name; }
                     }
 
-                    public virtual string Laut()
+                    public virtual string Sound()
                     {
                         return "...";
                     }
 
                     public override string ToString()
                     {
-                        return this.Name + " sagt " + this.Laut();
+                        return this.Name + " sagt " + this.Sound();
                     }
                 }
 
@@ -144,14 +146,14 @@ public static class EndToEndTests
                     {
                     }
 
-                    public override string Laut()
+                    public override string Sound()
                     {
                         return "Wuff";
                     }
 
                     public string StelleFest()
                     {
-                        return base.Laut();
+                        return base.Sound();
                     }
                 }
 
@@ -1064,17 +1066,17 @@ public static class EndToEndTests
             {
                 public interface IMovable
                 {
-                    string Bewege();
+                    string Move();
                 }
 
                 public class Car : IMovable
                 {
-                    public string Bewege() { return "wrum"; }
+                    public string Move() { return "wrum"; }
                 }
 
                 public class Ship : IMovable
                 {
-                    public string Bewege() { return "tör"; }
+                    public string Move() { return "tör"; }
                 }
 
                 public class Program
@@ -1082,9 +1084,9 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         IMovable b = new Car();
-                        Console.WriteLine(b.Bewege());
+                        Console.WriteLine(b.Move());
                         b = new Ship();
-                        Console.WriteLine(b.Bewege());
+                        Console.WriteLine(b.Move());
                         Console.WriteLine(b is IMovable);
                         Console.WriteLine(b is Car);
 
@@ -1092,9 +1094,9 @@ public static class EndToEndTests
                         List<IMovable> list = new List<IMovable>();
                         list.Add(new Car());
                         list.Add(new Ship());
-                        foreach (IMovable fahrzeug in list)
+                        foreach (IMovable vehicle in list)
                         {
-                            Console.WriteLine(fahrzeug.Bewege());
+                            Console.WriteLine(vehicle.Move());
                         }
 
                         int[] numbers = new int[] { 10, 20, 30 };
@@ -1182,10 +1184,10 @@ public static class EndToEndTests
                         alter.Remove("Ben");
                         Console.WriteLine(alter.Count);
 
-                        Dictionary<int, string> vorwahl = new Dictionary<int, string>();
-                        vorwahl.Add(30, "Wien");
-                        vorwahl.Add(89, "München");
-                        Console.WriteLine(vorwahl[89]);
+                        Dictionary<int, string> areaCodes = new Dictionary<int, string>();
+                        areaCodes.Add(30, "Wien");
+                        areaCodes.Add(89, "München");
+                        Console.WriteLine(areaCodes[89]);
                     }
                 }
             }
@@ -2261,6 +2263,71 @@ public static class EndToEndTests
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
+    private static bool TestDocCommand()
+    {
+        // "helix doc" erzeugt pro Typ eine Markdown-Datei im Namespaces-
+        // Ordner plus eine index.md mit verlinkter Typ-Tabelle.
+        string source = """
+            using System;
+
+            /// Werkzeuge für Zahlen.
+            public class MathHelper
+            {
+                /// Verdoppelt den Wert.
+                public static int DoubleValue(int value) { return value * 2; }
+            }
+
+            namespace Demo
+            {
+                /// Ein 2D-Punkt.
+                public struct Point
+                {
+                    /// X-Anteil.
+                    public int X;
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        Console.WriteLine("ok");
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        string kennung = Guid.NewGuid().ToString("N");
+        string archivPfad = Path.Combine(Path.GetTempPath(), "helix-doc-" + kennung + ".hxa");
+        string ordner = Path.Combine(Path.GetTempPath(), "helix-doc-" + kennung);
+        File.WriteAllBytes(archivPfad, archive!);
+        try
+        {
+            var cliArgs = CliArguments.Parse(new[] { "doc", archivPfad, "--out", ordner });
+            int exit = Helix.Cli.DocCommand.Run(cliArgs);
+            if (exit != 0) return Fail("helix doc fehlgeschlagen", "Exit-Code " + exit.ToString());
+
+            string index = File.ReadAllText(Path.Combine(ordner, "index.md"));
+            string mathe = File.ReadAllText(Path.Combine(ordner, "MathHelper.md"));
+            string punkt = File.ReadAllText(Path.Combine(ordner, "Demo", "Point.md"));
+
+            return Check("Index listet beide Typen verlinkt",
+                    index.Contains("[MathHelper](MathHelper.md)") && index.Contains("[Point](Demo/Point.md)")
+                    && index.Contains("Werkzeuge für Zahlen."), "war: '" + index + "'")
+                && Check("Typ-Datei im Wurzel-Ordner",
+                    mathe.Contains("# class MathHelper") && mathe.Contains("Verdoppelt den Wert.")
+                    && mathe.Contains("[← Index](index.md)"), "war: '" + mathe + "'")
+                && Check("Typ-Datei im Namespace-Ordner",
+                    punkt.Contains("# struct Point") && punkt.Contains("Ein 2D-Punkt.")
+                    && punkt.Contains("[← Index](../index.md)"), "war: '" + punkt + "'");
+        }
+        finally
+        {
+            Directory.Delete(ordner, recursive: true);
+            File.Delete(archivPfad);
+        }
+    }
+
     private static bool TestUnitTestSystem()
     {
         // Test-Modus: test-Methoden werden entdeckt, der Compiler erzeugt
@@ -2270,33 +2337,33 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Rechner
+                public class Calculator
                 {
                     public static int Add(int a, int b) { return a + b; }
                     public static int Divide(int a, int b) { return a / b; }
                 }
 
-                public class RechnerTests
+                public class CalculatorTests
                 {
-                    test public static void AddiertKorrekt()
+                    test public static void AddsCorrectly()
                     {
-                        Assert.Equal(4, Rechner.Add(2, 2));
-                        Assert.Equal(0, Rechner.Add(0, 0));
+                        Assert.Equal(4, Calculator.Add(2, 2));
+                        Assert.Equal(0, Calculator.Add(0, 0));
                     }
 
                     test public static void NegativeZahlen()
                     {
-                        Assert.Equal(-3, Rechner.Add(-1, -2));
+                        Assert.Equal(-3, Calculator.Add(-1, -2));
                     }
 
                     test public static void DivisionDurchNullWirft()
                     {
-                        Assert.Throws(() => Rechner.Divide(1, 0));
+                        Assert.Throws(() => Calculator.Divide(1, 0));
                     }
 
-                    test public static void AbsichtlichFalsch()
+                    test public static void IntentionallyFails()
                     {
-                        Assert.Equal(5, Rechner.Add(2, 2));
+                        Assert.Equal(5, Calculator.Add(2, 2));
                     }
                 }
             }
@@ -2304,8 +2371,8 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source, testMode: true);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        bool ausgabeOk = outText.Contains("✓ Demo.RechnerTests::AddiertKorrekt")
-                         && outText.Contains("✗ Demo.RechnerTests::AbsichtlichFalsch")
+        bool ausgabeOk = outText.Contains("✓ Demo.CalculatorTests::AddsCorrectly")
+                         && outText.Contains("✗ Demo.CalculatorTests::IntentionallyFails")
                          && outText.Contains("3 bestanden, 1 fehlgeschlagen (4 gesamt)");
         return Check("Exit-Code 1 (1 Fehlschlag)", exit == 1, "war: " + exit)
             && Check("Ausgabe", ausgabeOk, "war: '" + outText + "'");
@@ -2322,32 +2389,32 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public interface ISpeicher
+                public interface IStore
                 {
-                    string Read(string schlüssel);
-                    void Write(string schlüssel, string value);
+                    string Read(string key);
+                    void Write(string key, string value);
                 }
 
-                public class Tier
+                public class Animal
                 {
-                    public virtual string Laut() { return "Wuff"; }
+                    public virtual string Sound() { return "Wuff"; }
                 }
 
-                test public class RechnerTests
+                test public class CalculatorTests
                 {
-                    public static void AddiertKorrekt()
+                    public static void AddsCorrectly()
                     {
-                        Assert.Equal(4, Rechner.Add(2, 2));
+                        Assert.Equal(4, Calculator.Add(2, 2));
                     }
 
                     [Ignore("später")]
-                    public static void NochNicht()
+                    public static void NotYet()
                     {
                         Assert.Fail("läuft nicht");
                     }
                 }
 
-                public class Rechner
+                public class Calculator
                 {
                     public static int Add(int a, int b) { return a + b; }
                     public static int Divide(int a, int b) { return a / b; }
@@ -2362,30 +2429,30 @@ public static class EndToEndTests
 
                     test public static void InterfaceMock()
                     {
-                        Mock<ISpeicher> speicher = new Mock<ISpeicher>();
-                        speicher.SetupRead((string k) => "Wert");
+                        Mock<IStore> store = new Mock<IStore>();
+                        store.SetupRead((string k) => "Wert");
 
-                        ISpeicher ersatz = speicher;
-                        Assert.Equal("Wert", ersatz.Read("k"));
+                        IStore replacement = store;
+                        Assert.Equal("Wert", replacement.Read("k"));
 
-                        ersatz.Write("a", "b");
-                        Verify.Called(speicher.Protokoll(), "Read");
-                        Verify.CallCount(speicher.Protokoll(), "Write", 1);
+                        replacement.Write("a", "b");
+                        Verify.Called(store.Log(), "Read");
+                        Verify.CallCount(store.Log(), "Write", 1);
                     }
 
                     test public static void ClassMock()
                     {
-                        Mock<Tier> tier = new Mock<Tier>();
-                        tier.SetupLaut(() => "Miau!");
-                        Tier hund = tier;
-                        Assert.Equal("Miau!", hund.Laut());
+                        Mock<Animal> animal = new Mock<Animal>();
+                        animal.SetupSound(() => "Miau!");
+                        Animal dog = animal;
+                        Assert.Equal("Miau!", dog.Sound());
                     }
 
-                    test public static void Sammlungen()
+                    test public static void Collections()
                     {
-                        int[] erwartet = new int[] { 1, 2, 3 };
-                        int[] tatsächlich = new int[] { 1, 2, 3 };
-                        AssertCollection.Equal(erwartet, tatsächlich);
+                        int[] expected = new int[] { 1, 2, 3 };
+                        int[] actual = new int[] { 1, 2, 3 };
+                        AssertCollection.Equal(expected, actual);
 
                         List<string> names = new List<string>();
                         names.Add("Anna");
@@ -2398,11 +2465,11 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source, testMode: true);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        bool ausgabeOk = outText.Contains("✓ Demo.RechnerTests::AddiertKorrekt")
-                         && outText.Contains("⊘ Demo.RechnerTests::NochNicht — übersprungen: später")
+        bool ausgabeOk = outText.Contains("✓ Demo.CalculatorTests::AddsCorrectly")
+                         && outText.Contains("⊘ Demo.CalculatorTests::NotYet — übersprungen: später")
                          && outText.Contains("✓ Demo.Program::InterfaceMock")
                          && outText.Contains("✓ Demo.Program::ClassMock")
-                         && outText.Contains("✓ Demo.Program::Sammlungen")
+                         && outText.Contains("✓ Demo.Program::Collections")
                          && outText.Contains("4 bestanden, 0 fehlgeschlagen, 1 übersprungen (4 gesamt).")
                          && !outText.Contains("Main lief!");
         return Check("Exit-Code 0", exit == 0, errText)
@@ -2418,21 +2485,21 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Rechner
+                public class Calculator
                 {
                     public static int Add(int a, int b) { return a + b; }
                 }
 
-                test public class TestHelfer
+                test public class TestHelper
                 {
                     public static int HelperWert() { return 42; }
                 }
 
                 public class Tests
                 {
-                    test public static void AddiertKorrekt()
+                    test public static void AddsCorrectly()
                     {
-                        Assert.Equal(4, Rechner.Add(2, 2));
+                        Assert.Equal(4, Calculator.Add(2, 2));
                     }
                 }
 
@@ -2440,7 +2507,7 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        Console.WriteLine(Rechner.Add(1, 1));
+                        Console.WriteLine(Calculator.Add(1, 1));
                     }
                 }
             }
@@ -2451,7 +2518,7 @@ public static class EndToEndTests
 
         // Die Tests sind gestrippt — das Archiv enthaelt sie nicht.
         string alsText = System.Text.Encoding.UTF8.GetString(archive!);
-        bool gestrippt = !alsText.Contains("AddiertKorrekt") && !alsText.Contains("TestHelfer");
+        bool gestrippt = !alsText.Contains("AddsCorrectly") && !alsText.Contains("TestHelper");
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == "2\n", "war: '" + outText + "'")
             && Check("test-Code gestrippt", gestrippt, "Testcode im Archiv gefunden");
@@ -2466,7 +2533,7 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Mathe
+                public class MathHelper
                 {
                     public static int Dividiere(int a, int b) { return a / b; }
                 }
@@ -2501,7 +2568,7 @@ public static class EndToEndTests
                         begruessung();
 
                         // Inline in Assert.Throws (keine helperMethod nötig)
-                        Assert.Throws(() => Mathe.Dividiere(1, 0));
+                        Assert.Throws(() => MathHelper.Dividiere(1, 0));
                         Console.WriteLine("Throws inline OK");
 
                         // Delegat-Alias
@@ -2561,36 +2628,36 @@ public static class EndToEndTests
                         Console.WriteLine("3: " + gemeinsam);
 
                         // 4) Capture in einer Loop
-                        int gesamt = 0;
+                        int total = 0;
                         for (int i = 0; i < 5; i++)
                         {
-                            int lokal = i;
-                            Action addieren = () => { gesamt = gesamt + lokal; };
-                            addieren();
+                            int captured = i;
+                            Action addToTotal = () => { total = total + captured; };
+                            addToTotal();
                         }
-                        if (gesamt != 10) { error++; }
-                        Console.WriteLine("4: " + gesamt);
+                        if (total != 10) { error++; }
+                        Console.WriteLine("4: " + total);
 
                         // 5) this-Capture: Lambda nutzt Instanzfeld
-                        Counter rechner = new Counter();
-                        rechner.Run();
-                        if (rechner.Wert != 7) { error++; }
-                        Console.WriteLine("5: " + rechner.Wert);
+                        Counter calc = new Counter();
+                        calc.Run();
+                        if (calc.value != 7) { error++; }
+                        Console.WriteLine("5: " + calc.value);
 
                         // 6) Erfasster Parameter
-                        if (Verdoppler(21)() != 42) { error++; }
-                        Console.WriteLine("6: " + Verdoppler(21)());
+                        if (Doubler(21)() != 42) { error++; }
+                        Console.WriteLine("6: " + Doubler(21)());
 
                         // 7) Verschachtelte Lambdas teilen die Display-ClassInfo
-                        Func<int> verschachtelt = create(3);
-                        if (verschachtelt() != 30) { error++; }
-                        Console.WriteLine("7: " + verschachtelt());
+                        Func<int> nested = create(3);
+                        if (nested() != 30) { error++; }
+                        Console.WriteLine("7: " + nested());
 
                         Console.WriteLine(error == 0 ? "ALLE OK" : "FEHLER: " + error);
                         return error == 0 ? 0 : 1;
                     }
 
-                    static Func<int> Verdoppler(int value)
+                    static Func<int> Doubler(int value)
                     {
                         return () => value * 2;
                     }
@@ -2598,23 +2665,23 @@ public static class EndToEndTests
                     static Func<int> create(int baseType)
                     {
                         int factor = 10;
-                        Func<int> äußeres = () =>
+                        Func<int> outer = () =>
                         {
-                            Func<int> inneres = () => baseType * factor;
-                            return inneres();
+                            Func<int> inner = () => baseType * factor;
+                            return inner();
                         };
-                        return äußeres;
+                        return outer;
                     }
                 }
 
                 public class Counter
                 {
-                    public int Wert;
+                    public int value;
 
                     public void Run()
                     {
-                        Wert = 5;
-                        Action plus = () => { Wert = Wert + 2; };
+                        value = 5;
+                        Action plus = () => { value = value + 2; };
                         plus();
                     }
                 }
@@ -2644,13 +2711,13 @@ public static class EndToEndTests
                     static int Main()
                     {
                         string name = "Helix";
-                        Console.WriteLine(name.Umkehren());
+                        Console.WriteLine(name.Mirror());
                         Console.WriteLine(name.Repeat(2));
-                        Console.WriteLine(name.Trennen("-", 2));
+                        Console.WriteLine(name.Separate("-", 2));
 
                         List<int> numbers = new List<int>();
                         numbers.Add(5); numbers.Add(1); numbers.Add(9);
-                        Console.WriteLine(numbers.Größter());
+                        Console.WriteLine(numbers.Largest());
                         return 0;
                     }
                 }
@@ -2658,15 +2725,15 @@ public static class EndToEndTests
 
             namespace Demo.Text
             {
-                public extension class TextErweiterungen(string stg)
+                public extension class TextExtensions(string text)
                 {
                     /// Dreht den Text um.
-                    public string Umkehren()
+                    public string Mirror()
                     {
                         string result = "";
-                        for (int i = stg.Length - 1; i >= 0; i--)
+                        for (int i = text.Length - 1; i >= 0; i--)
                         {
-                            result = result + stg[i];
+                            result = result + text[i];
                         }
                         return result;
                     }
@@ -2675,40 +2742,40 @@ public static class EndToEndTests
                     public string Repeat(int n)
                     {
                         string result = "";
-                        for (int i = 0; i < n; i++) { result = result + stg; }
+                        for (int i = 0; i < n; i++) { result = result + text; }
                         return result;
                     }
 
                     /// Trennt den Text nach jeder n-ten Stelle.
-                    public string Trennen(string trenner, int stück)
+                    public string Separate(string separator, int chunk)
                     {
                         string result = "";
-                        for (int i = 0; i < stg.Length; i++)
+                        for (int i = 0; i < text.Length; i++)
                         {
-                            if (i > 0 && i % stück == 0) { result = result + trenner; }
-                            result = result + stg[i];
+                            if (i > 0 && i % chunk == 0) { result = result + separator; }
+                            result = result + text[i];
                         }
                         return result;
                     }
 
                     /// Privater Helfer — keine Erweiterung.
-                    private static string Verdoppeln(string s)
+                    private static string DoubleValue(string s)
                     {
                         return s + s;
                     }
                 }
 
-                public extension class SammlungErweiterungen<T>(List<T> list)
+                public extension class CollectionExtensions<T>(List<T> list)
                 {
                     /// Größtes Element über die Textdarstellung (Demo).
-                    public T Größter()
+                    public T Largest()
                     {
-                        T größtes = list[0];
+                        T largest = list[0];
                         for (int i = 1; i < list.Count; i++)
                         {
-                            if (Compare(list[i], größtes) > 0) { größtes = list[i]; }
+                            if (Compare(list[i], largest) > 0) { largest = list[i]; }
                         }
-                        return größtes;
+                        return largest;
                     }
 
                     /// Privater Helfer: compares die Textdarstellung.
@@ -3060,7 +3127,7 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Rechner
+                public class Calculator
                 {
                     public static int DivideWithRemainder(int dividend, int divisor, out int rest)
                     {
@@ -3079,21 +3146,21 @@ public static class EndToEndTests
                 {
                     static int Main()
                     {
-                        int quotient = Rechner.DivideWithRemainder(17, 5, out int rest);
+                        int quotient = Calculator.DivideWithRemainder(17, 5, out int rest);
                         Console.WriteLine(quotient);
                         Console.WriteLine(rest);
 
                         int r = 0;
-                        Rechner.DivideWithRemainder(20, 6, out r);
+                        Calculator.DivideWithRemainder(20, 6, out r);
                         Console.WriteLine(r);
 
                         int value = 21;
-                        Rechner.Double(ref value);
+                        Calculator.Double(ref value);
                         Console.WriteLine(value);
 
                         int quotient2;
                         int rest2;
-                        quotient2 = Rechner.DivideWithRemainder(100, 7, out rest2);
+                        quotient2 = Calculator.DivideWithRemainder(100, 7, out rest2);
                         Console.WriteLine(quotient2);
                         Console.WriteLine(rest2);
                         return 0;
@@ -3195,30 +3262,30 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         // Binär write + read (FileStream + Binary-Streams)
-                        using (FileStream ausgabe = File.OpenWrite("daten.bin"))
+                        using (FileStream output = File.OpenWrite("daten.bin"))
                         {
-                            BinaryStreamWriter raus = new BinaryStreamWriter(ausgabe);
-                            raus.WriteInt(42);
-                            raus.WriteLong(9000000000L);
-                            raus.WriteString("Grüße");
-                            raus.Close();
+                            BinaryStreamWriter writer = new BinaryStreamWriter(output);
+                            writer.WriteInt(42);
+                            writer.WriteLong(9000000000L);
+                            writer.WriteString("Grüße");
+                            writer.Close();
                         }
 
-                        using (FileStream eingabe = File.OpenRead("daten.bin"))
+                        using (FileStream input = File.OpenRead("daten.bin"))
                         {
-                            BinaryStreamReader rein = new BinaryStreamReader(eingabe);
-                            Console.WriteLine(rein.ReadInt());
-                            Console.WriteLine(rein.ReadLong());
-                            Console.WriteLine(rein.ReadString());
+                            BinaryStreamReader reader = new BinaryStreamReader(input);
+                            Console.WriteLine(reader.ReadInt());
+                            Console.WriteLine(reader.ReadLong());
+                            Console.WriteLine(reader.ReadString());
                         }
 
                         // using schließt auch bei Exceptions
-                        bool geschlossen = false;
+                        bool closed = false;
                         try
                         {
                             using (FileStream file = File.OpenWrite("x.txt"))
                             {
-                                geschlossen = true;
+                                closed = true;
                                 throw new Exception("mittendrin");
                             }
                         }
@@ -3226,7 +3293,7 @@ public static class EndToEndTests
                         {
                             Console.WriteLine("Gefangen");
                         }
-                        Console.WriteLine(geschlossen);
+                        Console.WriteLine(closed);
                     }
                 }
             }
@@ -3377,9 +3444,9 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        string erwartet = "6\n3\n8\n7\ntrue\n4\nfalse\nhi!\n42\n";
+        string expected = "6\n3\n8\n7\ntrue\n4\nfalse\nhi!\n42\n";
         return Check("Exit-Code 0", exit == 0, errText)
-            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
     private static bool TestJsonReaderWriter()
@@ -3433,9 +3500,9 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        string erwartet = "true\nAnna\ntrue\ntrue\nnull\n2\na\nb\nZeile\nSchlussä\n3\n0.5\ntrue\nfalse\n";
+        string expected = "true\nAnna\ntrue\ntrue\nnull\n2\na\nb\nZeile\nSchlussä\n3\n0.5\ntrue\nfalse\n";
         return Check("Exit-Code 0", exit == 0, errText)
-            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
     private static bool TestTcpClient()
@@ -3643,10 +3710,10 @@ public static class EndToEndTests
         var (exit, outText, errText) = TestHost.Run(archive!, new[] { port.ToString() });
         if (!server.Wait(5000)) return Fail("Der C#-HTTP-Server hat nicht rechtzeitig geantwortet", "Ausgabe: '" + outText + "' Fehler: '" + errText + "'");
         listener.Stop();
-        string erwartet = "200\nHallo vom HTTP-Server\nStueck eins und zwei\n200\nEmpfangen: Hallo zurueck\n";
+        string expected = "200\nHallo vom HTTP-Server\nStueck eins und zwei\n200\nEmpfangen: Hallo zurueck\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("POST-Körper beim Server", postBody == "Hallo zurueck", "war: '" + postBody + "'")
-            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
     /// <summary>Liest roh (byte-weise) bis zur Leerzeile — kein BufferedReader,
@@ -3735,9 +3802,9 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        string erwartet = "3\n2\n2\nstapel: 2\nstapel: 1\nb\n3\nqueue: b\nqueue: c\nqueue: d\ntrue\nfalse\n2\ntrue\ntrue\nfalse\nAnna,Dieter\n10,30\n";
+        string expected = "3\n2\n2\nstapel: 2\nstapel: 1\nb\n3\nqueue: b\nqueue: c\nqueue: d\ntrue\nfalse\n2\ntrue\ntrue\nfalse\nAnna,Dieter\n10,30\n";
         return Check("Exit-Code 0", exit == 0, errText)
-            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
     private static bool TestRestpostenExtras()
@@ -3748,12 +3815,12 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public struct Punkt
+                public struct Point
                 {
                     public int X;
                     public int Y;
 
-                    public Punkt(int x, int y)
+                    public Point(int x, int y)
                     {
                         this.X = x;
                         this.Y = y;
@@ -3770,9 +3837,9 @@ public static class EndToEndTests
                     public static void Main()
                     {
                         // Struct-Gleichheit automatisch (records-Stil)
-                        Punkt a = new Punkt(2, 3);
-                        Punkt b = new Punkt(2, 3);
-                        Punkt c = new Punkt(2, 4);
+                        Point a = new Point(2, 3);
+                        Point b = new Point(2, 3);
+                        Point c = new Point(2, 4);
                         Console.WriteLine(a == b);
                         Console.WriteLine(a != c);
                         Console.WriteLine(a == c);
@@ -3809,9 +3876,9 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        string erwartet = "true\ntrue\nfalse\ntrue\n007\n   abc\nabc..\ncba\ntrue\ntrue\ntrue\ntrue\n";
+        string expected = "true\ntrue\nfalse\ntrue\n007\n   abc\nabc..\ncba\ntrue\ntrue\ntrue\ntrue\n";
         return Check("Exit-Code 0", exit == 0, errText)
-            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
 
@@ -3845,9 +3912,9 @@ public static class EndToEndTests
         var (success, diag, archive) = TestHost.Compile(source);
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
-        string erwartet = "0\nHalloVonExtern\n42\n";
+        string expected = "0\nHalloVonExtern\n42\n";
         return Check("Exit-Code 0", exit == 0, errText)
-            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
     private static bool TestRunnerFilter()
@@ -3858,24 +3925,24 @@ public static class EndToEndTests
 
             namespace Demo
             {
-                public class Rechner
+                public class Calculator
                 {
                     public static int Add(int a, int b) { return a + b; }
                 }
 
                 public class Tests
                 {
-                    test public static void AddiertKorrekt()
+                    test public static void AddsCorrectly()
                     {
-                        Assert.Equal(4, Rechner.Add(2, 2));
+                        Assert.Equal(4, Calculator.Add(2, 2));
                     }
 
-                    test public static void SubtrahiertKorrekt()
+                    test public static void SubtractsCorrectly()
                     {
-                        Assert.Equal(5, Rechner.Add(3, 2));
+                        Assert.Equal(5, Calculator.Add(3, 2));
                     }
 
-                    test public static void VölligAnderes()
+                    test public static void CompletelyDifferent()
                     {
                         Assert.True(true);
                     }
@@ -3887,16 +3954,16 @@ public static class EndToEndTests
 
         // Ohne Filter: alle drei.
         var (_, alles, _) = TestHost.Run(archive!);
-        bool alleDrei = alles.Contains("AddiertKorrekt") && alles.Contains("SubtrahiertKorrekt") && alles.Contains("VölligAnderes");
+        bool alleDrei = alles.Contains("AddsCorrectly") && alles.Contains("SubtractsCorrectly") && alles.Contains("CompletelyDifferent");
         if (!alleDrei) return Fail("Ohne Filter laufen nicht alle Tests", alles);
 
         // Mit Filter: nur der passende.
-        var (exit, outText, errText) = TestHost.Run(archive!, new[] { "--filter", "Subtrahiert" });
-        bool nurEiner = outText.Contains("SubtrahiertKorrekt")
-            && !outText.Contains("AddiertKorrekt")
-            && !outText.Contains("VölligAnderes");
+        var (exit, outText, errText) = TestHost.Run(archive!, new[] { "--filter", "Subtracts" });
+        bool nurEiner = outText.Contains("SubtractsCorrectly")
+            && !outText.Contains("AddsCorrectly")
+            && !outText.Contains("CompletelyDifferent");
         return Check("Exit-Code 0", exit == 0, errText)
-            && Check("Filter trifft nur SubtrahiertKorrekt", nurEiner, "war: '" + outText + "'");
+            && Check("Filter trifft nur SubtractsCorrectly", nurEiner, "war: '" + outText + "'");
     }
 
     private static bool TestBytecodeVerification()
@@ -3911,9 +3978,9 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        List<int> liste = new List<int>();
-                        liste.Add(1);
-                        Console.WriteLine(liste[0]);
+                        List<int> numbers = new List<int>();
+                        numbers.Add(1);
+                        Console.WriteLine(numbers[0]);
                     }
                 }
             }
@@ -3948,11 +4015,11 @@ public static class EndToEndTests
 
         // helix add: installiert eine Bibliothek versioniert in libs/.
         string libSource = """
-            namespace MeineBib
+            namespace MyLib
             {
-                public class Werkzeug
+                public class Tool
                 {
-                    public static int Verdoppeln(int wert) { return wert * 2; }
+                    public static int DoubleValue(int value) { return value * 2; }
                 }
             }
             """;
@@ -3969,6 +4036,64 @@ public static class EndToEndTests
             && Check("Korrektes Archiv verifiziert", fehler.Count == 0, "")
             && Check("Unbekannter Opcode erkannt", unbekannterOpcodeGefunden, "")
             && Check("Slot-Überlauf erkannt", slotGefunden, "");
+    }
+
+
+    private static bool TestRepeatSkipOnOs()
+    {
+        string source = """
+            using System;
+            using System.UnitTest;
+
+            namespace Demo
+            {
+                public class Counter
+                {
+                    public static int Invocations;
+                }
+
+                public class Tests
+                {
+                    [Repeat(3)]
+                    test public static void RunsThreeTimes()
+                    {
+                        Counter.Invocations = Counter.Invocations + 1;
+                    }
+
+                    test public static void CounterIsThree()
+                    {
+                        Assert.Equal(3, Counter.Invocations);
+                    }
+
+                    [SkipOnOs("windows")]
+                    test public static void RunsHere()
+                    {
+                        Assert.True(true);
+                    }
+
+                    [SkipOnOs("linux")]
+                    test public static void SkippedHere()
+                    {
+                        Assert.True(true);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source, testMode: true);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+
+        // [Repeat(3)] läuft dreimal (danach steht der Zähler auf 3 — die
+        // Suite führt alle Tests in EINER VM aus), [SkipOnOs("windows")]
+        // läuft hier (linux), [SkipOnOs("linux")] wird zur Laufzeit
+        // übersprungen und in der Zusammenfassung gezählt.
+        bool ok = outText.Contains("✓ Demo.Tests::RunsThreeTimes")
+            && outText.Contains("✓ Demo.Tests::CounterIsThree")
+            && outText.Contains("✓ Demo.Tests::RunsHere")
+            && outText.Contains("⊘ Demo.Tests::SkippedHere — übersprungen: nicht kompatibel mit linux")
+            && outText.Contains("3 bestanden, 0 fehlgeschlagen, 1 übersprungen (3 gesamt).")
+            && exit == 0;
+        return Check("Repeat + SkipOnOs", ok, "war: '" + outText + "' Fehler: '" + errText + "'");
     }
 
     private static bool TestAccessError()

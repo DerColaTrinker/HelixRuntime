@@ -146,6 +146,14 @@ public static class BuiltinIntrinsics
             return System.Environment.GetEnvironmentVariable((string)args[0]!);
         });
 
+        registry.Register("System.Environment::GetOsName", 0, (_, _) =>
+        {
+            if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows)) return "windows";
+            if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux)) return "linux";
+            if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX)) return "osx";
+            return "unknown";
+        });
+
         // Eine Taste ohne Echo; bei umgeleiteter Eingabe liest der Fallback
         // ein Zeichen aus dem Injektions-Stream ('\0' am Stream-Ende).
         registry.Register("System.Console::ReadKey", 0, (machine, _) =>

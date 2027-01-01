@@ -64,11 +64,11 @@ public static class DebuggerTests
 
             namespace Demo
             {
-                public class Tier
+                public class Animal
                 {
                     private string name;
 
-                    public Tier(string name)
+                    public Animal(string name)
                     {
                         this.name = name;
                     }
@@ -83,7 +83,7 @@ public static class DebuggerTests
                 {
                     public static void Main()
                     {
-                        Tier t = new Tier("Katze");
+                        Animal t = new Animal("Katze");
                         Console.WriteLine(t.Name);
                     }
                 }
@@ -92,10 +92,10 @@ public static class DebuggerTests
 
         // Nach dem Einstiegs-Stop weiterlaufen -> Breakpoint im Konstruktor ->
         // dort Variablen ansehen und Ausdrücke auswerten -> fertiglaufen lassen.
-        string commands = "b Demo.Tier::.ctor\nr\nc\nlocals\np name\np name.Length\nc\nq\n";
+        string commands = "b Demo.Animal::.ctor\nr\nc\nlocals\np name\np name.Length\nc\nq\n";
         var (replOutput, programOutput, exitCode) = RunSession(source, commands);
 
-        return Check("Stop im Konstruktor", replOutput.Contains("Unterbrochen in Demo.Tier::.ctor"), replOutput)
+        return Check("Stop im Konstruktor", replOutput.Contains("Unterbrochen in Demo.Animal::.ctor"), replOutput)
             && Check("locals zeigt name", replOutput.Contains("name = \"Katze\""), replOutput)
             && Check("p name liefert String", replOutput.Contains("\"Katze\""), replOutput)
             && Check("p name.Length liefert 5",

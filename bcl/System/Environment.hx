@@ -7,5 +7,8 @@ namespace System
 
         /// <summary>Eine Umgebungsvariable (null, wenn nicht gesetzt).</summary>
         public static extern string GetEnvironmentVariable(string name);
+
+        /// <summary>Das Betriebssystem: "windows", "linux", "osx" oder "unknown".</summary>
+        public static extern string GetOsName();
     }
 }

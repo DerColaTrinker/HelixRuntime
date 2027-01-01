@@ -246,8 +246,9 @@ public sealed class HelixBinder
 
         var classInfo = new ClassDeclarationSyntax { Name = "__TestRunner", Span = SourceSpan.None };
 
-        // Pro Test: Name + Timeout (aus [Timeout(ms)], 0 = keiner).
-        var einträge = new List<(int Index, string Name, long Timeout)>();
+        // Pro Test: Name + Timeout (aus [Timeout(ms)], 0 = keiner) +
+        // SkipOnOs-Ziel (aus [SkipOnOs("os")], leer = keiner).
+        var einträge = new List<(int Index, string Name, long Timeout, string SkipOs)>();
         var ignorierte = new List<(string Name, string Grund)>();
         int index = 0;
         foreach (var (owner, testMethod) in tests)
@@ -262,14 +263,15 @@ public sealed class HelixBinder
                 continue;
             }
             var timeout = testMethod.Attributes.FirstOrDefault(a => a.Name == "Timeout");
-            einträge.Add((index, name, timeout?.IntValue ?? 0));
+            var skipOsAttribut = testMethod.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
+            einträge.Add((index, name, timeout?.IntValue ?? 0, skipOsAttribut?.ValueAsText() ?? ""));
             index++;
         }
 
         // ---- Main(string[] args) mit drei Modi ---------------------------
         //   (keine args)  → alle Tests (TestRunner, wie bisher)
         //   args[0]="liste" → "TEST i name timeout"-Zeilen (für die CLI)
-        //   args[0]=Index   → NUR diesen Test ausführen (FühreN, Exit 0/1)
+        //   args[0]=Index   → NUR diesen Test ausführen (RunN, Exit 0/1)
         var mainBody = new BlockSyntax { Span = SourceSpan.None };
 
         // if (args.Length > 0) { ... }
@@ -277,9 +279,31 @@ public sealed class HelixBinder
 
         // if (args[0] == "liste") { TEST-Zeilen; return 0; }
         var listenBlock = new BlockSyntax { Span = SourceSpan.None };
-        foreach (var (nr, name, timeout) in einträge)
+        foreach (var (nr, name, timeout, skipOs) in einträge)
         {
-            listenBlock.Statements.Add(WriteLineAnweisung("TEST " + nr + " " + name + " " + timeout));
+            if (skipOs.Length > 0)
+            {
+                // [SkipOnOs]: erst zur LAUFZEIT entscheiden — passt das
+                // Betriebssystem, als IGNORED melden (die CLI zählt den Test
+                // dann als übersprungen), sonst als normalen Test aufführen.
+                listenBlock.Statements.Add(new IfStatementSyntax(
+                    OsVergleich(skipOs),
+                    new BlockSyntax
+                    {
+                        Span = SourceSpan.None,
+                        Statements = { WriteLineAnweisung("IGNORED " + name + " nicht kompatibel mit " + skipOs) },
+                    },
+                    new BlockSyntax
+                    {
+                        Span = SourceSpan.None,
+                        Statements = { WriteLineAnweisung("TEST " + nr + " " + name + " " + timeout) },
+                    },
+                    SourceSpan.None));
+            }
+            else
+            {
+                listenBlock.Statements.Add(WriteLineAnweisung("TEST " + nr + " " + name + " " + timeout));
+            }
         }
         listenBlock.Statements.Add(new ReturnStatementSyntax(
             new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None), SourceSpan.None));
@@ -295,8 +319,8 @@ public sealed class HelixBinder
             listenBlock, null, SourceSpan.None);
         argsBlock.Statements.Add(listeIf);
 
-        // Pro Test: if (args[0] == "i") { return FühreI(); }
-        foreach (var (nr, name, timeout) in einträge)
+        // Pro Test: if (args[0] == "i") { return RunI(); }
+        foreach (var (nr, name, timeout, _) in einträge)
         {
             var indexIf = new IfStatementSyntax(
                 new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
@@ -313,7 +337,7 @@ public sealed class HelixBinder
                     {
                         new ReturnStatementSyntax(
                             new InvocationExpressionSyntax(
-                                new IdentifierExpressionSyntax("Führe" + nr, SourceSpan.None), SourceSpan.None),
+                                new IdentifierExpressionSyntax("Run" + nr, SourceSpan.None), SourceSpan.None),
                             SourceSpan.None),
                     },
                 },
@@ -359,7 +383,7 @@ public sealed class HelixBinder
                     },
                 },
             }, null, SourceSpan.None);
-        foreach (var (nr, name, timeout) in einträge)
+        foreach (var (nr, name, timeout, _) in einträge)
         {
             var enthaeltIf = new IfStatementSyntax(
                 new InvocationExpressionSyntax(
@@ -380,7 +404,7 @@ public sealed class HelixBinder
                             new BinaryExpressionSyntax(BinaryOperatorKind.Add,
                                 new IdentifierExpressionSyntax("fehlgeschlagen", SourceSpan.None),
                                 new InvocationExpressionSyntax(
-                                    new IdentifierExpressionSyntax("Führe" + nr, SourceSpan.None), SourceSpan.None),
+                                    new IdentifierExpressionSyntax("Run" + nr, SourceSpan.None), SourceSpan.None),
                                 SourceSpan.None),
                             SourceSpan.None), SourceSpan.None),
                     },
@@ -423,23 +447,106 @@ public sealed class HelixBinder
         {
             string name = owner.FullName + "::" + testMethod.Name;
             var ignoriert = testMethod.Attributes.FirstOrDefault(a => a.Name == "Ignore");
-            var methodName = ignoriert != null ? "Skip" : "Add";
-            var call = new InvocationExpressionSyntax(
-                new MemberAccessExpressionSyntax(
-                    new IdentifierExpressionSyntax("runner", SourceSpan.None), methodName, SourceSpan.None),
-                SourceSpan.None);
-            call.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
+            var skipOsAttribut = testMethod.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
+            string skipOs = skipOsAttribut != null ? skipOsAttribut.ValueAsText() : "";
+
             if (ignoriert != null)
             {
+                // Ignore: sofort überspringen (Grund zur Compile-Zeit bekannt).
                 string grund = ignoriert.ValueAsText();
                 if (grund.Length == 0) { grund = "ohne Angabe"; }
-                call.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', grund, SourceSpan.None));
+                var skipCall = new InvocationExpressionSyntax(
+                    new MemberAccessExpressionSyntax(
+                        new IdentifierExpressionSyntax("runner", SourceSpan.None), "Skip", SourceSpan.None),
+                    SourceSpan.None);
+                skipCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
+                skipCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', grund, SourceSpan.None));
+                mainBody.Statements.Add(new ExpressionStatementSyntax(skipCall, SourceSpan.None));
+                continue;
+            }
+
+            // [Repeat(n)]: eine Wrapper-Methode läuft den Test n-mal (Default 1)
+            // — der Runner registriert die Wrapper statt der Test-Methode.
+            var span = SourceSpan.None;
+            var repeatAttribut2 = testMethod.Attributes.FirstOrDefault(a => a.Name == "Repeat");
+            int repeatAnzahl2 = repeatAttribut2 != null ? (int)repeatAttribut2.IntValue : 1;
+            if (repeatAnzahl2 < 1) { repeatAnzahl2 = 1; }
+
+            var registriert = testMethod;
+            if (repeatAnzahl2 > 1)
+            {
+                // Eine Wrapper-Methode in der Owner-Klasse: läuft den Test
+                // repeatAnzahl2-mal. Der Runner registriert die Wrapper statt
+                // des Tests — Repeat wirkt in beiden Modi (Runner + Einzellauf).
+                var wrapperName = testMethod.Name + "_Wiederholt";
+                var wrapperSpan = SourceSpan.None;
+                var wrapperBlock = new BlockSyntax { Span = wrapperSpan };
+                wrapperBlock.Statements.Add(new ForStatementSyntax(
+                    new LocalDeclarationStatementSyntax(new TypeSyntax("int", false, wrapperSpan), wrapperSpan)
+                    {
+                        Declarators = { new VariableDeclaratorSyntax("durchlauf",
+                            new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", wrapperSpan), wrapperSpan) },
+                    },
+                    new BinaryExpressionSyntax(BinaryOperatorKind.Lt,
+                        new IdentifierExpressionSyntax("durchlauf", wrapperSpan),
+                        new LiteralExpressionSyntax(LiteralKind.Int, repeatAnzahl2, 0, '\0', "", wrapperSpan),
+                        wrapperSpan),
+                    new AssignmentExpressionSyntax(
+                        AssignmentOperatorKind.Assign,
+                        new IdentifierExpressionSyntax("durchlauf", wrapperSpan),
+                        new BinaryExpressionSyntax(BinaryOperatorKind.Add,
+                            new IdentifierExpressionSyntax("durchlauf", wrapperSpan),
+                            new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", wrapperSpan),
+                            wrapperSpan),
+                        wrapperSpan),
+                    new BlockSyntax
+                    {
+                        Span = wrapperSpan,
+                        Statements = { new ExpressionStatementSyntax(
+                            new InvocationExpressionSyntax(methodGroupExpression(owner, testMethod.Name), wrapperSpan), wrapperSpan) },
+                    }, wrapperSpan));
+                var wrapper = new MethodSymbol(testMethod.Name + "_Wiederholt", _voidType, MemberFlags.Static | MemberFlags.Public, owner, wrapperBlock);
+                owner.Methods.Add(wrapper);
+                BindMethodBody(owner, wrapper);
+                registriert = wrapper;
+            }
+
+            var addCall = new InvocationExpressionSyntax(
+                new MemberAccessExpressionSyntax(
+                    new IdentifierExpressionSyntax("runner", SourceSpan.None), "Add", SourceSpan.None),
+                SourceSpan.None);
+            addCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
+            addCall.Arguments.Add(methodGroupExpression(owner, registriert.Name));
+
+            if (skipOs.Length > 0)
+            {
+                // [SkipOnOs]: LAUFZEIT-Prüfung — passt das Betriebssystem,
+                // überspringen (runner.Skip zählt ⊘), sonst registrieren.
+                var skipCall = new InvocationExpressionSyntax(
+                    new MemberAccessExpressionSyntax(
+                        new IdentifierExpressionSyntax("runner", SourceSpan.None), "Skip", SourceSpan.None),
+                    SourceSpan.None);
+                skipCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
+                skipCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0',
+                    "nicht kompatibel mit " + skipOs, SourceSpan.None));
+                mainBody.Statements.Add(new IfStatementSyntax(
+                    OsVergleich(skipOs),
+                    new BlockSyntax
+                    {
+                        Span = SourceSpan.None,
+                        Statements = { new ExpressionStatementSyntax(skipCall, SourceSpan.None) },
+                    },
+                    new BlockSyntax
+                    {
+                        Span = SourceSpan.None,
+                        Statements = { new ExpressionStatementSyntax(addCall, SourceSpan.None) },
+                    },
+                    SourceSpan.None));
             }
             else
             {
-                call.Arguments.Add(methodGroupExpression(owner, testMethod.Name));
+                mainBody.Statements.Add(new ExpressionStatementSyntax(addCall, SourceSpan.None));
             }
-            mainBody.Statements.Add(new ExpressionStatementSyntax(call, SourceSpan.None));
         }
 
         var runAll = new InvocationExpressionSyntax(
@@ -472,14 +579,14 @@ public sealed class HelixBinder
         typ.Methods.Add(standardCtor);
         BindMethodBody(typ, standardCtor);
 
-        // Pro Test eine FühreN-Methode (Einzelausführung für die CLI):
-        foreach (var (nr, name, timeout) in einträge)
+        // Pro Test eine RunN-Methode (Einzelausführung für die CLI):
+        foreach (var (nr, name, timeout, _) in einträge)
         {
             var (owner, testMethod) = tests.First(t => t.Owner.FullName + "::" + t.Method.Name == name);
             typ.Methods.Add(CreateSingleTest(typ, nr, name, owner, testMethod));
         }
 
-        // Alle generierten Methoden binden (Main + FühreN + Konstruktor).
+        // Alle generierten Methoden binden (Main + RunN + Konstruktor).
         foreach (var method2 in typ.Methods.ToList())
         {
             if (method2.Body is null) continue;
@@ -550,19 +657,92 @@ public sealed class HelixBinder
     }
 
     /// <summary>
-    /// Erzeugt FühreN: führt GENAU einen Test aus (mit ✓/✗-Ausgabe) und
-    /// liefert 0 (bestanden) / 1 (fehlgeschlagen) als Exit-Code.
+    /// Bedingung "System.Environment.GetOsName() == os" für generierten Code
+    /// ([SkipOnOs]-Prüfungen im Listenmodus, in der Registrierung und in RunN).
+    /// &lt;/summary&gt;
+    private static ExpressionSyntax OsVergleich(string os)
+    {
+        return new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
+            new InvocationExpressionSyntax(
+                new MemberAccessExpressionSyntax(
+                    new IdentifierExpressionSyntax("System.Environment", SourceSpan.None), "GetOsName", SourceSpan.None),
+                SourceSpan.None),
+            new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', os, SourceSpan.None),
+            SourceSpan.None);
+    }
+
+    /// <summary>
+    /// Erzeugt RunN: führt GENAU einen Test aus (mit ✓/✗-Ausgabe) und
+    /// liefert 0 (bestanden) / 1 (fehlgeschlagen) als Exit-Code. Honoriert
+    /// [Repeat(n)] (Test läuft n-mal) und [SkipOnOs("os")] (⊘ + Exit 0, wenn
+    /// das aktuelle Betriebssystem passt).
     /// </summary>
     private MethodSymbol CreateSingleTest(TypeSymbol typ, int nr, string name, TypeSymbol owner, MethodSymbol test)
     {
         var span = SourceSpan.None;
         var block = new BlockSyntax { Span = span };
-        var method = new MethodSymbol("Führe" + nr, _intType, MemberFlags.Static | MemberFlags.Public, typ, block);
+        var method = new MethodSymbol("Run" + nr, _intType, MemberFlags.Static | MemberFlags.Public, typ, block);
 
-        // try { Test(); Console.WriteLine("  ✓ name"); return 0; }
+        // [SkipOnOs("os")]: zur Laufzeit prüfen — ⊘-Ausgabe + Exit 0.
+        var skipOsAttribut = test.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
+        string skipOs = skipOsAttribut != null ? skipOsAttribut.ValueAsText() : "";
+        if (skipOs.Length > 0)
+        {
+            var osIf = new IfStatementSyntax(
+                new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
+                    new InvocationExpressionSyntax(
+                        new MemberAccessExpressionSyntax(
+                            new IdentifierExpressionSyntax("System.Environment", SourceSpan.None), "GetOsName", SourceSpan.None),
+                        SourceSpan.None),
+                    new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', skipOs, span),
+                    SourceSpan.None),
+                new BlockSyntax
+                {
+                    Span = span,
+                    Statements = { WriteLineAnweisung("  ⊘ " + name + " — übersprungen: nicht kompatibel mit " + skipOs),
+                        new ReturnStatementSyntax(
+                            new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", span), span) },
+                }, null, span);
+            block.Statements.Add(osIf);
+        }
+
+        // [Repeat(n)]: der Test läuft n-mal in einer Schleife (Default 1).
+        var repeatAttribut = test.Attributes.FirstOrDefault(a => a.Name == "Repeat");
+        int repeatAnzahl = repeatAttribut != null ? (int)repeatAttribut.IntValue : 1;
+        if (repeatAnzahl < 1) { repeatAnzahl = 1; }
+
+        // try { [n×] Test(); Console.WriteLine("  ✓ name"); return 0; }
         var tryBlock = new BlockSyntax { Span = span };
-        tryBlock.Statements.Add(new ExpressionStatementSyntax(
-            new InvocationExpressionSyntax(methodGroupExpression(owner, test.Name), span), span));
+        var testAufruf = new ExpressionStatementSyntax(
+            new InvocationExpressionSyntax(methodGroupExpression(owner, test.Name), span), span);
+        if (repeatAnzahl == 1)
+        {
+            tryBlock.Statements.Add(testAufruf);
+        }
+        else
+        {
+            var schleifenBody = new BlockSyntax { Span = span };
+            schleifenBody.Statements.Add(testAufruf);
+            tryBlock.Statements.Add(new ForStatementSyntax(
+                new LocalDeclarationStatementSyntax(new TypeSyntax("int", false, span), span)
+                {
+                    Declarators = { new VariableDeclaratorSyntax("durchlauf",
+                        new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", span), span) },
+                },
+                new BinaryExpressionSyntax(BinaryOperatorKind.Lt,
+                    new IdentifierExpressionSyntax("durchlauf", span),
+                    new LiteralExpressionSyntax(LiteralKind.Int, repeatAnzahl, 0, '\0', "", span),
+                    span),
+                new AssignmentExpressionSyntax(
+                    AssignmentOperatorKind.Assign,
+                    new IdentifierExpressionSyntax("durchlauf", span),
+                    new BinaryExpressionSyntax(BinaryOperatorKind.Add,
+                        new IdentifierExpressionSyntax("durchlauf", span),
+                        new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", span),
+                        span),
+                    span),
+                schleifenBody, span));
+        }
         tryBlock.Statements.Add(WriteLineAnweisung("  ✓ " + name));
         tryBlock.Statements.Add(new ReturnStatementSyntax(
             new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", span), span));
@@ -2588,7 +2768,7 @@ public sealed class HelixBinder
     // Mock-Erzeugung: "new Mock<T>()" erzeugt zur Kompilierzeit eine
     // Mock-Klasse __Mock_<T> (Interface: Implementierung aller Methoden;
     // Klasse: Subklasse mit Override aller virtuellen Methoden). Jeder
-    // Aufruf wird im Protokoll aufgezeichnet; Verhalten kann pro Methode
+    // Aufruf wird im Log aufgezeichnet; Verhalten kann pro Methode
     // per Bei<M>(lambda) gesetzt werden, sonst Standardwerte.
     // ==================================================================
 
@@ -2694,10 +2874,10 @@ public sealed class HelixBinder
         _classFile[classInfo] = ("", new List<string>());
         _mockControllers[t.FullName] = typ;
 
-        // Protokoll-Feld: List<string> aus der BCL (extern auflösen).
+        // Log-Feld: List<string> aus der BCL (extern auflösen).
         var listenTyp = ResolveWrittenName("System.Collections.List<string>", "", new List<string>());
-        var protokollFeld = new FieldSymbol("protokoll", listenTyp!, MemberFlags.Private, typ);
-        typ.Fields.Add(protokollFeld);
+        var logFeld = new FieldSymbol("log", listenTyp!, MemberFlags.Private, typ);
+        typ.Fields.Add(logFeld);
 
         // Pro Methode: Delegattyp, Handler-Feld, Implementierung, Bei<M>.
         foreach (var method in methods)
@@ -2706,33 +2886,33 @@ public sealed class HelixBinder
             string delegatName = "__Delegate_" + baseName + "_" + method.Name + "_" + _mockCounter;
             var delegatTyp = CreateMockDelegate(delegatName, method);
 
-            var handlerFeld = new FieldSymbol("bei" + method.Name, delegatTyp, MemberFlags.Private, typ);
+            var handlerFeld = new FieldSymbol("handler" + method.Name, delegatTyp, MemberFlags.Private, typ);
             typ.Fields.Add(handlerFeld);
 
-            typ.Methods.Add(CreateMockImplementation(typ, method, handlerFeld, protokollFeld, isClass));
+            typ.Methods.Add(CreateMockImplementation(typ, method, handlerFeld, logFeld, isClass));
             typ.Methods.Add(CreateMockSetup(typ, method.Name, delegatTyp, handlerFeld));
         }
 
-        // Steuerungs-Member: Protokoll() + Standard-Konstruktor.
-        var protocolMethod = new MethodSymbol("Protokoll", listenTyp!,
+        // Steuerungs-Member: Log() + Standard-Konstruktor.
+        var logMethod = new MethodSymbol("Log", listenTyp!,
             MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
-        protocolMethod.Body!.Statements.Add(
-            new ReturnStatementSyntax(new IdentifierExpressionSyntax("protokoll", SourceSpan.None), SourceSpan.None));
-        protocolMethod.TotalLocalSlots = 1;
-        typ.Methods.Add(protocolMethod);
+        logMethod.Body!.Statements.Add(
+            new ReturnStatementSyntax(new IdentifierExpressionSyntax("log", SourceSpan.None), SourceSpan.None));
+        logMethod.TotalLocalSlots = 1;
+        typ.Methods.Add(logMethod);
 
         var standardCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
-        // Protokoll-Feld im Konstruktor initialisieren (VOR dem Binden,
+        // Log-Feld im Konstruktor initialisieren (VOR dem Binden,
         // damit die Anweisung gebunden wird).
         standardCtor.Body!.Statements.Add(new ExpressionStatementSyntax(
             new AssignmentExpressionSyntax(AssignmentOperatorKind.Assign,
-                new IdentifierExpressionSyntax(protokollFeld.Name, SourceSpan.None),
+                new IdentifierExpressionSyntax(logFeld.Name, SourceSpan.None),
                 new NewObjectExpressionSyntax(listenTyp!.FullName, SourceSpan.None),
                 SourceSpan.None),
             SourceSpan.None));
         typ.Methods.Add(standardCtor);
 
-        // Körper binden (Implementierungen + Bei + Protokoll + Konstruktor).
+        // Körper binden (Implementierungen + Handler + Log + Konstruktor).
         foreach (var method in typ.Methods.ToList())
         {
             if (method.Body is null) continue;
@@ -2787,11 +2967,11 @@ public sealed class HelixBinder
     }
 
     /// <summary>
-    /// Erzeugt die Mock-Implementierung einer Methode: Protokoll-Eintrag,
+    /// Erzeugt die Mock-Implementierung einer Methode: Log-Eintrag,
     /// Handler-Aufruf (falls gesetzt), sonst Standard-Rückgabe.
     /// </summary>
     private MethodSymbol CreateMockImplementation(TypeSymbol typ, MethodSymbol method,
-        FieldSymbol handlerFeld, FieldSymbol protokollFeld, bool isClass)
+        FieldSymbol handlerFeld, FieldSymbol logFeld, bool isClass)
     {
         var span = SourceSpan.None;
         var flags = MemberFlags.Public | (isClass ? MemberFlags.Override : MemberFlags.None);
@@ -2805,7 +2985,7 @@ public sealed class HelixBinder
             impl.Parameters.Add(new ParameterSymbol(param.Name, param.Type) { Slot = slot++ });
         }
 
-        // protokoll.Add("Name(a, b)");
+        // log.Add("Name(a, b)");
         ExpressionSyntax text = new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0',
             method.Name + "(", span);
         foreach (var param in impl.Parameters)
@@ -2819,7 +2999,7 @@ public sealed class HelixBinder
             new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', ")", span), span);
         var addCall = new InvocationExpressionSyntax(
             new MemberAccessExpressionSyntax(
-                new IdentifierExpressionSyntax(protokollFeld.Name, span), "Add", span), span);
+                new IdentifierExpressionSyntax(logFeld.Name, span), "Add", span), span);
         addCall.Arguments.Add(text);
         block.Statements.Add(new ExpressionStatementSyntax(addCall, span));
 
