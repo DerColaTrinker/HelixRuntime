@@ -55,6 +55,7 @@ public static class EndToEndTests
         tests.Add(("Closures in test-Methoden", TestClosuresInTests));
         tests.Add(("Erweiterungsmethoden (extension class)", TestExtensionClasses));
         tests.Add(("LINQ-Erweiterungen (System.Linq)", TestLinqExtensions));
+        tests.Add(("LINQ: OrderBy/ThenBy + Mengen-Operationen", TestLinqSortAndSets));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
@@ -2765,6 +2766,87 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "5\n5\nfalse\n4\ntrue\ntrue\ntrue\nfalse\nn5\n5\n7\n2\nBen\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestLinqSortAndSets()
+    {
+        // OrderBy/ThenBy (stabil, mehrstufig über OrderedSequence<T>) sowie
+        // Mengen-/Zusammenführ-Operationen: Concat, Union, Except, Zip,
+        // Distinct, Reverse, Take, Skip.
+        string source = """
+            using System;
+            using System.Linq;
+
+            namespace Demo
+            {
+                public class Person
+                {
+                    public string Name;
+                    public int Alter;
+
+                    public Person(string name, int alter)
+                    {
+                        this.Name = name;
+                        this.Alter = alter;
+                    }
+                }
+
+                public class Program
+                {
+                    static int Main()
+                    {
+                        List<Person> leute = new List<Person>();
+                        leute.Add(new Person("Ben", 31));
+                        leute.Add(new Person("Anna", 28));
+                        leute.Add(new Person("Clara", 28));
+                        leute.Add(new Person("Dieter", 35));
+
+                        // Mehrstufig: Alter, dann Name (ThenBy ist stabil).
+                        List<string> geordnet = leute
+                            .OrderBy(p => p.Alter)
+                            .ThenBy(p => p.Name)
+                            .Select<string>(p => p.Name + "@" + p.Alter);
+                        foreach (string name in geordnet) { Console.WriteLine(name); }
+
+                        List<int> zahlen = new List<int>();
+                        zahlen.Add(3); zahlen.Add(1); zahlen.Add(2);
+                        List<int> sortiert = zahlen.OrderBy(x => x).ToList();
+                        Console.WriteLine(sortiert[0] + "," + sortiert[1] + "," + sortiert[2]);
+
+                        List<int> a = new List<int>();
+                        a.Add(1); a.Add(2);
+                        List<int> b = new List<int>();
+                        b.Add(3);
+                        Console.WriteLine(a.Concat(b).Count);
+
+                        List<int> mitDoppel = new List<int>();
+                        mitDoppel.Add(1); mitDoppel.Add(2); mitDoppel.Add(2);
+                        Console.WriteLine(mitDoppel.Union(b).Count);
+                        Console.WriteLine(mitDoppel.Distinct().Count);
+
+                        List<int> ausschluss = new List<int>();
+                        ausschluss.Add(2);
+                        Console.WriteLine(mitDoppel.Except(ausschluss).Count);
+
+                        List<string> namen = new List<string>();
+                        namen.Add("x"); namen.Add("y");
+                        List<string> kombiniert = zahlen.Zip<string, string>(namen, (zahl, text) => zahl + text);
+                        Console.WriteLine(kombiniert[0] + kombiniert[1]);
+
+                        Console.WriteLine(zahlen.Reverse().First());
+                        Console.WriteLine(zahlen.Take(2).Count);
+                        Console.WriteLine(zahlen.Skip(1).First());
+                        return 0;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "Anna@28\nClara@28\nBen@31\nDieter@35\n1,2,3\n3\n3\n2\n1\n3x1y\n2\n2\n1\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

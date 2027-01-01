@@ -58,13 +58,40 @@ public sealed class RuntimeMethod
     /// <summary>Name des Intrinsics im Format "Typ::Methode".</summary>
     public string IntrinsicName => DeclaringType.FullName + "::" + Name;
 
-    /// <summary>Suchen die Parameter übereinstimmend mit den gegebenen Typverweisen aus?</summary>
-    public bool MatchesSignature(IReadOnlyList<string> paramTypeRefs)
+    /// <summary>
+    /// Suchen die Parameter übereinstimmend mit den gegebenen Typverweisen aus?
+    /// "*" ist Wildcard (Typparameter-Ziele: zur Laufzeit unbestimmt, typgelöscht).
+    /// Typparameter der deklarierenden generischen Definition ("T" in
+    /// "OrderedSequence<T>") matchen als Wildcards strukturell: Der Aufrufer
+    /// trägt die substituierten Argumente ("Func<Demo.Person, string>").
+    /// </summary>
+    public bool MatchesSignature(IReadOnlyList<string> paramTypeRefs, HashSet<string>? typparameter = null)
     {
         if (ParamTypeRefs.Length != paramTypeRefs.Count) return false;
         for (int i = 0; i < paramTypeRefs.Count; i++)
         {
-            if (ParamTypeRefs[i] != paramTypeRefs[i]) return false;
+            if (ParamTypeRefs[i] == "*" || paramTypeRefs[i] == "*") continue;
+            if (ParamTypeRefs[i] == paramTypeRefs[i]) continue;
+            if (typparameter != null && MatchedStrukturell(ParamTypeRefs[i], paramTypeRefs[i], typparameter)) continue;
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Strukturgleichheit: gleiche Basis + Arity; Definitions-Typparameter als Wildcards.</summary>
+    private static bool MatchedStrukturell(string runtime, string declared, HashSet<string> typparameter)
+    {
+        int ltR = runtime.IndexOf('<');
+        int ltD = declared.IndexOf('<');
+        if (ltR <= 0 || ltD <= 0) return false;
+        if (runtime[..ltR] != declared[..ltD]) return false;
+        var argsR = ArchiveSet.SplitGenericArgs(runtime[(ltR + 1)..^1]);
+        var argsD = ArchiveSet.SplitGenericArgs(declared[(ltD + 1)..^1]);
+        if (argsR.Count != argsD.Count) return false;
+        for (int k = 0; k < argsR.Count; k++)
+        {
+            if (typparameter.Contains(argsR[k].Trim())) continue; // Wildcard
+            if (argsR[k].Trim() != argsD[k].Trim()) return false;
         }
         return true;
     }

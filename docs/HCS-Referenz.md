@@ -909,9 +909,21 @@ jedes `IEnumerable<T>` (z. B. `List<T>`) — `using System.Linq;` genügt:
 | `All(predicate)` | true, wenn alle Elemente erfüllen |
 | `Contains(item)` | true, wenn enthalten (Vergleich über `Equals`) |
 | `ToList()` / `ToArray()` | kopiert in `List<T>` / `T[]` |
+| `OrderBy(keySelector)` | sortiert aufsteigend (stabil); Schlüsseltyp int/long/string/double; liefert `OrderedSequence<T>` |
+| `.ThenBy(keySelector)` | ordnet innerhalb gleicher Gruppen weiter (kumulative Ordnung) |
+| `Concat(other)` | hängt die andere Sequenz an |
+| `Union(other)` | Vereinigung ohne Duplikate (über `Equals`) |
+| `Except(other)` | Differenzmenge: Elemente, die in `other` fehlen |
+| `Zip<U, R>(other, kombiniere)` | elementweise kombinieren bis eine Sequenz endet; Typargumente explizit |
+| `Distinct()` | entfernt Duplikate (Reihenfolge bleibt) |
+| `Reverse()` | dreht die Reihenfolge um |
+| `Take(n)` / `Skip(n)` | die ersten n / alle außer den ersten n |
 
 Alle Operationen sind **eager** (List-Ergebnisse) — faule Sequenzen
-(`yield`) folgen in einer späteren Version.
+(`yield`) folgen in einer späteren Version. `OrderBy` liefert eine
+`OrderedSequence<T>` (implementiert `IEnumerable<T>`, damit Where/Count/…
+direkt darauf arbeiten); `ThenBy` ordnet innerhalb der gleich-primär-
+Gruppen weiter:
 
 ```hx
 using System.Linq;
@@ -919,10 +931,16 @@ using System.Linq;
 List<int> zahlen = new List<int>();
 zahlen.Add(5); zahlen.Add(1); zahlen.Add(9);
 
-Console.WriteLine(zahlen.First(x => x > 2));        // 5
+Console.WriteLine(zahlen.First(x => x > 2));         // 5
 Console.WriteLine(zahlen.Where(x => x > 2).Count()); // 2 — Kette
 List<string> texte = zahlen.Select<string>(x => "n" + x);
 Console.WriteLine(zahlen.All(x => x > 0));           // true
+
+// Mehrstufig: Name, dann Alter innerhalb gleicher Namen
+List<Person> nachName = leute.OrderBy(p => p.Name)
+                             .ThenBy(p => p.Alter)
+                             .ToList();
+List<int> vereinigt = erste.Union(zweite).Except(dritte);
 ```
 
 ### Ein-/Ausgabe

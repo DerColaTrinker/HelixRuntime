@@ -1105,6 +1105,9 @@ public sealed class ExpressionBinder
                     if (invokeLokal != null)
                     {
                         identifier.BoundSymbol = local;
+                        // Erfassbare Referenz benutzt (Delegat-Aufruf erfasst
+                        // die Variable genauso wie ein normaler Zugriff).
+                        if (local.CapturedRef) local.CapturedUsed = true;
                         ResolveOverloadAndSet(invocation, invokeLokal, ctx);
                         return invocation.BoundType;
                     }
@@ -1228,6 +1231,11 @@ public sealed class ExpressionBinder
         // Methodengruppen an Delegat-Parametern konvertieren – VOR der
         // Überladungsprüfung, damit die Kostenrechnung Delegattypen sieht
         // ("Anwenden(Werkzeuge.Max, 6, 7)" -> NewDelegate).
+        // Bei LAMBDA-Argumenten mit mehreren Delegat-Überladungen
+        // ("OrderBy(Func<T,int>)" vs. "OrderBy(Func<T,string>)") bindet die
+        // Probe an den Kandidaten, dessen Signatur den Lambda-Körper ohne
+        // Fehler annimmt; fehlgeschlagene Versuche werden verworfen.
+        bool lambdaGebunden = false;
         foreach (var kandidat in candidates)
         {
             for (int i = 0; i < Math.Min(kandidat.Parameters.Count, invocation.Arguments.Count); i++)
@@ -1238,9 +1246,27 @@ public sealed class ExpressionBinder
                 {
                     ConvertMethodGroup(arg, gruppe, param.Type);
                 }
-                else if (arg is LambdaExpressionSyntax lambda && !lambda.BoundAsDelegate)
+                else if (arg is LambdaExpressionSyntax lambda && !lambda.BoundAsDelegate && !lambdaGebunden)
                 {
+                    int diagVorherProbe = _diag.Items.Count;
                     BindLambdaAsDelegate(lambda, param.Type, ctx);
+                    bool probeOk = _diag.Items.Count == diagVorherProbe;
+                    while (_diag.Items.Count > diagVorherProbe)
+                    {
+                        _diag.RemoveFrom(_diag.Items.Count - 1);
+                    }
+                    if (probeOk)
+                    {
+                        lambdaGebunden = true; // die passende Überladung hat das Lambda
+                    }
+                    else
+                    {
+                        // Fehlgeschlagene Probe: die Bindung lösen, damit
+                        // weitere Kandidaten versuchen dürfen.
+                        lambda.BoundAsDelegate = false;
+                        lambda.BoundSymbol = null;
+                        lambda.BoundType = null;
+                    }
                 }
             }
         }
@@ -1309,43 +1335,16 @@ public sealed class ExpressionBinder
             return map;
         }
 
-        // 2) Inferenz: Parameter vom Typ T übernehmen den Typ des Arguments.
+        // 2) Inferenz: Typparameter-Stellen aus den Argumenttypen ableiten
+        // (rekursiv: direkt, über Arrays und generische Instanzen; Typparameter
+        // der UMGEBUNG fließen mit — "Sammle<E>(quelle)" mit Quelle
+        // "IEnumerable<T>" bindet E an den Klassen-Typparameter T).
         int n = Math.Min(methode.Parameters.Count, argTypes.Count);
         for (int i = 0; i < n; i++)
         {
-            var paramTyp = methode.Parameters[i].Type;
-            var argTyp = argTypes[i];
-            if (argTyp.IsTypeParameter) continue; // T bleibt unbestimmt
-            if (paramTyp.IsTypeParameter)
+            if (!Unifiziere(methode.Parameters[i].Type, argTypes[i], map, invocation))
             {
-                if (map.TryGetValue(paramTyp.FullName, out var vorhanden) && vorhanden.FullName != argTyp.FullName)
-                {
-                    _diag.Add(DiagnosticSeverity.Error, "HX2154",
-                        $"Das Typargument '{paramTyp.FullName}' ist widersprüchlich: '{vorhanden.FullName}' und '{argTyp.FullName}'.",
-                        invocation.Span);
-                    return null;
-                }
-                map[paramTyp.FullName] = argTyp;
-                continue;
-            }
-            // Generische Instanzen: "List<T>" + List<string>-Argument -> T = string.
-            if (paramTyp.IsGenericInstance && argTyp.IsGenericInstance
-                && ReferenceEquals(paramTyp.GenericDefinition, argTyp.GenericDefinition))
-            {
-                for (int k = 0; k < paramTyp.GenericArguments.Count; k++)
-                {
-                    var ziel = paramTyp.GenericArguments[k];
-                    var quelle = argTyp.GenericArguments[k];
-                    if (!ziel.IsTypeParameter || quelle.IsTypeParameter) continue;
-                    if (map.TryGetValue(ziel.FullName, out var vorhanden2) && vorhanden2.FullName != quelle.FullName)
-                    {
-                        _diag.Add(DiagnosticSeverity.Error, "HX2154",
-                            $"Das Typargument '{ziel.FullName}' ist widersprüchlich: '{vorhanden2.FullName}' und '{quelle.FullName}'.",
-                            invocation.Span);
-                        return null;
-                    }
-                    map[ziel.FullName] = quelle;
-                }
+                return null;
             }
         }
 
@@ -1361,6 +1360,80 @@ public sealed class ExpressionBinder
             }
         }
         return map;
+    }
+
+    /// <summary>
+    /// Unifiziert einen Parameter-Typ gegen einen Argumenttyp und füllt die
+    /// Typparameter-Map (rekursiv für Arrays und generische Instanzen).
+    /// Liefert false bei widersprüchlichen Bindungen (Diagnose dann gemeldet).
+    /// </summary>
+    private bool Unifiziere(TypeSymbol paramTyp, TypeSymbol argTyp,
+        Dictionary<string, TypeSymbol> map, InvocationExpressionSyntax invocation)
+    {
+        // Typparameter-Stelle: direkt binden — auch an Typparameter der
+        // umgebenden generischen Klasse (die fließen mit).
+        if (paramTyp.IsTypeParameter)
+        {
+            if (map.TryGetValue(paramTyp.FullName, out var vorhanden) && vorhanden.FullName != argTyp.FullName)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2154",
+                    $"Das Typargument '{paramTyp.FullName}' ist widersprüchlich: '{vorhanden.FullName}' und '{argTyp.FullName}'.",
+                    invocation.Span);
+                return false;
+            }
+            map[paramTyp.FullName] = argTyp;
+            return true;
+        }
+        // Arrays: Element-Typen unifizieren ("E[]" gegen "T[]").
+        if (paramTyp.IsArray && argTyp.IsArray)
+        {
+            return Unifiziere(paramTyp.ElementType!, argTyp.ElementType!, map, invocation);
+        }
+        // Generische Instanzen: Argumente paarweise unifizieren
+        // ("IEnumerable<E>" gegen "IEnumerable<int>" -> E = int). Der
+        // Basis-Namen-Vergleich statt Referenzgleichheit: Varianten
+        // ("Func<T, TResult>" / "Func<T1, T2, TResult>") teilen sich einen
+        // Definitions-Schlüssel, und dieselbe Instanz kann mehrfach gebaut sein.
+        if (paramTyp.IsGenericInstance && argTyp.IsGenericInstance
+            && GenerischeBasis(paramTyp) == GenerischeBasis(argTyp))
+        {
+            for (int k = 0; k < paramTyp.GenericArguments.Count; k++)
+            {
+                if (!Unifiziere(paramTyp.GenericArguments[k], argTyp.GenericArguments[k], map, invocation))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        // Der Argument-Typ ist die generische DEFINITION selbst (namensgleich
+        // mit der Instanz, wenn beide denselben Typparameter-Namen tragen —
+        // "IEnumerable<T>" als Empfänger-Typ): gegen ihre Typparameter
+        // unifizieren ("IEnumerable<E>" -> E = T).
+        if (paramTyp.IsGenericInstance && paramTyp.GenericDefinition != null
+            && !argTyp.IsGenericInstance && argTyp.GenericDefinition == null
+            && argTyp.GenericParameters.Count == paramTyp.GenericArguments.Count
+            && GenerischeBasis(paramTyp) == GenerischeBasis(argTyp))
+        {
+            for (int k = 0; k < paramTyp.GenericArguments.Count; k++)
+            {
+                if (!Unifiziere(paramTyp.GenericArguments[k], argTyp.GenericParameters[k], map, invocation))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        // Keine Typparameter-Stelle: nichts zu binden (kein Fehler).
+        return true;
+    }
+
+    /// <summary>Basis-Namen eines generischen Typs ("List<T>" -> "List").</summary>
+    private static string GenerischeBasis(TypeSymbol typ)
+    {
+        string name = typ.GenericDefinition?.FullName ?? typ.FullName;
+        int lt = name.IndexOf('<');
+        return lt > 0 ? name[..lt] : name;
     }
 
     /// <summary>

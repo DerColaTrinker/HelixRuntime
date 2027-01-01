@@ -604,10 +604,11 @@ public sealed class VirtualMachine
                                 $"Es wurde versucht, '{declared.Name}' auf null aufzurufen.");
 
                         RuntimeMethod method;
+                        var sanitizedRefs = SanitizeTypparameter(declared.ParamTypeRefs);
                         if (receiver is HelixInstance receiverInstance)
                         {
                             // Virtueller Dispatch ab der tatsächlichen Laufzeitklasse.
-                            method = receiverInstance.Type.FindMethodInChain(declared.Name, declared.ParamTypeRefs)
+                            method = receiverInstance.Type.FindMethodInChain(declared.Name, sanitizedRefs)
                                 ?? ThrowRuntime<RuntimeMethod>(frame, "System.InvalidOperationException",
                                     $"Die Methode '{declared.Name}' wurde in der Vererbungskette nicht gefunden.");
                         }
@@ -633,7 +634,7 @@ public sealed class VirtualMachine
                             if (bridgeName != null)
                             {
                                 var bridge = Archives.FindType(bridgeName);
-                                var gefunden = bridge?.FindMethodInChain(declared.Name, declared.ParamTypeRefs);
+                                var gefunden = bridge?.FindMethodInChain(declared.Name, sanitizedRefs);
                                 if (gefunden != null) method = gefunden;
                             }
                         }
@@ -729,6 +730,15 @@ public sealed class VirtualMachine
                         if (targetName == "char" && value is int i2) { frame.Push((char)i2); break; }
                         if (targetName == "char" && value is double d3) { frame.Push((char)d3); break; }
 
+                        // Typparameter-Ziele ("E" in generischen Methoden) sind
+                        // zur Laufzeit unbestimmt — der Cast prüft dann nichts
+                        // (typgelöscht; die Typsicherheit kommt aus der
+                        // Kompilierzeit).
+                        if (IstTypUnbestimmt(targetName))
+                        {
+                            frame.Push(value);
+                            break;
+                        }
                         if (MatchesType(value, targetName))
                         {
                             frame.Push(value);
@@ -1035,6 +1045,41 @@ public sealed class VirtualMachine
     }
 
     /// <summary>Typprüfung für CastClass/IsInst anhand des rohen Typnamens.</summary>
+    /// <summary>
+    /// Ersetzt Typparameter-Typverweise ("T" in "Func<T, string>") durch die
+    /// Wildcard "*" — der virtuelle Dispatch matcht sie typgelöscht.
+    /// </summary>
+    private IReadOnlyList<string> SanitizeTypparameter(IReadOnlyList<string> paramTypeRefs)
+    {
+        bool nötig = false;
+        foreach (var p in paramTypeRefs)
+        {
+            if (IstTypUnbestimmt(p)) { nötig = true; break; }
+        }
+        if (!nötig) return paramTypeRefs;
+        var liste = new List<string>();
+        foreach (var p in paramTypeRefs)
+        {
+            liste.Add(IstTypUnbestimmt(p) ? "*" : p);
+        }
+        return liste;
+    }
+
+    /// <summary>
+    /// true, wenn der Typ-Name zur Laufzeit unbestimmt ist (Typparameter wie
+    /// "E" in generischen Methoden): kein Primitiv und in keinem Archiv.
+    /// </summary>
+    private bool IstTypUnbestimmt(string typeName)
+    {
+        switch (typeName)
+        {
+            case "int": case "long": case "double": case "char":
+            case "byte": case "bool": case "string": case "object":
+                return false;
+        }
+        return Archives.FindType(typeName) == null;
+    }
+
     private bool MatchesType(object? value, string typeName)
     {
         // ValueType und Enum: alle Primitives passen.

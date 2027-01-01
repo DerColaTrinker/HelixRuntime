@@ -630,12 +630,17 @@ public sealed class HelixBinder
             string baseName = typeRef[..lt2];
             string innerArgs = typeRef[(lt2 + 1)..^1];
 
+            var argStrings = SplitGenericArgs(innerArgs);
+            // Aritätsgewusst: "Func<T, U, R>" braucht die 3-stellige Variante —
+            // die erste Namens-Übereinstimmung wäre "Func<TResult>" (1 TP).
             TypeSymbol? definition = null;
             foreach (var kv in _externalByName)
             {
                 int extLt = kv.Key.IndexOf('<');
                 if (extLt <= 0) continue;
-                if (kv.Key[..extLt] == baseName || kv.Key.EndsWith("." + baseName))
+                if ((kv.Key[..extLt] == baseName || kv.Key.EndsWith("." + baseName))
+                    && kv.Value.IsGenericDefinition
+                    && kv.Value.GenericParameters.Count == argStrings.Count)
                 {
                     definition = kv.Value;
                     break;
@@ -646,8 +651,6 @@ public sealed class HelixBinder
                 definition = TryResolveTypeName(baseName);
             }
             if (definition is null || !definition.IsGenericDefinition) return null;
-
-            var argStrings = SplitGenericArgs(innerArgs);
             if (argStrings.Count != definition.GenericParameters.Count) return null;
             var args2 = new List<TypeSymbol>();
             foreach (string argText in argStrings)
@@ -1353,6 +1356,8 @@ public sealed class HelixBinder
         substitutionsMap = null;
         foreach (var klasse in SichtbareExtensionKlassen(ns, usings))
         {
+            if (System.Environment.GetEnvironmentVariable("HELIX_TRACE_EXT") != null)
+                System.Console.Error.WriteLine($"[TRACE-FE] Klasse {klasse.FullName} Methoden=[{string.Join(",", klasse.Methods.Select(m => m.Name))}] gesucht={methodenName}");
             foreach (var methode in klasse.Methods)
             {
                 if (methode.Name != methodenName) continue;
@@ -2672,6 +2677,12 @@ public sealed class HelixBinder
         string name = "__Closure_" + _closureNummer;
         var decl = new ClassDeclarationSyntax { Name = name, Span = SourceSpan.None };
         var typ = TypeSymbol.InternalClass(name, "", decl);
+        // Typ-qualifizierte Identität ("Demo.Program.__Closure_1"): Jede
+        // Kompilierung nummeriert ab 1 — der Präfix des besitzenden Typs
+        // verhindert Kollisionen zwischen Bibliothek und Anwendung. Generics-
+        // Klammern werden ersetzt ("...EnumerableExtensions_T_.__Closure_1"),
+        // damit die Laufzeit den Namen nicht als generische Instanz liest.
+        typ.FullName = (methode.Owner?.FullName ?? name).Replace('<', '_').Replace('>', '_') + "." + name;
         typ.Flags |= TypeFlags.Public | TypeFlags.Sealed;
         typ.IsClosureClass = true;
         typ.BaseType = SystemObjectClass;

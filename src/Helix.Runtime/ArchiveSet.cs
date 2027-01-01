@@ -229,7 +229,7 @@ public sealed class ArchiveSet : IDisposable
         return typeRef;
     }
 
-    private static List<string> SplitGenericArgs(string text)
+    internal static List<string> SplitGenericArgs(string text)
     {
         var parts = new List<string>();
         int tiefe = 0, start = 0;

@@ -898,6 +898,8 @@ public sealed class HelixEmitter
     /// <summary>Lädt eine lokale Variable (gehobene über die Display-Instanz).</summary>
     private void EmitLocalLoad(LocalSymbol local, CodeBuffer code)
     {
+        if (System.Environment.GetEnvironmentVariable("HELIX_TRACE_EXT") != null && local.Slot < 0 && local.CapturedField == null)
+            System.Console.Error.WriteLine($"[TRACE-EM] LdLoc(-1) ohne CapturedField: '{local.Name}' CapturedUsed={local.CapturedUsed} CapturedRef={local.CapturedRef}");
         if (local.CapturedField != null)
         {
             EmitClosureInstance(code);

@@ -31,13 +31,23 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   jedes `IEnumerable<T>` — `First`, `FirstOrDefault`, `Last`, `Where`,
   `Select<R>`, `Count`, `Any`, `All`, `Contains`, `ToList`, `ToArray`
   (eager, als BCL-Erweiterungsklasse in reinem HCS; 76 Klassen).
+- **Sortieren und Mengen:** `OrderBy`/`ThenBy` (stabil, mit
+  `OrderedSequence<T>` als Zwischenschritt, Schlüsseltypen
+  int/long/string/double) sowie `Concat`, `Union`, `Except`, `Zip`,
+  `Distinct`, `Reverse`, `Take`, `Skip` — BCL jetzt 87 Klassen.
 - Erweiterungsmethoden auf `IEnumerable<T>` sind der erste BCL-Nutzer
   des `extension`-Sprachfeatures.
 - Bindungs-Fixes, die dabei zutage traten: generische Instanz-Typen mit
   Typparameter-Argumenten (`List<T>` im Methodenrumpf) und
   Func-Varianten (`Func<T, TResult>`) lösen jetzt unabhängig vom
   Namespace-Import auf; generische Instanz-Shells bekommen nachträglich
-  geladene Interfaces (Import-Reihenfolge).
+  geladene Interfaces (Import-Reihenfolge); externe Delegat-Importe
+  wählen die aritätspassende Variante; Lambdas binden bei
+  Delegat-Überladungen probeweise an die passende Signatur; erfassende
+  Delegat-Aufrufe (`keySelector(x)`) markieren ihre Variable als genutzt;
+  Display-Klassen tragen typ-qualifizierte Namen (keine Kollisionen
+  zwischen Bibliothek und Anwendung); virtuelle Dispatche matchen
+  Typparameter-Signaturen strukturell (typgelöscht).
 
 ## 1.0.0 — erste vollständige Version
 

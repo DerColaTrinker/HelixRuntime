@@ -87,9 +87,22 @@ public sealed class RuntimeType
     /// <summary>Findet eine Methode per Name + exakter Parametertypen; Fallback: Name + Anzahl.</summary>
     public RuntimeMethod? FindMethod(string name, IReadOnlyList<string> paramTypeRefs)
     {
+        // Typparameter-Namen dieser generischen Definition ("T" bei
+        // "OrderedSequence<T>") — sie sind Wildcards im Signatur-Match.
+        HashSet<string>? typparameter = null;
+        int lt = FullName.IndexOf('<');
+        if (lt > 0 && FullName.EndsWith(">"))
+        {
+            typparameter = new HashSet<string>();
+            foreach (var arg in ArchiveSet.SplitGenericArgs(FullName[(lt + 1)..^1]))
+            {
+                typparameter.Add(arg.Trim());
+            }
+        }
+
         foreach (var m in Methods)
         {
-            if (m.Name == name && m.MatchesSignature(paramTypeRefs)) return m;
+            if (m.Name == name && m.MatchesSignature(paramTypeRefs, typparameter)) return m;
         }
         // Fallback: eindeutige Methode mit gleichem Namen und gleicher Anzahl Parameter.
         RuntimeMethod? fallback = null;
