@@ -141,6 +141,32 @@ public static class BuiltinIntrinsics
             throw new ProcessExitSignal((int)args[0]!);
         });
 
+        registry.Register("System.Environment::GetEnvironmentVariable", 1, (_, args) =>
+        {
+            return System.Environment.GetEnvironmentVariable((string)args[0]!);
+        });
+
+        // Eine Taste ohne Echo; bei umgeleiteter Eingabe liest der Fallback
+        // ein Zeichen aus dem Injektions-Stream ('\0' am Stream-Ende).
+        registry.Register("System.Console::ReadKey", 0, (machine, _) =>
+        {
+            try
+            {
+                return System.Console.ReadKey(true).KeyChar;
+            }
+            catch (System.InvalidOperationException)
+            {
+                int gelesen = machine.In.Read();
+                return gelesen < 0 ? '\0' : (char)gelesen;
+            }
+        });
+
+        // Monoton-Uhr (100 ns Ticks, wie in .NET) für die Stopwatch.
+        registry.Register("System.Diagnostics.Stopwatch::GetTimestamp", 0, (_, _) =>
+        {
+            return (long)System.Diagnostics.Stopwatch.GetTimestamp();
+        });
+
         // ---- System.Object ------------------------------------------------
         registry.Register("System.Object::GetType", 1, (machine, args) =>
         {

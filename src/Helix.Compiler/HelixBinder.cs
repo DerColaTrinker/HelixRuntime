@@ -148,6 +148,7 @@ public sealed class HelixBinder
             }
         }
         ValidateOverrides();
+        GenerateStructEquality();
         BindBodies();
         FindEntryPoint();
 
@@ -407,6 +408,55 @@ public sealed class HelixBinder
         }
 
         EntryPoint = method;
+    }
+
+    /// <summary>
+    /// Records-Stil: Structs ohne eigene Operator-Verkettung bekommen
+    /// op_Equality/op_Inequality über ALLE Instanz-Felder generiert
+    /// (Property-Backings zählen mit — sie tragen die Property-Werte).
+    /// Enums und Typen mit eigener op_Equality bleiben unberührt.
+    /// </summary>
+    private void GenerateStructEquality()
+    {
+        foreach (var type in _internalTypes)
+        {
+            if (!type.Flags.HasFlag(Helix.Common.TypeFlags.Struct)) continue;
+            if (type.Flags.HasFlag(Helix.Common.TypeFlags.Enum)) continue;
+            if (type.GetMethodCandidates("op_Equality").Any()) continue;
+
+            var span = SourceSpan.None;
+            var felder = type.Fields.Where(f => !f.IsStatic).ToList();
+
+            // op_Equality: a.f1 == b.f1 && a.f2 == b.f2 ... (leere Struct: true).
+            var eqBlock = new BlockSyntax { Span = span };
+            ExpressionSyntax gleichheit = new LiteralExpressionSyntax(LiteralKind.True, 0, 0, '\0', "", span);
+            foreach (var field in felder)
+            {
+                var vergleich = new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
+                    new MemberAccessExpressionSyntax(new IdentifierExpressionSyntax("a", span), field.Name, span),
+                    new MemberAccessExpressionSyntax(new IdentifierExpressionSyntax("b", span), field.Name, span),
+                    span);
+                gleichheit = new BinaryExpressionSyntax(BinaryOperatorKind.AndAnd, gleichheit, vergleich, span);
+            }
+            eqBlock.Statements.Add(new ReturnStatementSyntax(gleichheit, span));
+            var eqMethode = new MethodSymbol("op_Equality", _boolType, MemberFlags.Static | MemberFlags.Public, type, eqBlock);
+            eqMethode.Parameters.Add(new ParameterSymbol("a", type));
+            eqMethode.Parameters.Add(new ParameterSymbol("b", type));
+            type.Methods.Add(eqMethode);
+
+            // op_Inequality: return !(a == b);
+            var ineqBlock = new BlockSyntax { Span = span };
+            var gleichheitsAufruf = new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
+                new IdentifierExpressionSyntax("a", span),
+                new IdentifierExpressionSyntax("b", span),
+                span);
+            ineqBlock.Statements.Add(new ReturnStatementSyntax(
+                new UnaryExpressionSyntax(UnaryOperatorKind.Not, gleichheitsAufruf, span), span));
+            var ineqMethode = new MethodSymbol("op_Inequality", _boolType, MemberFlags.Static | MemberFlags.Public, type, ineqBlock);
+            ineqMethode.Parameters.Add(new ParameterSymbol("a", type));
+            ineqMethode.Parameters.Add(new ParameterSymbol("b", type));
+            type.Methods.Add(ineqMethode);
+        }
     }
 
     /// <summary>Hilfsfunktion: Console.WriteLine("...")-Anweisung bauen.</summary>

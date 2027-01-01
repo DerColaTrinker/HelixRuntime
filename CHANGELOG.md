@@ -17,6 +17,16 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   für Referenz-Typen; Wertetypen werden abgelehnt (HX2192). In dieser
   Version deklarativ (Null-Zulässigkeit ist die Norm), Syntax reserviert
   für spätere Null-Analysen.
+- **Kleine Restposten:** `Stack<T>` (LIFO), `Queue<T>` (FIFO-Ringpuffer),
+  `HashSet<T>` (lineare Menge ohne Hashing) und `IComparable<T>` in
+  System.Collections; `List<T>.Sort(compare)`/`SortBy(key)` (stabil via
+  Sorter); `String.PadLeft/PadRight/Reverse`; `Environment.GetEnvironmentVariable`;
+  `System.Diagnostics.Stopwatch` (Start/Stop/Reset/Restart,
+  ElapsedTicks/Milliseconds über die Monoton-Uhr) und `Console.ReadKey()`.
+  **Struct-Gleichheit automatisch (records-Stil):** Structs ohne eigene
+  Operatoren bekommen `op_Equality`/`op_Inequality` vom Binder generiert
+  (Feld-für-Feld-Vergleich, Property-Backings zählen mit) — `==`/`!=`
+  funktionieren damit ohne manuelle Operatoren.
 - **LINQ-Schnellpfade für `Count()`/`Last()`:** Auf einer `List<T>` sind
   beide O(1) (Count-Property bzw. Indexer statt kompletter Durchläufe —
   `Last()` auf 100k Elementen: ~300 ms -> ~0 ms); für alle anderen

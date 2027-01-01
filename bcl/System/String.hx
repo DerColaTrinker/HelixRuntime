@@ -216,6 +216,46 @@ namespace System
             return result;
         }
 
+        /// <summary>Rechtsbündig mit Leerzeichen auf totalWidth auffüllen.</summary>
+        public string PadLeft(int totalWidth)
+        {
+            return this.PadLeft(totalWidth, ' ');
+        }
+
+        /// <summary>Rechtsbündig mit einem Füllzeichen auf totalWidth auffüllen.</summary>
+        public string PadLeft(int totalWidth, char fillCharacter)
+        {
+            if (this.Length >= totalWidth) { return this; }
+            StringBuilder sb = new StringBuilder();
+            for (int i = this.Length; i < totalWidth; i++) { sb.Append(fillCharacter); }
+            sb.Append(this);
+            return sb.ToString();
+        }
+
+        /// <summary>Linksbündig mit Leerzeichen auf totalWidth auffüllen.</summary>
+        public string PadRight(int totalWidth)
+        {
+            return this.PadRight(totalWidth, ' ');
+        }
+
+        /// <summary>Linksbündig mit einem Füllzeichen auf totalWidth auffüllen.</summary>
+        public string PadRight(int totalWidth, char fillCharacter)
+        {
+            if (this.Length >= totalWidth) { return this; }
+            StringBuilder sb = new StringBuilder();
+            sb.Append(this);
+            for (int i = this.Length; i < totalWidth; i++) { sb.Append(fillCharacter); }
+            return sb.ToString();
+        }
+
+        /// <summary>Die Zeichenkette rückwärts.</summary>
+        public string Reverse()
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = this.Length - 1; i >= 0; i--) { sb.Append(this[i]); }
+            return sb.ToString();
+        }
+
         // Ordinal-Vergleich: < 0 wenn kleiner, 0 wenn gleich, > 0 wenn größer.
         public int CompareTo(string other)
         {

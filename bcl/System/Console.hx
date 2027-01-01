@@ -15,6 +15,10 @@ namespace System
 
         public static extern string ReadLine();
 
+        /// <summary>Wartet auf eine Taste und liefert das Zeichen (ohne Echo;
+        /// '\0' am Stream-Ende bei umgeleiteter Eingabe).</summary>
+        public static extern char ReadKey();
+
         // Fehlerausgabe (stderr).
         public static extern void WriteError(string text);
 

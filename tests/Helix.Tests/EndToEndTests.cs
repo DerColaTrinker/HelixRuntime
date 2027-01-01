@@ -70,6 +70,8 @@ public static class EndToEndTests
         tests.Add(("TcpClient (Verbindung zum C#-Server)", TestTcpClient));
         tests.Add(("TcpListener (HCS-Server + C#-Client)", TestTcpListener));
         tests.Add(("HttpClient (GET/chunked/POST)", TestHttpClient));
+        tests.Add(("Restposten: Stack/Queue/HashSet/Sort", TestStackQueueHashSort));
+        tests.Add(("Restposten: Pad/Reverse/Stopwatch/Struct-Equality", TestRestpostenExtras));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -3670,6 +3672,141 @@ public static class EndToEndTests
             + body.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\r\nConnection: close\r\n\r\n";
         WriteHeader(stream, kopf);
         stream.Write(body, 0, body.Length);
+    }
+
+
+    private static bool TestStackQueueHashSort()
+    {
+        string source = """
+            using System;
+            using System.Collections;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Stack: LIFO
+                        Stack<int> stapel = new Stack<int>();
+                        stapel.Push(1); stapel.Push(2); stapel.Push(3);
+                        Console.WriteLine(stapel.Pop());
+                        Console.WriteLine(stapel.Peek());
+                        Console.WriteLine(stapel.Count);
+                        foreach (int wert in stapel) { Console.WriteLine("stapel: " + wert.ToString()); }
+
+                        // Queue: FIFO (Ringpuffer über die Grenze hinweg)
+                        Queue<string> warteschlange = new Queue<string>();
+                        warteschlange.Enqueue("a"); warteschlange.Enqueue("b"); warteschlange.Enqueue("c");
+                        warteschlange.Dequeue();
+                        warteschlange.Enqueue("d");
+                        Console.WriteLine(warteschlange.Peek());
+                        Console.WriteLine(warteschlange.Count);
+                        foreach (string wert in warteschlange) { Console.WriteLine("queue: " + wert); }
+
+                        // HashSet: doppelte verworfen
+                        HashSet<string> menge = new HashSet<string>();
+                        Console.WriteLine(menge.Add("x"));
+                        Console.WriteLine(menge.Add("x"));
+                        menge.Add("y");
+                        Console.WriteLine(menge.Count);
+                        Console.WriteLine(menge.Contains("y"));
+                        Console.WriteLine(menge.Remove("y"));
+                        Console.WriteLine(menge.Remove("y"));
+
+                        // List.Sort / SortBy (stabil)
+                        List<string> namen = new List<string>();
+                        namen.Add("Dieter"); namen.Add("Anna"); namen.Add("Clara");
+                        namen.Sort((a, b) => a.CompareTo(b));
+                        Console.WriteLine(namen[0] + "," + namen[2]);
+                        List<int> zahlen = new List<int>();
+                        zahlen.Add(30); zahlen.Add(10); zahlen.Add(20);
+                        zahlen.SortBy(x => x);
+                        Console.WriteLine(zahlen[0].ToString() + "," + zahlen[2].ToString());
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string erwartet = "3\n2\n2\nstapel: 2\nstapel: 1\nb\n3\nqueue: b\nqueue: c\nqueue: d\ntrue\nfalse\n2\ntrue\ntrue\nfalse\nAnna,Dieter\n10,30\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+    }
+
+    private static bool TestRestpostenExtras()
+    {
+        string source = """
+            using System;
+            using System.Diagnostics;
+
+            namespace Demo
+            {
+                public struct Punkt
+                {
+                    public int X;
+                    public int Y;
+
+                    public Punkt(int x, int y)
+                    {
+                        this.X = x;
+                        this.Y = y;
+                    }
+                }
+
+                public struct MitName
+                {
+                    public string Name { get; set; }
+                }
+
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Struct-Gleichheit automatisch (records-Stil)
+                        Punkt a = new Punkt(2, 3);
+                        Punkt b = new Punkt(2, 3);
+                        Punkt c = new Punkt(2, 4);
+                        Console.WriteLine(a == b);
+                        Console.WriteLine(a != c);
+                        Console.WriteLine(a == c);
+
+                        // Struct mit Property (Backing-Feld zählt mit)
+                        MitName n1 = new MitName();
+                        MitName n2 = new MitName();
+                        n1.Name = "Anna";
+                        n2.Name = "Anna";
+                        Console.WriteLine(n1 == n2);
+
+                        // String: PadLeft/PadRight/Reverse
+                        Console.WriteLine("7".PadLeft(3, '0'));
+                        Console.WriteLine("abc".PadLeft(6));
+                        Console.WriteLine("abc".PadRight(5, '.'));
+                        Console.WriteLine("abc".Reverse());
+
+                        // Stopwatch misst echte Zeit (mit Sleep-artigem Schleifenverbrauch)
+                        Stopwatch uhr = Stopwatch.StartNew();
+                        long summe = 0;
+                        for (int i = 0; i < 200000; i++) { summe = summe + i; }
+                        uhr.Stop();
+                        Console.WriteLine(uhr.ElapsedMilliseconds > 0);
+                        Console.WriteLine(summe > 0);
+
+                        // Environment: PATH existiert praktisch immer
+                        string pfad = Environment.GetEnvironmentVariable("PATH");
+                        Console.WriteLine(pfad != null && pfad.Length > 0);
+                        Console.WriteLine(Environment.GetEnvironmentVariable("HELIX_SICHER_NICHT_GESETZT_XYZ") == null);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string erwartet = "true\ntrue\nfalse\ntrue\n007\n   abc\nabc..\ncba\ntrue\ntrue\ntrue\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
     }
 
     private static bool TestAccessError()

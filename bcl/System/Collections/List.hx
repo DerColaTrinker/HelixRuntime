@@ -1,11 +1,13 @@
 // Eine dynamische generische Liste. Implementiert IEnumerable<T>, damit
 // foreach funktioniert. Zeigt in HCS: Generics, Interfaces, Indexer.
+using System.Linq;
+
 namespace System.Collections
 {
     public class List<T> : System.Collections.IEnumerable<T>
     {
-        private T[] items;
-        private int count;
+        private T[] items = new T[4];
+        private int count = 0;
 
         public List()
         {
@@ -86,6 +88,28 @@ namespace System.Collections
             this.items[this.count] = null;
         }
 
+        /// <summary>Sortiert die Liste stabil nach einer Vergleichsfunktion (&lt;0, 0, &gt;0).</summary>
+        public void Sort(Func<T, T, int> compare)
+        {
+            T[] feld = new T[this.count];
+            for (int i = 0; i < this.count; i++) { feld[i] = this.items[i]; }
+            T[] sortiert = Sorter.Stable(compare, feld);
+            for (int i = 0; i < this.count; i++) { this.items[i] = sortiert[i]; }
+        }
+
+        /// <summary>Sortiert die Liste stabil nach einem int-Schlüssel.</summary>
+        public void SortBy(Func<T, int> keySelector)
+        {
+            this.Sort((a, b) =>
+            {
+                int keyA = keySelector(a);
+                int keyB = keySelector(b);
+                if (keyA < keyB) { return -1; }
+                if (keyA > keyB) { return 1; }
+                return 0;
+            });
+        }
+
         // Für foreach: liefert einen generischen Enumerator.
         public System.Collections.IEnumerator<T> GetEnumerator()
         {
@@ -97,8 +121,8 @@ namespace System.Collections
     // Implementiert IEnumerator<T>: Current liefert den Elementtyp direkt.
     public class ListEnumerator<T> : System.Collections.IEnumerator<T>
     {
-        private T[] items;
-        private int count;
+        private T[] items = new T[4];
+        private int count = 0;
         private int index;
 
         public ListEnumerator(T[] items, int count)

@@ -159,10 +159,10 @@ JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
 
 | Feature | Ansatz |
 |---|---|
-| Struct-Gleichheit automatisch (`==` über Felder, records-Stil) | Binder-generierte `op_Equality` für structs ohne eigene Operatoren |
-| BCL: `Stack<T>`, `Queue<T>`, `HashSet<T>`, `IComparable<T>` + `List<T>.Sort()` | Reine HCS-Arbeit |
-| BCL: `String.PadLeft/PadRight/Reverse`, `Environment.GetEnvironmentVariable` | HCS bzw. je 1 Intrinsic |
-| `Stopwatch` (1 Intrinsic), `Console.ReadKey` (1 Intrinsic) | Kleine VM-Zugaben |
+| Struct-Gleichheit automatisch (`==` über Felder, records-Stil) | ✅ Binder-generierte `op_Equality`/`op_Inequality` für structs ohne eigene Operatoren (alle Instanz-Felder, Property-Backings zählen mit) |
+| BCL: `Stack<T>`, `Queue<T>`, `HashSet<T>`, `IComparable<T>` + `List<T>.Sort()` | ✅ Reine HCS-Arbeit (HashSet linear ohne Hashing; Sort(compare)/SortBy(key) stabil via Sorter) |
+| BCL: `String.PadLeft/PadRight/Reverse`, `Environment.GetEnvironmentVariable` | ✅ HCS bzw. 1 Intrinsic |
+| `Stopwatch` (1 Intrinsic), `Console.ReadKey` (1 Intrinsic) | ✅ Kleine VM-Zugaben (Monoton-Uhr via GetTimestamp; ReadKey mit Injektions-Stream-Fallback) |
 | `[Timeout]`-Familie ausbauen ([Repeat], [SkipOnOs] …) | Test-only-Attribute |
 | `helix doc`: pro Typ eine Datei + Index | Ausbau des bestehenden Generators |
 
