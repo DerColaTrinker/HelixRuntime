@@ -229,11 +229,11 @@ public sealed class HelixBinder
 
         var mainBody = new BlockSyntax { Span = SourceSpan.None };
 
-        // "Helix.Test.TestRunner runner = new Helix.Test.TestRunner();"
-        var runnerTyp = new TypeSyntax("Helix.Test.TestRunner", false, SourceSpan.None);
+        // "System.UnitTest.TestRunner runner = new System.UnitTest.TestRunner();"
+        var runnerTyp = new TypeSyntax("System.UnitTest.TestRunner", false, SourceSpan.None);
         var runnerDecl = new LocalDeclarationStatementSyntax(runnerTyp, SourceSpan.None);
         runnerDecl.Declarators.Add(new VariableDeclaratorSyntax("runner",
-            new NewObjectExpressionSyntax("Helix.Test.TestRunner", SourceSpan.None), SourceSpan.None));
+            new NewObjectExpressionSyntax("System.UnitTest.TestRunner", SourceSpan.None), SourceSpan.None));
         mainBody.Statements.Add(runnerDecl);
 
         // runner.Add("Owner.FullName::Name", Owner-Pfad.Methode); bzw.

@@ -139,7 +139,7 @@ haben keinen Entry-Point. Details: [docs/BYTECODE.md](docs/BYTECODE.md).
 ## Tests
 
 ```bash
-dotnet run --project tests/Helix.Tests
+dotnet run --project tests/System.UnitTests
 ```
 
 Der Runner kompiliert die BCL in-process, führt alle Tests in der VM aus

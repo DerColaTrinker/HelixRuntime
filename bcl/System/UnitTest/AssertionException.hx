@@ -3,7 +3,7 @@
 // Ausnahmen (Fehler im Testcode selbst) werden separat gemeldet.
 using System;
 
-namespace Helix.Test
+namespace System.UnitTest
 {
     /// Wird von den Assert-Methoden geworfen, wenn eine Prüfung fehlschlägt.
     public class AssertionException : Exception

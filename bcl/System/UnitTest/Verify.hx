@@ -3,7 +3,7 @@
 using System;
 using System.Collections;
 
-namespace Helix.Test
+namespace System.UnitTest
 {
     /// Prüfungen für Mock-Protokolle.
     public static class Verify

@@ -87,7 +87,7 @@ public static class TestCommand
             }
         }
 
-        // Bibliotheken: die BCL enthält die Testklassen (Helix.Test.*).
+        // Bibliotheken: die BCL enthält die Testklassen (System.UnitTest.*).
         var referenzen = new List<string>();
         referenzen.AddRange(args.OptionList("ref"));
         if (basisVerzeichnis != null)

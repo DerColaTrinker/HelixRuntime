@@ -4,7 +4,7 @@
 using System;
 using System.Collections;
 
-namespace Helix.Test
+namespace System.UnitTest
 {
     /// Prüfungen für Arrays und Listen.
     public static class AssertCollection

@@ -60,7 +60,7 @@ so wie die Java-Klassenbibliothek auf der JVM aufbaut.
 | `src/Helix.Runtime` | VM: Interpreter, Heap/GC, Typsystem, Intrinsics, Debugger-Kern |
 | `src/Helix.Cli` | Das Tool `helix` (alle Unterbefehle) |
 | `bcl/` | BCL-Quellcode in HCS (`System/*.hx`) |
-| `tests/Helix.Tests` | Testsuite: Compiler-Unit-Tests, End-to-End und Debugger (46 Stück, eigener Runner ohne NuGet) |
+| `tests/System.UnitTests` | Testsuite: Compiler-Unit-Tests, End-to-End und Debugger (46 Stück, eigener Runner ohne NuGet) |
 | `publish.sh` / `publish.cmd` | Baut Single-File-Binary + BCL nach `publish/<rid>/` |
 | `docs/` | Diese Dokumentation |
 
@@ -378,9 +378,9 @@ alle ihre Methoden automatisch zu Tests:
 - **Test-Modus** (`helix test`): die Anwendung wird **komplett**
   kompiliert (inkl. `Main`); der Binder erzeugt eine synthetische Klasse
   `__TestRunner` mit `Main`, die jeden Test als Delegat an
-  `Helix.Test.TestRunner.Add` übergibt und `RunAll()` als Exit-Code
+  `System.UnitTest.TestRunner.Add` übergibt und `RunAll()` als Exit-Code
   zurückgibt (Anzahl Fehlschläge). `Main` läuft beim Testlauf nicht.
-- Assertions und Runner leben in der BCL (`Helix.Test.*`) — der generierte
+- Assertions und Runner leben in der BCL (`System.UnitTest.*`) — der generierte
   Lauf nutzt Delegates (Methodengruppen → `Action`), keine Compiler-Magie
   im Rumpf
 - `[Ignore("Grund")]` überspringt den Test: der generierte Lauf ruft

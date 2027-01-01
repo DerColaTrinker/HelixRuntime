@@ -187,11 +187,11 @@ helix test pfad/zur/datei.hx     # Datei + alle .hx im selben Ordner
 ```
 
 Führt **Unit-Tests** aus: statische Methoden mit dem `test`-Modifikator
-(bzw. alle Methoden einer `test`-Klasse). Die Bibliothek `Helix.Test`
+(bzw. alle Methoden einer `test`-Klasse). Die Bibliothek `System.UnitTest`
 (Assert, AssertCollection, Verify, Mocks) ist Teil der BCL:
 
 ```hx
-using Helix.Test;
+using System.UnitTest;
 
 test public static void AddiertKorrekt()
 {

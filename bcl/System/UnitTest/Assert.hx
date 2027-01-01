@@ -3,7 +3,7 @@
 // fängt sie und zählt den Test als fehlgeschlagen.
 using System;
 
-namespace Helix.Test
+namespace System.UnitTest
 {
     /// Prüfungen für Unit-Tests.
     public static class Assert

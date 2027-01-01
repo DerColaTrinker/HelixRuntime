@@ -2241,7 +2241,7 @@ public static class EndToEndTests
         // Test-Modus: test-Methoden werden entdeckt, der Compiler erzeugt
         // den Lauf; ein absichtlich fehlschlagender Test zaehlt als Fehlschlag.
         string source = """
-            using Helix.Test;
+            using System.UnitTest;
 
             namespace Demo
             {
@@ -2293,7 +2293,7 @@ public static class EndToEndTests
         // AssertCollection/Verify.
         string source = """
             using System;
-            using Helix.Test;
+            using System.UnitTest;
 
             namespace Demo
             {
@@ -2389,7 +2389,7 @@ public static class EndToEndTests
         // Normal-Build: test-Member duerfen nicht im Archiv landen.
         string source = """
             using System;
-            using Helix.Test;
+            using System.UnitTest;
 
             namespace Demo
             {
@@ -2437,7 +2437,7 @@ public static class EndToEndTests
     {
         string source = """
             using System;
-            using Helix.Test;
+            using System.UnitTest;
 
             namespace Demo
             {
@@ -2497,7 +2497,7 @@ public static class EndToEndTests
     private static bool TestIgnoreAttribute()
     {
         string source = """
-            using Helix.Test;
+            using System.UnitTest;
 
             namespace Demo
             {

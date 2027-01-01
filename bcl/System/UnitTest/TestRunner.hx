@@ -5,7 +5,7 @@
 using System;
 using System.Collections;
 
-namespace Helix.Test
+namespace System.UnitTest
 {
     /// Führt die registrierten Tests nacheinander aus.
     public class TestRunner
