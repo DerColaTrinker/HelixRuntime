@@ -272,6 +272,16 @@ public static class BuiltinIntrinsics
             return IntrinsicRegistry.VoidResult;
         });
 
+        // ---- System.IO.Path (plattformkorrekte Pfade) -----------------------
+        registry.Register("System.IO.Path::Combine", 2, (_, args) =>
+            System.IO.Path.Combine((string)args[0]!, (string)args[1]!));
+        registry.Register("System.IO.Path::GetFileName", 1, (_, args) =>
+            System.IO.Path.GetFileName((string)args[0]!));
+        registry.Register("System.IO.Path::GetExtension", 1, (_, args) =>
+            System.IO.Path.GetExtension((string)args[0]!));
+        registry.Register("System.IO.Path::GetDirectoryName", 1, (_, args) =>
+            System.IO.Path.GetDirectoryName((string)args[0]!) ?? "");
+
         // ---- System.Delegate (Basisklasse aller Delegat-Typen) ------------
         registry.Register("System.Delegate::GetName", 1, (machine, args) =>
         {

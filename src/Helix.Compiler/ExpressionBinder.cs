@@ -633,7 +633,7 @@ public sealed class ExpressionBinder
                 if (IsNumeric(left) && IsNumeric(right)) return _binder.BoolType;
                 // Typparameter: dynamischer Vergleich (int/long/double/String).
                 if (left.IsTypeParameter || right.IsTypeParameter) return _binder.BoolType;
-                return ResolveOperator(binary, left, right, ctx, OpName(binary.Op) == "+" ? "<" : OpName(binary.Op));
+                return ResolveOperator(binary, left, right, ctx, OpName(binary.Op));
 
             case BinaryOperatorKind.Add:
                 // Typparameter: dynamische Semantik – die VM entscheidet zur
@@ -2133,6 +2133,7 @@ public sealed class ExpressionBinder
 
     private static string OpName(BinaryOperatorKind op) => op switch
     {
+        BinaryOperatorKind.Add => "+",
         BinaryOperatorKind.Sub => "-",
         BinaryOperatorKind.Mul => "*",
         BinaryOperatorKind.Div => "/",
@@ -2142,6 +2143,12 @@ public sealed class ExpressionBinder
         BinaryOperatorKind.BitAnd => "&",
         BinaryOperatorKind.BitOr => "|",
         BinaryOperatorKind.BitXor => "^",
+        BinaryOperatorKind.Eq => "==",
+        BinaryOperatorKind.Ne => "!=",
+        BinaryOperatorKind.Lt => "<",
+        BinaryOperatorKind.Gt => ">",
+        BinaryOperatorKind.Le => "<=",
+        BinaryOperatorKind.Ge => ">=",
         _ => "+",
     };
 

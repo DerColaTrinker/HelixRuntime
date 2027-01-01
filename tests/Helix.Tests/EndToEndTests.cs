@@ -54,6 +54,7 @@ public static class EndToEndTests
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("FileStream + using-Blöcke", TestFileStreamAndUsing));
+        tests.Add(("TimeSpan + DateTime-Arithmetik + Path", TestTimeSpanUndPath));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -2579,6 +2580,64 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "42\n9000000000\nGrüße\nGefangen\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestTimeSpanUndPath()
+    {
+        string source = """
+            using System;
+            using System.IO;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // TimeSpan: Fabriken, Bestandteile, ToString
+                        TimeSpan dauer = TimeSpan.FromSeconds(90.5);
+                        Console.WriteLine(dauer.Minutes);
+                        Console.WriteLine(dauer.Seconds);
+                        Console.WriteLine(dauer.ToString());
+
+                        // Arithmetik mit Operatoren
+                        TimeSpan verdoppelt = dauer + dauer;
+                        Console.WriteLine(verdoppelt.TotalSeconds);
+                        Console.WriteLine(verdoppelt > dauer);
+                        Console.WriteLine(dauer == TimeSpan.FromSeconds(90.5));
+
+                        // Tage
+                        TimeSpan tage = TimeSpan.FromDays(2.5);
+                        Console.WriteLine(tage.Days);
+                        Console.WriteLine(tage.ToString());
+
+                        // DateTime + TimeSpan
+                        DateTime frueher = DateTime.Now();
+                        DateTime spaeter = frueher.Plus(TimeSpan.FromHours(3));
+                        Console.WriteLine(frueher.Bis(spaeter).TotalHours > 2.9);
+                        Console.WriteLine(spaeter > frueher);
+
+                        // Path
+                        string pfad = Path.Combine("ordner", "unter", "datei.txt");
+                        Console.WriteLine(Path.GetFileName(pfad));
+                        Console.WriteLine(Path.GetExtension(pfad));
+                        Console.WriteLine(Path.GetDirectoryName(pfad));
+
+                        // Path + File kombiniert
+                        string logPfad = Path.Combine("logs", "app.log");
+                        Directory.CreateDirectory("logs");
+                        File.WriteAllText(logPfad, "Eintrag");
+                        Console.WriteLine(File.Exists(logPfad));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "1\n30\n00:01:30\n181\ntrue\ntrue\n2\n2.12:00:00\ntrue\ntrue\ndatei.txt\n.txt\nordner/unter\ntrue\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

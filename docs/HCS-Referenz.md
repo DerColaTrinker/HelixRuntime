@@ -723,7 +723,7 @@ am Ende des Blocks aufgerufen wird — **auch bei Ausnahmen, return und
 break** (Der Compiler übersetzt es in try/finally):
 
 ```hx
-using (FileStream datei = File.OpenWrite("daten.bin"))
+using (FileStream datei = File.OpenWrite(Path.Combine("logs", "app.bin")))
 {
     BinaryStreamWriter raus = new BinaryStreamWriter(datei);
     raus.WriteString("Daten");
@@ -782,11 +782,21 @@ Die BCL ist selbst in HCS geschrieben und liegt in `bcl/`. Wichtige Klassen:
 
 | Klasse | Beschreibung |
 |---|---|
-| `System.DateTime` | Datum + Uhrzeit (`DateTime.Now()`, `ToString()` → `yyyy-MM-dd HH:mm:ss`, `ToDateString()`, `ToTimeString()`) |
+| `System.DateTime` | Datum + Uhrzeit (`DateTime.Now()`, `ToString()` → `yyyy-MM-dd HH:mm:ss`, `ToDateString()`, `ToTimeString()`, `Ticks()`) |
 | `System.DateOnly` | Nur Datum (`ToString()` → `yyyy-MM-dd`) |
 | `System.TimeOnly` | Nur Uhrzeit (`ToString()` → `HH:mm:ss`) |
+| `System.TimeSpan` | Zeitspanne: `FromDays/Hours/Minutes/Seconds/Milliseconds`, `Between`, `Total*` (double), Bestandteile (`Days/Hours/...`), `ToString()` → `hh:mm:ss`, Operatoren (`+ - == != < > <= >=`) |
+| `System.IO.Path` | `Combine(a, b[, c])` (plattformkorrekt), `GetFileName`, `GetExtension`, `GetDirectoryName` |
 
-Alle drei sind structs mit einem `long`-Feld (Ticks).
+Datum und Zeit rechnen:
+
+```hx
+DateTime später = DateTime.Now().Plus(TimeSpan.FromHours(3));
+TimeSpan dauer = DateTime.Now().Bis(später);
+Console.WriteLine(dauer.TotalHours);          // ~3
+Console.WriteLine(später > DateTime.Now());   // true
+Console.WriteLine(dauer.ToString());          // 03:00:00
+```
 
 ### Collections
 

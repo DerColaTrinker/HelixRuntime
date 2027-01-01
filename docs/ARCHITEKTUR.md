@@ -273,6 +273,7 @@ aufgerufen (**83 Stück**):
 | Dateien | `File::ReadAllText/ReadAllLines/WriteAllText/Exists/Delete/OpenRead/OpenWrite` |
 | Ordner | `Directory::CreateDirectory/Delete/Exists/GetFiles/GetDirectories` |
 | Datei-Handles | `FileStream::LesenBytes/SchreibenBytes/PositionSetzen/LängeHolen/PositionHolen/Kann/HandleSchließen` |
+| Pfade | `Path::Combine/GetFileName/GetExtension/GetDirectoryName` |
 | Datum/Zeit | `DateTime/DateOnly/TimeOnly::GetNowTicks/FormatTicks` |
 | Delegates | `Delegate::GetName/GetTarget/ToString` |
 | Reflection | `Package::*`, `TypeInfo::*`, `MethodInfo::*`, `FieldInfo::*`, `PropertyInfo::*` (~40 dünne Metadaten-Leser) |

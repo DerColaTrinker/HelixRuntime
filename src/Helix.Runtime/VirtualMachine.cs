@@ -722,6 +722,7 @@ public sealed class VirtualMachine
                         // Numerische Umwandlungen (explizite Casts wie (int)d):
                         if (targetName == "double" && value is int or char or long) { frame.Push(AsDouble(value)); break; }
                         if (targetName == "long" && value is int or char or byte) { frame.Push(AsLong(value)); break; }
+                        if (targetName == "long" && value is double d) { frame.Push((long)d); break; }
                         if (targetName == "int" && value is long l2) { frame.Push((int)l2); break; }
                         if (targetName == "int" && value is double d2) { frame.Push((int)d2); break; }
                         if (targetName == "int" && value is char c3) { frame.Push((int)c3); break; }

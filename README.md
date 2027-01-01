@@ -118,7 +118,8 @@ Methoden), Delegates (+ `Action`/`Func`, Basisklasse `System.Delegate`),
 String-Interpolation, Ausnahmen mit `finally` (inkl. `Exception.StackTrace`),
 Datum/Zeit, Datei-IO, Stream-System, Reflection über Packages,
 `Span<T>` (sichere Puffer-Sichten), bitweise Operatoren,
-Datei-Streams (`FileStream` + `using`-Blöcke), `///`-Dokumentation +
+Datei-Streams (`FileStream` + `using`-Blöcke), `TimeSpan`/Datum-Arithmetik
++ `Path` (plattformkorrekt), `///`-Dokumentation +
 Attribute (per Reflection lesbar), Unit-Tests
 (`test`-Modifikator + `helix test` + `[Ignore]`), Mocks für Interfaces
 und Klassen (compiler-generiert), Lambdas (`x => x * 2`),

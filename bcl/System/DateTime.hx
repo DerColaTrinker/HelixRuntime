@@ -36,5 +36,38 @@ namespace System
         {
             return FormatTicks(this.ticks, "HH:mm:ss");
         }
+
+        /// Die rohen Ticks (für TimeSpan-Arithmetik und Vergleiche).
+        public long Ticks()
+        {
+            return this.ticks;
+        }
+
+        /// Neuer Zeitpunkt: this + Zeitspanne.
+        public DateTime Plus(TimeSpan spanne)
+        {
+            return new DateTime(this.ticks + (long)(spanne.TotalMilliseconds * 10000.0));
+        }
+
+        /// Neuer Zeitpunkt: this - Zeitspanne.
+        public DateTime Minus(TimeSpan spanne)
+        {
+            return new DateTime(this.ticks - (long)(spanne.TotalMilliseconds * 10000.0));
+        }
+
+        /// Zeitspanne zwischen this und dem anderen Zeitpunkt.
+        public TimeSpan Bis(DateTime anderer)
+        {
+            return new TimeSpan(anderer.Ticks() - this.ticks);
+        }
+
+        // ---- Operatoren ---------------------------------------------------
+
+        public static bool operator ==(DateTime a, DateTime b) { return a.ticks == b.ticks; }
+        public static bool operator !=(DateTime a, DateTime b) { return !(a == b); }
+        public static bool operator <(DateTime a, DateTime b) { return a.ticks < b.ticks; }
+        public static bool operator >(DateTime a, DateTime b) { return a.ticks > b.ticks; }
+        public static bool operator <=(DateTime a, DateTime b) { return a.ticks <= b.ticks; }
+        public static bool operator >=(DateTime a, DateTime b) { return a.ticks >= b.ticks; }
     }
 }
