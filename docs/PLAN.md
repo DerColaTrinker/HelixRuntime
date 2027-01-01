@@ -140,6 +140,7 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | **`out`-Parameter** | Slot-Referenzen in der VM; `TryGetValue`-Pattern | geplant |
 | **`?.` und `??`** | Desugaring im Binder | geplant |
 | **`is`-Muster** (`if (x is Hund h)`) | Prüfen + Casten in einem; nutzt bestehende `is`-Maschinerie | geplant |
+| **Ausdrucksbäume (`Expression<T>`)** | Lambdas bauen BCL-Knoten-Bäume statt Bytecode; Inspektion + Formatter; Compile() später als VM-Intrinsic | ✅ erledigt (ohne Compile) |
 | **JSON** (`JsonWriter`/`JsonReader`) | Reine HCS auf `Dictionary`/`List` | geplant |
 | **`Process.Start`** | 2–3 Intrinsics (Start/Wait/ReadOutput) | geplant |
 | **Sockets + Mini-HTTP** | Socket-Intrinsics (Blocking-Modell passt zur single-threaded VM) | geplant |
@@ -165,7 +166,7 @@ JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
 
 | Thema | Begründung |
 |---|---|
-| `Expression<T>`-Bäume | Kein Code-als-Daten-Konsument vorhanden (Query/DB-Schicht); Mocks (`Bei<M>`) und Prädikat-Matcher decken die Fälle günstiger |
+| `Expression<T>`-Compile() | Der Baum ist da (Inspektion/Code-Generierungs-Basis); die Ausführung später als VM-Intrinsic (Baum-Interpreter) |
 | Threading / `async` | Größter VM-Umbau; Blocking-Modell reicht für die 2.0-Use-Cases |
 | Regex | BCL-Aufwand ohne Kernnutzen |
 | Selbst-Hosting (Compiler in HCS) | Eigenes Großprojekt |
