@@ -273,6 +273,16 @@ public sealed class TypeSymbol : Symbol
             // "int[]" mit "int" und findet keine Konstruktoren mehr.
             return TypeSymbol.ArrayType(element.FullName + "[]", element);
         }
+        if (type.IsGenericDefinition && map.Count > 0)
+        {
+            // Rohe generische Definition als Member-Typ ("IEnumerator<T>"
+            // in IEnumerable<T>): mit den Umgebungs-Argumenten instanziieren,
+            // sonst wäre der Member-Typ nie substituierbar. Parameter ohne
+            // Treffer in der Map bleiben unverändert (Identität).
+            var definitionArgs = type.GenericParameters
+                .Select(p => map.TryGetValue(p.FullName, out var a) ? a : p).ToList();
+            return GenericInstance(type, definitionArgs);
+        }
         if (type.IsGenericInstance)
         {
             var newArgs = type.GenericArguments.Select(a => SubstituteType(a, map)).ToList();

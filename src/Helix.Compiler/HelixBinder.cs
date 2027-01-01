@@ -2023,12 +2023,31 @@ public sealed class HelixBinder
             {
                 foreach (var iMethode in iface.Methods)
                 {
+                    // Erwartete Signatur: Die Member-Typen des (generischen)
+                    // Interfaces mit den Typ-Argumenten der Instanz
+                    // substituieren — IEnumerable<JsonValue> erwartet also
+                    // GetEnumerator mit Rückgabe IEnumerator<JsonValue>.
+                    // Bei bereits substituierten Membern ist die Substitution
+                    // die Identität (List<T> bleibt unverändert).
+                    var map = new Dictionary<string, TypeSymbol>();
+                    if (iface.GenericDefinition != null
+                        && iface.GenericArguments.Count == iface.GenericDefinition.GenericParameters.Count)
+                    {
+                        for (int i = 0; i < iface.GenericDefinition.GenericParameters.Count; i++)
+                        {
+                            map[iface.GenericDefinition.GenericParameters[i].FullName] = iface.GenericArguments[i];
+                        }
+                    }
+                    string erwarteteRückgabe = TypeSymbol.SubstituteType(iMethode.ReturnType, map).FullName;
+                    var erwarteteParams = iMethode.Parameters
+                        .Select(p => TypeSymbol.SubstituteType(p.Type, map).FullName).ToList();
+
                     bool vorhanden = false;
                     for (TypeSymbol? t = type; t != null; t = t.BaseType)
                     {
                         if (t.Methods.Any(m => m.Name == iMethode.Name
-                            && m.ParamTypeRefs.SequenceEqual(iMethode.ParamTypeRefs)
-                            && m.ReturnType.FullName == iMethode.ReturnType.FullName))
+                            && m.ParamTypeRefs.SequenceEqual(erwarteteParams)
+                            && m.ReturnType.FullName == erwarteteRückgabe))
                         {
                             vorhanden = true;
                             break;
@@ -2037,7 +2056,7 @@ public sealed class HelixBinder
                     if (!vorhanden)
                     {
                         _diag.Add(DiagnosticSeverity.Error, "HX2144",
-                            $"'{type.FullName}' implementiert '{iface.FullName}::{iMethode.Name}' nicht (Signaturen: {iMethode.ReturnType.FullName} {iMethode.Name}({string.Join(", ", iMethode.ParamTypeRefs)})).",
+                            $"'{type.FullName}' implementiert '{iface.FullName}::{iMethode.Name}' nicht (erwartet: {erwarteteRückgabe} {iMethode.Name}({string.Join(", ", erwarteteParams)})).",
                             SourceSpan.None);
                     }
                 }

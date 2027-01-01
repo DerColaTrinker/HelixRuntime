@@ -16,23 +16,35 @@ Projektstruktur siehe [CLI.md](CLI.md), für die Innenseite des Systems
 2. [Lexikalisches](#lexikalisches)
 3. [Programmstruktur](#programmstruktur)
 4. [Typen](#typen)
-5. [Variablen und Konstanten](#variablen-und-konstanten)
-6. [Operatoren](#operatoren)
-7. [Anweisungen](#anweisungen)
-8. [Arrays](#arrays)
-9. [Klassen](#klassen)
-10. [Vererbung und Polymorphie](#vererbung-und-polymorphie)
-11. [struct — unveränderliche Wertetypen](#struct--unveränderliche-wertetypen)
-12. [enum](#enum)
-13. [Interfaces](#interfaces)
-14. [Generics](#generics)
-15. [Delegates](#delegates)
-16. [String-Interpolation](#string-interpolation)
-17. [Ausnahmen](#ausnahmen)
-18. [Wert- und Referenzsemantik](#wert-und-referenzsemantik)
-19. [Basisklassenbibliothek (BCL)](#basisklassenbibliothek-bcl)
-20. [Reflection](#reflection)
-21. [Bewusst nicht in v1](#bewusst-nicht-in-v1)
+5. [Span — sichere Puffer-Sichten](#span--sichere-puffer-sichten)
+6. [var — lokale Typ-Inferenz](#var--lokale-typ-inferenz)
+7. [Operatoren und Konvertierungen](#operatoren-und-konvertierungen)
+8. [? — Nullable-Annotationen](#?--nullable-annotationen)
+9. [?? und ?. — Null-coalescing und Null-conditional](#??-und-.--null-coalescing-und-null-conditional)
+10. [out und ref — Parameter mit Rückgabe-Effekt](#out-und-ref--parameter-mit-rückgabe-effekt)
+11. [is-Muster — Typprüfung mit Variable](#is-muster--typprüfung-mit-variable)
+12. [Variablen und Konstanten](#variablen-und-konstanten)
+13. [Operatoren](#operatoren)
+14. [Anweisungen](#anweisungen)
+15. [Arrays](#arrays)
+16. [Klassen](#klassen)
+17. [Vererbung und Polymorphie](#vererbung-und-polymorphie)
+18. [struct — unveränderliche Wertetypen](#struct--unveränderliche-wertetypen)
+19. [enum](#enum)
+20. [Interfaces](#interfaces)
+21. [Generics](#generics)
+22. [Delegates](#delegates)
+23. [Lambdas — anonyme Funktionen](#lambdas--anonyme-funktionen)
+24. [Ausdrucksbäume — Expression<T>](#ausdrucksbäume--expressiont)
+25. [Erweiterungsmethoden — extension class](#erweiterungsmethoden--extension-class)
+26. [JSON — JsonReader und JsonWriter](#json--jsonreader-und-jsonwriter)
+27. [String-Interpolation](#string-interpolation)
+28. [Ausnahmen](#ausnahmen)
+29. [using — Ressourcen automatisch freigeben](#using--ressourcen-automatisch-freigeben)
+30. [Wert- und Referenzsemantik](#wert-und-referenzsemantik)
+31. [Basisklassenbibliothek (BCL)](#basisklassenbibliothek-bcl)
+32. [Reflection](#reflection)
+33. [Bewusst nicht in v1](#bewusst-nicht-in-v1)
 
 ---
 
@@ -954,6 +966,73 @@ Regeln:
   (Properties sind keine Aufrufziele — wie in C#)
 - **Auch auf Primitiven und Interfaces**: Empfänger kann `string`,
   `IEnumerable<T>` (→ System.Linq) oder jeder Klassentyp sein
+
+## JSON — JsonReader und JsonWriter
+
+JSON lesen und schreiben — komplett in HCS implementiert. Der Baum
+besteht aus sechs Knoten-Typen unter `System.Json`; gelesen wird mit
+Musterproben:
+
+| Knoten | Inhalt | Musterprobe |
+|---|---|---|
+| `JsonNull` | `null` | `if (wert is JsonNull) { ... }` |
+| `JsonBool` | `bool` | `if (wert is JsonBool b)` → `b.Value` |
+| `JsonNumber` | `double` | `if (wert is JsonNumber n)` → `n.Value` |
+| `JsonString` | `string` | `if (wert is JsonString s)` → `s.Value` |
+| `JsonArray` | geordnete Liste | `if (wert is JsonArray a)` → `a[i]`, `a.Count`, foreach |
+| `JsonObject` | Name-Wert-Paare | `if (wert is JsonObject o)` → `o["Name"]`, `o.ContainsKey(n)`, `o.Names()` |
+
+### Lesen
+
+```hx
+JsonValue wert = JsonReader.Parse(text);          // FormatException bei ungültigem JSON
+JsonValue sicher;
+bool ok = JsonReader.TryParse(text, out sicher);  // false statt Ausnahme
+```
+
+Der Reader akzeptiert Leerraum überall, alle Escape-Sequenzen (`\n`,
+`\t`, `\r`, `\"`, `\\`, `\/`, `\b`, `\f`, `\uXXXX`) und Zahlen mit
+Exponent (`2.5e3`). Objekt-Member behalten ihre Einfüge-Reihenfolge.
+Ungültiges JSON wirft eine `FormatException` mit Positionsangabe.
+Zahlen sind `double` — Ganzzahlen jenseits von 2⁵³ verlieren
+Genauigkeit (wie in JavaScript auch).
+
+### Schreiben
+
+```hx
+string kompakt = JsonWriter.Write(wert);          // {"Name":"Anna","Alter":42}
+string hübsch = JsonWriter.WriteIndented(wert);   // zwei Leerzeichen je Ebene
+```
+
+Ganzzahlige Zahlen erscheinen ohne Nachkommastellen (`42`, `3` — auch
+für `3.0`), Zeichenketten bekommen alle nötigen Escapes, Nicht-ASCII
+bleibt unberührt. `NaN`/`Infinity` werden abgelehnt (JSON kennt sie
+nicht).
+
+### Bauen und Ändern
+
+```hx
+JsonObject obj = new JsonObject();
+JsonArray liste = new JsonArray();
+liste.Add(new JsonNumber(1));
+obj["Liste"] = liste;                    // set legt neu an oder ersetzt
+obj["Liste"][0] = new JsonNumber(2);
+
+foreach (string name in obj.Names())     // Einfüge-Reihenfolge
+{
+    Console.WriteLine(name);
+}
+```
+
+`JsonArray` implementiert `IEnumerable<JsonValue>` — foreach und die
+LINQ-Erweiterungen laufen direkt auf dem Array:
+
+```hx
+if (wert is JsonArray zahlen)
+{
+    var große = zahlen.Where(v => ((JsonNumber)v).Value > 100);
+}
+```
 
 ## String-Interpolation
 

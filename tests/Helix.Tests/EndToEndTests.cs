@@ -66,6 +66,7 @@ public static class EndToEndTests
         tests.Add(("FileStream + using-Blöcke", TestFileStreamAndUsing));
         tests.Add(("TimeSpan + DateTime-Arithmetik + Path", TestTimeSpanUndPath));
         tests.Add(("Primitive-Aliase (Int32, Double, String, …)", TestPrimitiveAliases));
+        tests.Add(("JSON (JsonReader/JsonWriter)", TestJsonReaderWriter));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -3366,6 +3367,62 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string erwartet = "6\n3\n8\n7\ntrue\n4\nfalse\nhi!\n42\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
+    }
+
+    private static bool TestJsonReaderWriter()
+    {
+        string source = """
+            using System;
+            using System.Json;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        string quelle = "{ \"Name\": \"Anna\", \"Alter\": 42, \"Aktiv\": true, \"Notiz\": null, \"Tags\": [\"a\", \"b\"] }";
+                        JsonValue wert = JsonReader.Parse(quelle);
+                        if (wert is JsonObject obj)
+                        {
+                            Console.WriteLine(obj.ContainsKey("Name"));
+                            if (obj["Name"] is JsonString name) { Console.WriteLine(name.Value); }
+                            if (obj["Alter"] is JsonNumber alter) { Console.WriteLine(alter.Value == 42); }
+                            if (obj["Aktiv"] is JsonBool aktiv) { Console.WriteLine(aktiv.Value); }
+                            if (obj["Notiz"] is JsonNull) { Console.WriteLine("null"); }
+                            if (obj["Tags"] is JsonArray tags)
+                            {
+                                Console.WriteLine(tags.Count);
+                                foreach (JsonValue tag in tags)
+                                {
+                                    if (tag is JsonString t) { Console.WriteLine(t.Value); }
+                                }
+                            }
+                        }
+
+                        // Escapes und Zahlenformate
+                        JsonValue escapes = JsonReader.Parse("\"Zeile\\nSchluss\\u00e4\"");
+                        if (escapes is JsonString text) { Console.WriteLine(text.Value); }
+                        Console.WriteLine(JsonWriter.Write(JsonReader.Parse("3.0")));
+                        Console.WriteLine(JsonWriter.Write(JsonReader.Parse("0.5")));
+
+                        // Round-Trip bleibt stabil
+                        string kompakt = JsonWriter.Write(JsonReader.Parse(quelle));
+                        Console.WriteLine(JsonWriter.Write(JsonReader.Parse(kompakt)) == kompakt);
+
+                        // TryParse erkennt ungültiges JSON
+                        JsonValue fehler;
+                        Console.WriteLine(JsonReader.TryParse("{ kaputt", out fehler));
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string erwartet = "true\nAnna\ntrue\ntrue\nnull\n2\na\nb\nZeile\nSchlussä\n3\n0.5\ntrue\nfalse\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == erwartet, "war: '" + outText + "'");
     }

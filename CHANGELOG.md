@@ -125,6 +125,21 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   zwischen Bibliothek und Anwendung); virtuelle Dispatche matchen
   Typparameter-Signaturen strukturell (typgelöscht).
 
+- **`System.Json`:** JSON lesen und schreiben, komplett in HCS —
+  `JsonReader.Parse`/`TryParse` (rekursiver Abstieg mit
+  Positionsangaben bei Fehlern) und `JsonWriter.Write`/`WriteIndented`
+  über einem Baum aus sechs Knoten-Typen (`JsonNull`, `JsonBool`,
+  `JsonNumber`, `JsonString`, `JsonArray`, `JsonObject`). Musterproben
+  (`is JsonObject obj`) lesen den Baum, `JsonArray` ist
+  `IEnumerable<JsonValue>` (foreach + LINQ direkt auf dem Array),
+  `JsonObject` erhält die Einfüge-Reihenfolge der Member. BCL jetzt
+  115 Klassen. Dabei generische Interface-Implementierung repariert:
+  die erwartete Signatur wird mit den Typ-Argumenten der Instanz
+  substituiert (`IEnumerable<JsonValue>` verlangt
+  `IEnumerator<JsonValue>`, nicht die rohe Definition) —
+  `SubstituteType` instanziert rohe generische Definitionen in
+  Member-Typen jetzt mit der Umgebungssubstitution.
+
 ## 1.0.0 — erste vollständige Version
 
 Die erste Version, in der sich echte Programme schreiben, testen und
