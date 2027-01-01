@@ -51,8 +51,15 @@ dotnet run --project src/Helix.Cli -- run Hallo/bin/Hallo.hxa
 
 ## Ein erster Blick auf HCS
 
-Mehr Beispiele liegen unter [`examples/`](examples) (HalloWelt, Fibonacci,
-Vererbung) und lassen sich direkt mit der CLI bauen und starten.
+Mehr Beispiele liegen unter [`examples/`](examples) und lassen sich direkt
+mit der CLI bauen und starten:
+
+| Beispiel | Zeigt |
+|---|---|
+| `HalloWelt` | Das kleinste Programm |
+| `Fibonacci` | Schleifen, Rekursion |
+| `Vererbung` | Klassen, `virtual`/`override`, Polymorphie |
+| `Adressbuch` | **Streams + `using`, structs, Mocks, `test`-Tests, Lambdas, Interpolation** |
 
 ```hx
 using System;

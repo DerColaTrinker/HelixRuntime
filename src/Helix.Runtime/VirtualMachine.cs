@@ -1136,14 +1136,18 @@ public sealed class VirtualMachine
 
     private readonly List<System.IO.FileStream> _offeneDateien = new();
 
-    /// <summary>Öffnet eine Datei und liefert das Handle (Index in _offeneDateien).</summary>
-    public int DateiÖffnen(string pfad, bool zumSchreiben)
+    /// <summary>Öffnet eine Datei und liefert das Handle (Index in _offeneDateien).
+    /// Modus: 0 = lesen, 1 = erstellen/überschreiben, 2 = anhängen.</summary>
+    public int DateiÖffnen(string pfad, int modus)
     {
         try
         {
-            var stream = zumSchreiben
-                ? new System.IO.FileStream(pfad, System.IO.FileMode.Create, System.IO.FileAccess.Write)
-                : new System.IO.FileStream(pfad, System.IO.FileMode.Open, System.IO.FileAccess.Read);
+            var stream = modus switch
+            {
+                1 => new System.IO.FileStream(pfad, System.IO.FileMode.Create, System.IO.FileAccess.Write),
+                2 => new System.IO.FileStream(pfad, System.IO.FileMode.Append, System.IO.FileAccess.Write),
+                _ => new System.IO.FileStream(pfad, System.IO.FileMode.Open, System.IO.FileAccess.Read),
+            };
             _offeneDateien.Add(stream);
             return _offeneDateien.Count - 1;
         }

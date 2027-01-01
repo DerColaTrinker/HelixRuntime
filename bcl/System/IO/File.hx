@@ -10,6 +10,9 @@ namespace System.IO
         /// Öffnet/erstellt eine Datei zum Schreiben (Inhalt wird ersetzt).
         public static extern FileStream OpenWrite(string pfad);
 
+        /// Öffnet eine Datei zum Anhängen (neue Daten landen am Ende).
+        public static extern FileStream OpenAppend(string pfad);
+
         // Liest den gesamten Inhalt einer Textdatei.
         public static extern string ReadAllText(string path);
 

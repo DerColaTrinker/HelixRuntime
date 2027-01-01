@@ -190,7 +190,7 @@ public static class BuiltinIntrinsics
             string pfad = (string)args[0]!;
             try
             {
-                int handle = machine.DateiÖffnen(pfad, zumSchreiben: false);
+                int handle = machine.DateiÖffnen(pfad, 0);
                 return machine.CreateInstanceWithFields("System.IO.FileStream", handle);
             }
             catch (HelixRuntimeException ex)
@@ -203,7 +203,20 @@ public static class BuiltinIntrinsics
             string pfad = (string)args[0]!;
             try
             {
-                int handle = machine.DateiÖffnen(pfad, zumSchreiben: true);
+                int handle = machine.DateiÖffnen(pfad, 1);
+                return machine.CreateInstanceWithFields("System.IO.FileStream", handle);
+            }
+            catch (HelixRuntimeException ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("DATEI_NICHT_GEFUNDEN:", "Die Datei '").Replace("DATEI_FEHLER:", "") + "'");
+            }
+        });
+        registry.Register("System.IO.File::OpenAppend", 1, (machine, args) =>
+        {
+            string pfad = (string)args[0]!;
+            try
+            {
+                int handle = machine.DateiÖffnen(pfad, 2);
                 return machine.CreateInstanceWithFields("System.IO.FileStream", handle);
             }
             catch (HelixRuntimeException ex)

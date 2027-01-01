@@ -334,8 +334,10 @@ public sealed class HelixEmitter
     /// Zuweisungen und i++/i-- verbrauchen ihren Wert selbst (v1: sie sind
     /// nur als Anweisung sinnvoll).
     /// </summary>
+    // Zuweisungen hinterlassen seit der C#-Semantik-Umstellung ihren Wert
+    // (Dup vor dem Speichern) — nur Postfix-++/-- nicht.
     private static bool LeavesValue(ExpressionSyntax expr)
-        => expr is not (AssignmentExpressionSyntax or PostfixExpressionSyntax);
+        => expr is not PostfixExpressionSyntax;
 
     private void EmitStatement(StatementSyntax statement, CodeBuffer code, Action<SourceSpan> recordLine)
     {
@@ -1318,15 +1320,20 @@ public sealed class HelixEmitter
                     code.U16((ushort)local.Slot);
                     EmitExpression(assignment.Value, code, recordLine);
                     code.Op(CompoundOp(assignment.Op));
+                    code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
+                    code.Op(HelixOpCode.StLoc);
+                    code.U16((ushort)local.Slot);
+                    code.Op(HelixOpCode.Pop);
                 }
                 else
                 {
                     EmitExpression(assignment.Value, code, recordLine);
                     // int -> long/double: Repräsentation anpassen (siehe oben).
                     EmitBreitenKonvertierung(local.Type, assignment.Value, code);
+                    code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
+                    code.Op(HelixOpCode.StLoc);
+                    code.U16((ushort)local.Slot);
                 }
-                code.Op(HelixOpCode.StLoc);
-                code.U16((ushort)local.Slot);
                 break;
 
             case ParameterSymbol parameter:
@@ -1342,6 +1349,7 @@ public sealed class HelixEmitter
                     EmitExpression(assignment.Value, code, recordLine);
                     EmitBreitenKonvertierung(parameter.Type, assignment.Value, code);
                 }
+                code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
                 code.Op(HelixOpCode.StArg);
                 code.U16((ushort)parameter.Slot);
                 break;
@@ -1369,19 +1377,23 @@ public sealed class HelixEmitter
                 {
                     EmitExpression(assignment.Value, code, recordLine);
                     EmitBreitenKonvertierung(field.Type, assignment.Value, code);
+                    code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
                     code.Op(HelixOpCode.StSFld);
                     code.U32(AddFieldRef(field));
                 }
                 else
                 {
                     // Implizit this: Empfänger zuerst, dann der Wert
-                    // (StFld poppt den Wert von oben).
+                    // (StFld poppt Wert + Empfänger). Dup2 verdoppelt beide,
+                    // das letzte Pop nimmt den doppelten Empfänger zurück.
                     code.Op(HelixOpCode.LdArg);
                     code.U16(0);
                     EmitExpression(assignment.Value, code, recordLine);
                     EmitBreitenKonvertierung(field.Type, assignment.Value, code);
+                    code.Op(HelixOpCode.Dup2);
                     code.Op(HelixOpCode.StFld);
                     code.U32(AddFieldRef(field));
+                    code.Op(HelixOpCode.Pop);
                 }
                 break;
 
@@ -1419,6 +1431,7 @@ public sealed class HelixEmitter
                     {
                         EmitExpression(assignment.Value, code, recordLine);
                     }
+                    code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
                     EmitFieldWrite(field, code);
                 }
                 else
@@ -1435,8 +1448,10 @@ public sealed class HelixEmitter
                     {
                         EmitExpression(assignment.Value, code, recordLine);
                     }
+                    code.Op(HelixOpCode.Dup2); // Wert + Empfänger doppelt
                     code.Op(HelixOpCode.StFld);
                     code.U32(AddFieldRef(field));
+                    code.Op(HelixOpCode.Pop);  // doppelten Empfänger entfernen
                 }
                 break;
 
@@ -1470,13 +1485,18 @@ public sealed class HelixEmitter
                 }
                 if (isStaticProp)
                 {
+                    code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
                     code.Op(HelixOpCode.Call);
                     code.U32(AddMethodRef(prop.Setter!));
                 }
                 else
                 {
+                    // CallVirt poppt Argument + Empfänger: Dup2, dann den
+                    // doppelten Empfänger abziehen.
+                    code.Op(HelixOpCode.Dup2);
                     code.Op(HelixOpCode.CallVirt);
                     code.U32(AddMethodRef(prop.Setter!));
+                    code.Op(HelixOpCode.Pop);
                 }
                 break;
         }
@@ -1486,22 +1506,21 @@ public sealed class HelixEmitter
         CodeBuffer code, Action<SourceSpan> recordLine)
     {
         bool isCompound = assignment.Op != AssignmentOperatorKind.Assign;
+        var indexer = elementAccess.BoundSymbol as PropertySymbol;
 
         // Empfänger und Index liegen nach dem Dup2 doppelt auf dem Stapel:
         // einmal für das Lesen (compound) bzw. den Store, einmal für den Store.
         EmitExpression(elementAccess.Receiver, code, recordLine);
         EmitExpression(elementAccess.Index, code, recordLine);
+        code.Op(HelixOpCode.Dup2); // [recv, idx, recv, idx]
 
         if (isCompound)
         {
-            // [recv, idx] -> [recv, idx, recv, idx]
-            code.Op(HelixOpCode.Dup2);
-
-            // alten Wert lesen
-            if (elementAccess.BoundSymbol is PropertySymbol readIndexer)
+            // Alten Wert lesen (für den Compound-Operator).
+            if (indexer != null)
             {
                 code.Op(HelixOpCode.CallVirt);
-                code.U32(AddMethodRef(readIndexer.Getter!));
+                code.U32(AddMethodRef(indexer.Getter!));
             }
             else
             {
@@ -1510,21 +1529,58 @@ public sealed class HelixEmitter
 
             EmitExpression(assignment.Value, code, recordLine);
             code.Op(CompoundOp(assignment.Op));
-        }
-        else
-        {
-            EmitExpression(assignment.Value, code, recordLine);
-        }
 
-        // [recv, idx, (wert)] schreiben
-        if (elementAccess.BoundSymbol is PropertySymbol indexer)
-        {
-            code.Op(HelixOpCode.CallVirt);
-            code.U32(AddMethodRef(indexer.Setter!));
+            // Ergebnis in einen Temp-Slot sichern (kein Dup3 vorhanden).
+            int temp = AllocateExtraSlot();
+            code.Op(HelixOpCode.StLoc);
+            code.U16((ushort)temp);
+
+            // Normal speichern (Empfänger + Index liegen noch doppelt bereit).
+            code.Op(HelixOpCode.Dup2); // [recv, idx, recv, idx]
+            if (indexer != null)
+            {
+                code.Op(HelixOpCode.LdLoc);
+                code.U16((ushort)temp);
+                code.Op(HelixOpCode.CallVirt);
+                code.U32(AddMethodRef(indexer.Setter!));
+            }
+            else
+            {
+                code.Op(HelixOpCode.LdLoc);
+                code.U16((ushort)temp);
+                code.Op(HelixOpCode.StElem);
+            }
+            code.Op(HelixOpCode.Pop); // [recv, idx] -> [recv]
+            code.Op(HelixOpCode.Pop); // [recv] -> []
+
+            // Ergebnis als Ausdruckswert.
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)temp);
         }
         else
         {
-            code.Op(HelixOpCode.StElem);
+            // Wert pushen und speichern; danach liegt [recv, idx] oben —
+            // der Reload liefert den zugewiesenen Wert.
+            EmitExpression(assignment.Value, code, recordLine);
+            if (indexer != null)
+            {
+                code.Op(HelixOpCode.CallVirt);
+                code.U32(AddMethodRef(indexer.Setter!));
+            }
+            else
+            {
+                code.Op(HelixOpCode.StElem);
+            }
+
+            if (indexer != null)
+            {
+                code.Op(HelixOpCode.CallVirt);
+                code.U32(AddMethodRef(indexer.Getter!));
+            }
+            else
+            {
+                code.Op(HelixOpCode.LdElem);
+            }
         }
     }
 

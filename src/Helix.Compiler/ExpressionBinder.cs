@@ -1969,7 +1969,9 @@ public sealed class ExpressionBinder
 
         // Mocks werden nur in test-Methoden erzeugt — im Normal-Build
         // werden sie zusammen mit den Testmethoden entfernt.
-        if (type.FullName.StartsWith("__Mock_") && !ctx.CurrentMethod.Flags.HasFlag(MemberFlags.Test))
+        bool istTestMethod = ctx.CurrentMethod.Flags.HasFlag(MemberFlags.Test)
+                             || ctx.CurrentType.Flags.HasFlag(TypeFlags.Test);
+        if (type.FullName.StartsWith("__Mock_") && !istTestMethod)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2170",
                 "Mocks dürfen nur in test-Methoden erzeugt werden (im Normal-Build werden sie entfernt).",

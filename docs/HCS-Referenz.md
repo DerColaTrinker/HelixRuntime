@@ -735,6 +735,11 @@ using (FileStream datei = File.OpenWrite(Path.Combine("logs", "app.bin")))
   (`Stream`, `FileStream`, eigene Ressourcen-Klassen)
 - Verschachtelung und mehrere Ressourcen funktionieren wie in C#
 
+**Zuweisungen als Ausdrücke:** Eine Zuweisung liefert den zugewiesenen
+Wert (wie in C#) — dadurch funktionieren Idiome wie
+`while ((zeile = leser.ReadLine()) != null)` und Kettenzuweisungen
+(`a = b = 0`).
+
 ## Wert- und Referenzsemantik
 
 ```
