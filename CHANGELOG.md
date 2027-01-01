@@ -7,6 +7,16 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
 
 ### Sprache
 
+- **`var` (lokale Typ-Inferenz):** `var liste = new List<int>();` — der
+  Binder leitet den Typ vom Initializer ab; in for- und foreach-Köpfen
+  ebenfalls (foreach übernimmt den Element-Typ). Fehlerfälle wie in C#:
+  ohne Initializer (HX2188), Lambda-Initializer (HX2190), `null`
+  (HX2191). Nur lokale Variablen, nicht für Felder/Parameter.
+- **`?`-Nullable-Annotationen:** `string? name`, `Person? gefunden`,
+  `List<int>? cache`, `int[]? feld` — ausdrückliche Null-Zulässigkeit
+  für Referenz-Typen; Wertetypen werden abgelehnt (HX2192). In dieser
+  Version deklarativ (Null-Zulässigkeit ist die Norm), Syntax reserviert
+  für spätere Null-Analysen.
 - **Erweiterungsmethoden (`extension class`):** Neue public Methoden
   auf bestehenden Typen — Empfänger als Parameter am Klassenkopf
   (`public extension class X(string stg)`), C#-14-Stil. Lowering zu

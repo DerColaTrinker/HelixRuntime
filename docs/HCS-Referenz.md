@@ -228,6 +228,46 @@ Eigenschaften: Sichten teilen die Daten (zero-copy), `Slice` validiert
 `start + length ≤ Length`, `ReadOnlySpan<T>` hat nur einen get-Indexer
 (für Text: `new ReadOnlySpan<char>(text.ToCharArray())`).
 
+## var — lokale Typ-Inferenz
+
+`var` leitet den Typ einer lokalen Variable vom Initializer ab — der
+Code bleibt typsicher, nur wird der Name nicht doppelt geschrieben:
+
+```hx
+var zahl = 42;                    // int
+var text = "Helix";               // string
+var liste = new List<int>();      // List<int>
+var person = new Person("Anna");  // Person
+var zahlen = new int[] { 1, 2 };  // int[]
+
+for (var i = 0; i < 10; i++) { ... }
+foreach (var zeile in zeilen) { ... }
+```
+
+Regeln (wie in C#):
+- Nur lokale Variablen, `for`- und `foreach`-Köpfe — **nicht** für
+  Felder, Parameter oder Rückgaben
+- Genau ein Declarator mit Initializer nötig (HX2188)
+- Keine Lambda-Ausdrücke als Initializer (kein natürlicher Typ — HX2190;
+  gib den Delegattyp explizit an)
+- `var x = null;` lehnt der Compiler ab (kein Typ ableitbar — HX2191)
+
+## ? — Nullable-Annotationen
+
+Das `?`-Suffix kennzeichnet Null-Zulässigkeit ausdrücklich — nur für
+Referenz-Typen (Klassen, Interfaces, Arrays, `string`); Wertetypen
+(`int?`, structs) werden mit HX2192 abgelehnt. In dieser Version ist
+die Annotation deklarativ: Null-Zulässigkeit ist in HCS ohnehin die
+Norm für Referenz-Typen, das `?` macht sie sichtbar und reserviert die
+Syntax für spätere Null-Analysen.
+
+```hx
+string? vielleicht = null;        // ausdrücklich nullable
+Person? gefunden = Suche(name);   // null, wenn nicht gefunden
+List<int>? cache = null;          // auch generische Typen
+int[]? feld = null;               // auch Arrays
+```
+
 ## Variablen und Konstanten
 
 ```hx

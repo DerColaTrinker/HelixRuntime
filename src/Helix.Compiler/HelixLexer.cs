@@ -21,6 +21,7 @@ public sealed class HelixLexer
         ["delegate"] = HelixTokenKind.DelegateKw,
         ["test"] = HelixTokenKind.TestKw,
         ["extension"] = HelixTokenKind.ExtensionKw,
+        ["var"] = HelixTokenKind.VarKw,
         ["enum"] = HelixTokenKind.EnumKw,
         ["interface"] = HelixTokenKind.InterfaceKw,
         ["foreach"] = HelixTokenKind.ForeachKw,

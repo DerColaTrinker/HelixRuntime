@@ -33,6 +33,15 @@ public sealed class ExpressionBinder
     /// </summary>
     private void BindForEachVariable(ForEachStatementSyntax foreachStmt, TypeSymbol elementTyp, BindingContext ctx)
     {
+        // var in foreach: der Element-Typ wird übernommen ("foreach (var x in liste)").
+        if (foreachStmt.VariableType.Name == "var")
+        {
+            var varSymbol = new LocalSymbol(foreachStmt.VariableName, elementTyp, ctx.NextSlot++);
+            ctx.DeclareLocal(varSymbol);
+            foreachStmt.BoundVariable = varSymbol;
+            return;
+        }
+
         // Über ResolveTypeInContext: Typparameter der umgebenden generischen
         // Klasse auflösen ("foreach (T x in quelle)" in List<T>).
         var varType = ResolveTypeInContext(foreachStmt.VariableType, ctx, foreachStmt.Span);
@@ -323,12 +332,28 @@ public sealed class ExpressionBinder
 
     private void BindLocalDeclaration(LocalDeclarationStatementSyntax local, BindingContext ctx)
     {
-        var type = ResolveTypeInContext(local.Type, ctx, local.Span);
-        if (type is null) return;
-        if (type.Primitive == HelixPrimitiveKind.Void)
+        // var: Typ-Inferenz vom Initializer (genau ein Declarator mit Wert).
+        bool istVar = local.Type.Name == "var";
+        TypeSymbol? type = null;
+        if (!istVar)
         {
-            _diag.Add(DiagnosticSeverity.Error, "HX2058", "Lokale Variablen können nicht vom Typ 'void' sein.", local.Span);
-            return;
+            type = ResolveTypeInContext(local.Type, ctx, local.Span);
+            if (type is null) return;
+            if (type.Primitive == HelixPrimitiveKind.Void)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2058", "Lokale Variablen können nicht vom Typ 'void' sein.", local.Span);
+                return;
+            }
+        }
+        else
+        {
+            if (local.Declarators.Count != 1 || local.Declarators[0].Initializer == null)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2188",
+                    "Eine 'var'-Variable braucht genau einen Declarator mit Initializer (der Typ wird daraus abgeleitet).",
+                    local.Span);
+                return;
+            }
         }
 
         foreach (var declarator in local.Declarators)
@@ -340,15 +365,45 @@ public sealed class ExpressionBinder
                 continue;
             }
 
-            if (declarator.Initializer != null)
+            TypeSymbol zielTyp;
+            if (istVar)
             {
-                var initType = BindExpression(declarator.Initializer, ctx);
-                RequireConvertible(initType, type, declarator.Initializer, ctx,
-                    $"Der Wert kann nicht dem Typ '{type.FullName}' zugewiesen werden.");
+                // Inferenz: der Initializer bestimmt den Typ.
+                var abgeleitet = BindExpression(declarator.Initializer!, ctx);
+                if (abgeleitet.Primitive == HelixPrimitiveKind.Void)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2189",
+                        "'var' kann nicht den Typ 'void' ableiten (der Ausdruck liefert keinen Wert).", declarator.Span);
+                    return;
+                }
+                if (declarator.Initializer is LambdaExpressionSyntax || abgeleitet.IsDelegateType)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2190",
+                        "'var' kann bei Lambda-Ausdrücken keinen Typ ableiten — gib den Delegattyp explizit an (z. B. 'Func<int, bool> f = ...').",
+                        declarator.Span);
+                    return;
+                }
+                if (IsNullLiteral(declarator.Initializer))
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2191",
+                        "'var' kann aus 'null' keinen Typ ableiten — gib den Typ explizit an.", declarator.Span);
+                    return;
+                }
+                zielTyp = abgeleitet;
+            }
+            else
+            {
+                zielTyp = type!;
+                if (declarator.Initializer != null)
+                {
+                    var initType = BindExpression(declarator.Initializer, ctx);
+                    RequireConvertible(initType, zielTyp, declarator.Initializer, ctx,
+                        $"Der Wert kann nicht dem Typ '{zielTyp.FullName}' zugewiesen werden.");
+                }
             }
 
             var slot = ctx.NextSlot++;
-            var symbol = new LocalSymbol(declarator.Name, type, slot);
+            var symbol = new LocalSymbol(declarator.Name, zielTyp, slot);
             ctx.DeclareLocal(symbol);
             declarator.BoundSymbol = symbol;
         }

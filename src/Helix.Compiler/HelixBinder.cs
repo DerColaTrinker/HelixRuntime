@@ -2998,6 +2998,26 @@ public sealed class HelixBinder
     {
         string written = type.WrittenName;
 
+        // Nullable-Annotation ("?-Suffix"): nur für Referenz-Typen. Wertetypen
+        // (Primitives, structs) werden abgelehnt — "?" ist bei ihnen in dieser
+        // Version kein eigener Typ.
+        if (type.IsNullable)
+        {
+            var aufgeloest = TryResolveTypeName(written);
+            bool istWertetyp = aufgeloest != null
+                && ((aufgeloest.Primitive != HelixPrimitiveKind.None
+                    && aufgeloest.Primitive != HelixPrimitiveKind.Object
+                    && aufgeloest.Primitive != HelixPrimitiveKind.String)
+                    || aufgeloest.Flags.HasFlag(Helix.Common.TypeFlags.Struct));
+            if (istWertetyp)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2192",
+                    $"Die Nullable-Annotation '?' ist nur für Referenz-Typen erlaubt, nicht für '{written}'.",
+                    span);
+                return null;
+            }
+        }
+
         // Typparameter der gerade gebundenen generischen Methode ("T", "T[]").
         if (_currentMethodTypeParams != null)
         {

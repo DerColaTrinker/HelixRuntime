@@ -44,6 +44,7 @@ public enum HelixTokenKind
     Arrow,                   // => (Lambda)
     TestKw,                  // test (Modifikator: Unit-Test-Methode/-Klasse)
     ExtensionKw,             // extension (Modifikator: Erweiterungsklasse)
+    VarKw,                   // var (lokale Typ-Inferenz)
     PlusPlus, MinusMinus,    // ++ --
     Question,                // ? (ternärer Operator)
 }

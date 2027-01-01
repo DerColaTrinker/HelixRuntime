@@ -58,6 +58,7 @@ public static class EndToEndTests
         tests.Add(("LINQ: OrderBy/ThenBy + Mengen-Operationen", TestLinqSortAndSets));
         tests.Add(("Expression-Bäume (Expression<T>)", TestExpressionTrees));
         tests.Add(("Expression.Compile() (Baum -> Delegat)", TestExpressionCompile));
+        tests.Add(("var und ?-Nullable", TestVarAndNullable));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
@@ -2961,6 +2962,76 @@ public static class EndToEndTests
         if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
         var (exit, outText, errText) = TestHost.Run(archive!);
         string expected = "true\nfalse\nfalse\n41\ntrue\nfalse\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestVarAndNullable()
+    {
+        // var: Typ-Inferenz vom Initializer (alle Formen), in for/foreach.
+        // ?: Nullable-Annotationen für Referenz-Typen (string, Klassen,
+        // generische Typen, Arrays) — Wertetypen werden abgelehnt.
+        string source = """
+            using System;
+            using System.Collections;
+
+            namespace Demo
+            {
+                public class Person
+                {
+                    public string Name;
+
+                    public Person(string name)
+                    {
+                        this.Name = name;
+                    }
+                }
+
+                public class Program
+                {
+                    static int Main()
+                    {
+                        var zahl = 42;
+                        var text = "Helix";
+                        var kommazahl = 1.5;
+                        var liste = new List<int>();
+                        liste.Add(7);
+                        var person = new Person("Anna");
+                        var zahlen = new int[] { 1, 2, 3 };
+
+                        Console.WriteLine(zahl + 1);
+                        Console.WriteLine(text.Length);
+                        Console.WriteLine(liste.Count);
+                        Console.WriteLine(person.Name);
+                        Console.WriteLine(zahlen[2]);
+
+                        int summe = 0;
+                        for (var i = 0; i < 5; i = i + 1) { summe = summe + i; }
+                        Console.WriteLine(summe);
+
+                        int produkt = 1;
+                        foreach (var z in zahlen) { produkt = produkt * z; }
+                        Console.WriteLine(produkt);
+
+                        string? vielleicht = null;
+                        Console.WriteLine(vielleicht == null);
+                        vielleicht = "gesetzt";
+                        Console.WriteLine(vielleicht.Length);
+
+                        Person? gefunden = new Person("Ben");
+                        Console.WriteLine(gefunden.Name);
+
+                        int[]? feld = null;
+                        Console.WriteLine(feld == null);
+                        return 0;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "43\n5\n1\nAnna\n3\n10\n6\ntrue\n7\nBen\ntrue\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }

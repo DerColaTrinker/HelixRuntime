@@ -140,8 +140,8 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | **`out`-Parameter** | Slot-Referenzen in der VM; `TryGetValue`-Pattern | geplant |
 | **`?.` und `??`** | Desugaring im Binder | geplant |
 | **`is`-Muster** (`if (x is Hund h)`) | Prüfen + Casten in einem; nutzt bestehende `is`-Maschinerie | geplant |
-| **`var` (lokale Typ-Inferenz)** | `var liste = new List<int>();` — der Binder leitet den Typ vom Initializer ab | geplant |
-| **`?`-Nullable-Annotationen** | `string? name`, `Person? gefunden` — ausdrückliche Null-Zulässigkeit für Referenztypen (Parser + Binder) | geplant |
+| **`var` (lokale Typ-Inferenz)** | `var liste = new List<int>();` — der Binder leitet den Typ vom Initializer ab | ✅ erledigt |
+| **`?`-Nullable-Annotationen** | `string? name`, `Person? gefunden` — ausdrückliche Null-Zulässigkeit für Referenztypen (Parser + Binder) | ✅ erledigt (deklarativ) |
 | **Ausdrucksbäume (`Expression<T>`)** | Lambdas bauen BCL-Knoten-Bäume statt Bytecode; Inspektion + Formatter + `Compile()` (Baum → HCS-Bytecode, das DynamicMethod-Äquivalent) | ✅ erledigt |
 | **JSON** (`JsonWriter`/`JsonReader`) | Reine HCS auf `Dictionary`/`List` | geplant |
 | **`Process.Start`** | 2–3 Intrinsics (Start/Wait/ReadOutput) | geplant |

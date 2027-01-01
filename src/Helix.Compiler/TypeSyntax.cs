@@ -12,6 +12,9 @@ public sealed class TypeSyntax : SyntaxNode
     /// <summary>true, wenn "[]" angehängt wurde (1-dimensionales Array).</summary>
     public bool IsArray { get; set; }
 
+    /// <summary>true, wenn "?" angehängt wurde (Null-Zulässigkeit für Referenz-Typen).</summary>
+    public bool IsNullable { get; set; }
+
     /// <summary>Ist der Name ein Primitive-Schlüsselwort?</summary>
     public bool IsPrimitive => Name is "int" or "double" or "char" or "bool" or "string" or "object" or "void";
 

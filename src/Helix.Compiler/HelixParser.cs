@@ -1813,6 +1813,12 @@ public sealed class HelixParser
             name = Current.Text;
             Advance();
         }
+        else if (Current.Kind == HelixTokenKind.VarKw)
+        {
+            // var: Typ-Inferenz beim Binder (nur lokale Variablen).
+            name = "var";
+            Advance();
+        }
         else
         {
             name = ParseDottedName("Typname");
@@ -1840,6 +1846,14 @@ public sealed class HelixParser
             isArray = true;
         }
         type.IsArray = isArray;
+
+        // Nullable-Annotation: "?-Suffix (nur Referenz-Typen — der Binder
+        // lehnt Wertetypen ab). Nicht Teil des WrittenNames.
+        if (Current.Kind == HelixTokenKind.Question)
+        {
+            Advance();
+            type.IsNullable = true;
+        }
         return type;
     }
 
@@ -1879,6 +1893,10 @@ public sealed class HelixParser
             or HelixTokenKind.BoolKw or HelixTokenKind.StringKw or HelixTokenKind.ObjectKw)
             return true;
 
+        // var x = ...: Typ-Inferenz (das erste Token ist das var-Schlüsselwort).
+        if (Current.Kind == HelixTokenKind.VarKw && Peek(1).Kind == HelixTokenKind.Identifier)
+            return true;
+
         // Punktierte Typnamen: "System.Collections.ArrayList liste" – die
         // Kette aus Bezeichnern wird durchlaufen; folgt am Ende ein
         // Bezeichner (der Variablenname), ist es eine Deklaration.
@@ -1897,6 +1915,11 @@ public sealed class HelixParser
         if (Peek(offset).Kind == HelixTokenKind.LBracket && Peek(offset + 1).Kind == HelixTokenKind.RBracket)
         {
             offset += 2;
+        }
+        // Optionaler Nullable-Suffix "?".
+        if (Peek(offset).Kind == HelixTokenKind.Question)
+        {
+            offset++;
         }
         return Peek(offset).Kind == HelixTokenKind.Identifier;
     }
