@@ -332,8 +332,17 @@ public sealed class HelixEmitter
             code.Op(HelixOpCode.StLoc);
             code.U16((ushort)_closureSlot);
         }
+        if (method.IsIterator)
+        {
+            // Iterator-Markierung (MUSS erste Instruktion sein): die VM
+            // verpackt beim Aufruf nur den Zustand; der Rumpf läuft im
+            // eingefrorenen Frame, fortgesetzt von MoveNext. Closure-Kopien
+            // entfallen (sie würden bei jedem Resume laufen).
+            code.Op(HelixOpCode.GeneratorFrame);
+        }
         foreach (var (field, sourceSlot) in method.ClosureFieldCopies)
         {
+            if (method.IsIterator) { break; }
             // Parameter werden vom Aufrufer in Slots gelegt: einmalig in die
             // Display-Klasse kopieren (Lambda-Methoden: this ist die Instanz).
             EmitClosureInstance(code);
@@ -757,6 +766,18 @@ public sealed class HelixEmitter
             case ThrowStatementSyntax throwStmt:
                 EmitExpression(throwStmt.Expression, code, recordLine);
                 code.Op(HelixOpCode.Throw);
+                break;
+
+            case YieldReturnStatementSyntax yieldReturn:
+                // yield return: Wert liefern, Frame einfrieren — MoveNext
+                // setzt genau hier fort.
+                EmitExpression(yieldReturn.Expression, code, recordLine);
+                code.Op(HelixOpCode.YieldReturn);
+                break;
+
+            case YieldBreakStatementSyntax:
+                // Iterator beenden: wie das Ende des Rumpfs behandelt.
+                code.Op(HelixOpCode.Ret);
                 break;
 
             case TryStatementSyntax tryStmt:

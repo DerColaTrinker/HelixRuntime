@@ -2228,6 +2228,27 @@ public sealed class HelixBinder
         _currentGenericOwner = null;
     }
 
+    /// <summary>Ist der Rückgabetyp ein IEnumerable&lt;T&gt;/IEnumerator&lt;T&gt;?</summary>
+    internal static bool IsIteratorType(TypeSymbol typ)
+    {
+        // Achtung: Das geschriebene "IEnumerable<T>" trifft in der Registry
+        // exakt die generische DEFINITION (Roh-Instanz) — deshalb über den
+        // FullName (mit/ohne Typparameter) erkennen, nicht über IsGenericInstance.
+        string name = typ.FullName;
+        int lt = name.IndexOf('<');
+        if (lt > 0) name = name[..lt];
+        return name == "System.Collections.IEnumerable" || name == "System.Collections.IEnumerator";
+    }
+
+    /// <summary>Elementtyp T eines IEnumerable&lt;T&gt;/IEnumerator&lt;T&gt;-Rückgabetyps
+    /// (bei der Roh-Definition ist das der Typparameter "T").</summary>
+    internal static TypeSymbol? ElementTypeOf(TypeSymbol typ)
+    {
+        if (typ.IsGenericInstance && typ.GenericArguments.Count > 0) return typ.GenericArguments[0];
+        if (typ.GenericParameters.Count > 0) return typ.GenericParameters[0];
+        return null;
+    }
+
     private void BindMethodBody(TypeSymbol type, MethodSymbol method)
     {
         // Typparameter dieser Methode als Typen registrieren ("T" -> Typsymbol),
@@ -2242,6 +2263,7 @@ public sealed class HelixBinder
         {
             CurrentType = type,
             CurrentMethod = method,
+            InIterator = IsIteratorType(method.ReturnType),
         };
         var (fileNs, fileUsings) = GetFileScope(type);
         ctx.NamespaceChain.Add(fileNs);
@@ -2295,9 +2317,23 @@ public sealed class HelixBinder
         expressionBinder.BindStatement(method.Body!, ctx);
         method.TotalLocalSlots = ctx.NextSlot;
 
+        // Iterator-Klassifikation im Nachlauf: Erst ein tatsächlich
+        // vorhandenes yield macht die Methode zum Iterator (C#-Semantik —
+        // ein IEnumerable<T>-Rückgabetyp allein genügt nicht).
+        if (ctx.InIterator && ctx.HasYield)
+        {
+            method.IsIterator = true;
+            if (ctx.IteratorReturnWithValue)
+            {
+                _diag.Add(DiagnosticSeverity.Error, "HX2200",
+                    "Ein Iterator kann mit 'return' nur beendet werden (ohne Wert) — für Werte 'yield return' verwenden.", ctx.IteratorReturnSpan);
+            }
+        }
+
         // "Nicht alle Codepfade geben einen Wert zurück": Nicht-void-Methoden
         // müssen auf jedem Pfad enden (return/throw/endlose Schleife).
         if (!method.IsConstructor && !method.IsStaticConstructor
+            && !method.IsIterator
             && method.ReturnType.Primitive != HelixPrimitiveKind.Void
             && !AlwaysExits(method.Body))
         {

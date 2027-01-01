@@ -180,6 +180,33 @@ public sealed class ExpressionBinder
                     _diag.Add(DiagnosticSeverity.Error, "HX2052", "'continue' ist nur innerhalb einer Schleife erlaubt.", statement.Span);
                 break;
 
+            case YieldReturnStatementSyntax yieldReturn:
+                if (!ctx.InIterator)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2196",
+                        "'yield return' ist nur in Iterator-Methoden erlaubt (Rückgabetyp IEnumerable<T>/IEnumerator<T>).", statement.Span);
+                    break;
+                }
+                ctx.HasYield = true;
+                {
+                    var wertTyp = BindExpression(yieldReturn.Expression, ctx);
+                    TypeSymbol? elementTyp = HelixBinder.ElementTypeOf(ctx.CurrentMethod.ReturnType);
+                    if (elementTyp != null && wertTyp.FullName != elementTyp.FullName)
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2197",
+                            $"'yield return' liefert '{wertTyp.FullName}', der Iterator erwartet '{elementTyp.FullName}'.", statement.Span);
+                    }
+                }
+                break;
+
+            case YieldBreakStatementSyntax:
+                if (!ctx.InIterator)
+                {
+                    _diag.Add(DiagnosticSeverity.Error, "HX2196",
+                        "'yield break' ist nur in Iterator-Methoden erlaubt (Rückgabetyp IEnumerable<T>/IEnumerator<T>).", statement.Span);
+                }
+                break;
+
             case ThrowStatementSyntax throwStmt:
                 {
                     var thrownType = BindExpression(throwStmt.Expression, ctx);
@@ -421,6 +448,14 @@ public sealed class ExpressionBinder
 
     private void BindReturn(ReturnStatementSyntax returnStmt, BindingContext ctx)
     {
+        if (ctx.InIterator && returnStmt.Expression != null)
+        {
+            // HX2200 wird im Nachlauf gemeldet (BindMethodBody) — ein yield
+            // kann auch NACH dem return stehen, IsIterator steht dann noch
+            // nicht fest.
+            ctx.IteratorReturnWithValue = true;
+            ctx.IteratorReturnSpan = returnStmt.Span;
+        }
         var method = ctx.CurrentMethod;
         if (method.IsStaticConstructor)
         {

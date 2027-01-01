@@ -1,8 +1,12 @@
 // Erweiterungsmethoden für IEnumerable<T> — die LINQ-Tür für HCS.
 // Die Empfänger-Variable "source" wird bei jedem Aufruf vom Empfängerwert
-// geliefert ("liste.First()" ruft First(liste) auf). Alle Operationen sind
-// eager (List<T>-Ergebnisse), da HCS noch keine Iteratoren (yield) kennt —
-// faule Sequenzen folgen in einer späteren Version.
+// geliefert ("liste.First()" ruft First(liste) auf).
+//
+// Lazy-Pull wie in .NET: Where/Select/Take/Skip sind Iterator-Methoden
+// (yield return — die VM friert den Frame ein). Eine Kette läuft in EINEM
+// Durchlauf ohne Zwischenlisten; First/Count brechen früh ab.
+// Materialisieren nur die Terminal-Operationen (ToList, ToArray, OrderBy,
+// Concat, Union, …).
 namespace System.Linq
 {
     /// <summary>
@@ -70,26 +74,24 @@ namespace System.Linq
             return letzter[0];
         }
 
-        /// <summary>Wandelt jedes Element um (eager; entspricht LINQ Select).</summary>
-        public List<R> Select<R>(Func<T, R> selector)
+        /// <summary>Wandelt jedes Element um (lazy; entspricht LINQ Select) —
+        /// Materialisierung über ToList.</summary>
+        public System.Collections.IEnumerable<R> Select<R>(Func<T, R> selector)
         {
-            List<R> result = new List<R>();
             foreach (T element in source)
             {
-                result.Add(selector(element));
+                yield return selector(element);
             }
-            return result;
         }
 
-        /// <summary>Filtert die Elemente nach dem Prädikat (eager; entspricht LINQ Where).</summary>
-        public List<T> Where(Func<T, bool> predicate)
+        /// <summary>Filtert die Elemente nach dem Prädikat (lazy; entspricht LINQ Where) —
+        /// Materialisierung über ToList.</summary>
+        public System.Collections.IEnumerable<T> Where(Func<T, bool> predicate)
         {
-            List<T> result = new List<T>();
             foreach (T element in source)
             {
-                if (predicate(element)) { result.Add(element); }
+                if (predicate(element)) { yield return element; }
             }
-            return result;
         }
 
         /// <summary>Zählt alle Elemente.</summary>
@@ -325,31 +327,27 @@ namespace System.Linq
             return result;
         }
 
-        /// <summary>Nimmt die ersten n Elemente (weniger, wenn weniger da sind).</summary>
-        public List<T> Take(int n)
+        /// <summary>Die ersten n Elemente (lazy; hört nach n auf zu ziehen).</summary>
+        public System.Collections.IEnumerable<T> Take(int n)
         {
-            List<T> result = new List<T>();
-            int taken = 0;
+            int rest = n;
             foreach (T element in source)
             {
-                if (taken >= n) { break; }
-                result.Add(element);
-                taken = taken + 1;
+                if (rest <= 0) { yield break; }
+                yield return element;
+                rest = rest - 1;
             }
-            return result;
         }
 
-        /// <summary>Überspringt die ersten n Elemente.</summary>
-        public List<T> Skip(int n)
+        /// <summary>Überspringt die ersten n Elemente (lazy; ein Durchlauf).</summary>
+        public System.Collections.IEnumerable<T> Skip(int n)
         {
-            List<T> result = new List<T>();
-            int skipped = 0;
+            int rest = n;
             foreach (T element in source)
             {
-                if (skipped < n) { skipped = skipped + 1; continue; }
-                result.Add(element);
+                if (rest > 0) { rest = rest - 1; continue; }
+                yield return element;
             }
-            return result;
         }
 
         // ---- private Helfer --------------------------------------------

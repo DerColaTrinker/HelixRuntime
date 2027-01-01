@@ -47,6 +47,7 @@ public enum HelixTokenKind
     VarKw,                   // var (lokale Typ-Inferenz)
     OutKw,                   // out (Parameter-Modifikator)
     RefKw,                   // ref (Parameter-Modifikator)
+    YieldKw,                 // yield (Iterator: yield return / yield break)
     PlusPlus, MinusMinus,    // ++ --
     Question,
     QuestionDot,             // ?. (Null-conditional)

@@ -158,13 +158,23 @@ public sealed class VirtualMachine
     /// </summary>
     public object? ExecuteMethod(RuntimeMethod method, object?[] argsIncludingThis)
     {
+        var frame = new Frame(method, argsIncludingThis);
+        return RunFrame(frame);
+    }
+
+    /// <summary>
+    /// Führt einen Frame bis zur Rückkehr aus — oder bis zu einem yield:
+    /// dann wird der Frame eingefroren (GeneratorSuspended) und kann per
+    /// ResumeGenerator an derselben Stelle fortgesetzt werden.
+    /// </summary>
+    private object? RunFrame(Frame frame)
+    {
         if (_frames.Count >= MaxCallDepth)
         {
             throw new HelixRuntimeException(
                 "Stapelüberlauf: Die maximale Aufruftiefe (" + MaxCallDepth + ") wurde überschritten.");
         }
 
-        var frame = new Frame(method, argsIncludingThis);
         _frames.Add(frame);
         try
         {
@@ -717,7 +727,28 @@ public sealed class VirtualMachine
                         break;
                     }
                 case HelixOpCode.Ret:
+                    if (frame.Method.Code != null && frame.Method.Code.Length > 0
+                        && frame.Method.Code[0] == (byte)HelixOpCode.GeneratorFrame)
+                    {
+                        // Iterator-Ende (Rumpf-Ende oder yield break): fertig,
+                        // ohne Rückgabewert — der Stapel ist bewusst leer.
+                        return null;
+                    }
                     return frame.Method.ReturnTypeRef == "void" ? null : frame.Pop();
+
+                case HelixOpCode.GeneratorFrame:
+                    // Iterator-Markierung: beim Fortsetzen ein No-op (der
+                    // Aufruf ist bereits in InvokeResolved abgefangen).
+                    break;
+
+                case HelixOpCode.YieldReturn:
+                    {
+                        // yield return: Wert liefern und den Frame einfrieren.
+                        // frame.Pc steht bereits auf der nächsten Instruktion —
+                        // MoveNext setzt genau dort fort.
+                        object? wert = frame.Pop();
+                        return new GeneratorSuspended(wert);
+                    }
 
                 // ---- Ausnahmen und Typen ----
                 case HelixOpCode.Throw:
@@ -785,7 +816,20 @@ public sealed class VirtualMachine
     /// <summary>Führt eine gefundene Methode aus: Bytecode direkt, externe als Intrinsic.</summary>
     private object? InvokeResolved(RuntimeMethod method, object?[] args)
     {
-        if (method.Code != null) return ExecuteMethod(method, args);
+        if (method.Code != null)
+        {
+            // Iterator-Methode (erste Instruktion GeneratorFrame): den Rumpf
+            // NICHT ausführen — nur (Methode + Argumente) verpacken. Der
+            // Elementtyp kommt aus dem Rückgabetyp (IEnumerable<T>).
+            if (method.Code[0] == (byte)HelixOpCode.GeneratorFrame)
+            {
+                // Die Instanz ist typgelöscht — System.Object als Typparameter
+                // genügt; der Dispatch läuft über Methodennamen.
+                int handle = RegisterGeneratorState(method, args);
+                return CreateInstanceWithFields("System.Linq.YieldSequence<System.Object>", handle);
+            }
+            return ExecuteMethod(method, args);
+        }
         return InvokeIntrinsic(method, args);
     }
 
@@ -1282,6 +1326,74 @@ public sealed class VirtualMachine
         _offeneSockets.Remove(handle);
     }
 
+    // ---- Generators (yield) -------------------------------------------------
+    // Ein Iterator-Aufruf verpackt nur (Methode + Argumente); GetEnumerator
+    // erzeugt einen frischen Frame, der eingefroren wird. MoveNext setzt ihn
+    // fort, bis zum nächsten yield (wieder einfrieren) oder bis zum Ende.
+    // Die geparkten Frames sind GC-Wurzeln (siehe GetGcRoots).
+
+    internal sealed class GeneratorState
+    {
+        public RuntimeMethod Method = null!;
+        public object?[] Args = Array.Empty<object?>();
+    }
+
+    private sealed class GeneratorSuspended
+    {
+        public GeneratorSuspended(object? value) { Value = value; }
+        public object? Value { get; }
+    }
+
+    private readonly List<GeneratorState?> _generatorStates = new();
+    private readonly List<Frame?> _parkedGenerators = new();
+    private int _nextGeneratorHandle = 1;
+
+    private int RegisterGeneratorState(RuntimeMethod method, object?[] args)
+    {
+        int handle = _nextGeneratorHandle;
+        _nextGeneratorHandle = _nextGeneratorHandle + 1;
+        while (_generatorStates.Count <= handle) { _generatorStates.Add(null); }
+        _generatorStates[handle] = new GeneratorState { Method = method, Args = args };
+        return handle;
+    }
+
+    internal GeneratorState GetGeneratorState(int handle)
+    {
+        if (handle < 1 || handle >= _generatorStates.Count || _generatorStates[handle] == null)
+            throw new HelixRuntimeException($"Ungültiger Generator-Handle {handle}.");
+        return _generatorStates[handle]!;
+    }
+
+    /// <summary>Friert einen Frame ein und liefert das Handle (Feld 0 des Enumerators).</summary>
+    internal int ParkGenerator(Frame frame)
+    {
+        int handle = _nextGeneratorHandle;
+        _nextGeneratorHandle = _nextGeneratorHandle + 1;
+        while (_parkedGenerators.Count <= handle) { _parkedGenerators.Add(null); }
+        _parkedGenerators[handle] = frame;
+        return handle;
+    }
+
+    /// <summary>Setzt einen eingefrorenen Generator-Frame fort (MoveNext):
+    /// true = neues Element (steht danach in Fields[1] des Enumerators),
+    /// false = der Iterator ist zu Ende.</summary>
+    internal bool ResumeGenerator(HelixInstance enumerator)
+    {
+        if (enumerator.Fields.Length == 0 || enumerator.Fields[0] is not int handle) return false;
+        if (handle < 1 || handle >= _parkedGenerators.Count || _parkedGenerators[handle] is not Frame frame) return false;
+        _parkedGenerators[handle] = null;
+        object? result = RunFrame(frame);
+        if (result is GeneratorSuspended suspended)
+        {
+            // WIEDER am SELBEN Slot einfrieren — der Enumerator behält
+            // seinen Handle (Fields[0] bleibt gültig).
+            _parkedGenerators[handle] = frame;
+            if (enumerator.Fields.Length > 1) { enumerator.Fields[1] = suspended.Value; }
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Erzeugt eine Instanz einer BCL-Klasse und füllt die Instanzfelder
     /// (Konvention: Feld 0 = Handle, wie bei System.Type).
@@ -1308,6 +1420,12 @@ public sealed class VirtualMachine
         {
             foreach (var local in frame.Locals) yield return local;
             for (int i = 0; i < frame.Sp; i++) yield return frame.Stack[i];
+        }
+        foreach (var parked in _parkedGenerators)
+        {
+            if (parked is null) continue;
+            foreach (var local in parked.Locals) yield return local;
+            for (int i = 0; i < parked.Sp; i++) yield return parked.Stack[i];
         }
         foreach (var type in Archives.LoadedTypes)
         {

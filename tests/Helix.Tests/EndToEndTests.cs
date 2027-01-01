@@ -2749,14 +2749,14 @@ public static class EndToEndTests
                         Console.WriteLine(zahlen.First(x => x > 4));
                         Console.WriteLine(zahlen.FirstOrDefault(x => x > 100) == 0);
 
-                        List<int> grosse = zahlen.Where(x => x > 2);
+                        List<int> grosse = zahlen.Where(x => x > 2).ToList();
                         Console.WriteLine(grosse.Count);
                         Console.WriteLine(grosse.Any(x => x > 8));
                         Console.WriteLine(zahlen.All(x => x > 0));
                         Console.WriteLine(zahlen.Contains(9));
                         Console.WriteLine(zahlen.Contains(99));
 
-                        List<string> texte = zahlen.Select<string>(x => "n" + x);
+                        List<string> texte = zahlen.Select<string>(x => "n" + x).ToList();
                         Console.WriteLine(texte.First());
 
                         int[] arr = zahlen.ToArray();
@@ -2817,7 +2817,8 @@ public static class EndToEndTests
                         List<string> geordnet = leute
                             .OrderBy(p => p.Alter)
                             .ThenBy(p => p.Name)
-                            .Select<string>(p => p.Name + "@" + p.Alter);
+                            .Select<string>(p => p.Name + "@" + p.Alter)
+                            .ToList();
                         foreach (string name in geordnet) { Console.WriteLine(name); }
 
                         List<int> zahlen = new List<int>();
@@ -2846,7 +2847,7 @@ public static class EndToEndTests
                         Console.WriteLine(kombiniert[0] + kombiniert[1]);
 
                         Console.WriteLine(zahlen.Reverse().First());
-                        Console.WriteLine(zahlen.Take(2).Count);
+                        Console.WriteLine(zahlen.Take(2).Count());
                         Console.WriteLine(zahlen.Skip(1).First());
                         return 0;
                     }

@@ -45,6 +45,11 @@ public sealed class MethodSymbol : Symbol
     /// <summary>"params int[] werte" – letzter Parameter sammelt Rest-Argumente.</summary>
     public bool IsParams { get; set; }
 
+    /// <summary>true, wenn der Rumpf yield enthält (Iterator-Methode): Der
+    /// Aufruf verpackt nur den Zustand; der Rumpf läuft im eingefrorenen
+    /// Frame, fortgesetzt von MoveNext.</summary>
+    public bool IsIterator { get; set; }
+
     /// <summary>
     /// Typparameter einer generischen Methode ("T Max&lt;T&gt;(...)" -> ["T"]).
     /// Leer bei nicht-generischen Methoden.

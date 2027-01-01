@@ -144,6 +144,7 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | **`?`-Nullable-Annotationen** | `string? name`, `Person? gefunden` — ausdrückliche Null-Zulässigkeit für Referenztypen (Parser + Binder) | ✅ erledigt (deklarativ) |
 | **Ausdrucksbäume (`Expression<T>`)** | Lambdas bauen BCL-Knoten-Bäume statt Bytecode; Inspektion + Formatter + `Compile()` (Baum → HCS-Bytecode, das DynamicMethod-Äquivalent) | ✅ erledigt |
 | **Operatoren + Konvertierungen** | C#-Syntax in jedem Typ (`operator +`, `implicit`/`explicit operator …`) — nutzerdefinierte Konvertierungen mit Vorrang vor den eingebauten Formen | ✅ erledigt |
+| **yield-Iteratoren** | Lazy-Pull über eingefrorene VM-Frames; Where/Select/Take/Skip als Iterator-Methoden (Ketten = 1 Durchlauf) | ✅ erledigt |
 | **JSON** (`JsonReader`/`JsonWriter`) | Reine HCS auf `Dictionary`/`List` — Baum aus 6 Knoten-Typen, Musterproben, LINQ-fähige Arrays | ✅ erledigt |
 | **`Process.Start`** | 2–3 Intrinsics (Start/Wait/ReadOutput) | geplant |
 | **Sockets + Mini-HTTP** | Socket-Intrinsics (Blocking-Modell passt zur single-threaded VM) + TcpClient/TcpListener/NetworkStream/HttpClient in HCS — GET/chunked/POST | ✅ erledigt |

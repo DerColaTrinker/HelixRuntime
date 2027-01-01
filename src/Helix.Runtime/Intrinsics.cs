@@ -1158,6 +1158,28 @@ public static class BuiltinIntrinsics
             machine.SocketFreigeben(handle);
             return IntrinsicRegistry.VoidResult;
         });
+
+        // ---- System.Linq.Generators (yield über eingefrorene Frames) --------
+        // Der Iterator-Aufruf verpackt (Methode + Argumente) — Start friert
+        // einen frischen Frame ein, Resume setzt ihn fort bis zum nächsten
+        // yield (Wert -> Fields[1]) oder bis zum Ende (false).
+        registry.Register("System.Linq.Generators::Start", 1, (machine, args) =>
+        {
+            var sequenz = args[0] as HelixInstance
+                ?? throw new HelixRuntimeException("Start braucht eine YieldSequence-Instanz.");
+            if (sequenz.Fields.Length == 0 || sequenz.Fields[0] is not int zustandHandle)
+                throw new HelixRuntimeException("YieldSequence ohne gültigen Zustands-Handle.");
+            var zustand = machine.GetGeneratorState(zustandHandle);
+            var frame = new Frame(zustand.Method, zustand.Args);
+            return machine.ParkGenerator(frame);
+        });
+
+        registry.Register("System.Linq.Generators::Resume", 1, (machine, args) =>
+        {
+            var instanz = args[0] as HelixInstance
+                ?? throw new HelixRuntimeException("Resume braucht eine YieldEnumerator-Instanz.");
+            return machine.ResumeGenerator(instanz);
+        });
     }
 
     /// <summary>Promotiert int/char/double zu double (für die Math-Funktionen).</summary>

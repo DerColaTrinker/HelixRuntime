@@ -17,6 +17,17 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   für Referenz-Typen; Wertetypen werden abgelehnt (HX2192). In dieser
   Version deklarativ (Null-Zulässigkeit ist die Norm), Syntax reserviert
   für spätere Null-Analysen.
+- **`yield return`/`yield break` (Iteratoren):** Methoden mit Iterator-
+  Rückgabetyp (IEnumerable<T>/IEnumerator<T>) liefern Elemente lazy —
+  die VM friert den laufenden Frame ein und setzt ihn bei MoveNext an
+  derselben Stelle fort (beliebiger Kontrollfluss im Iterator funktioniert:
+  foreach/while/if, `yield break` beendet vorzeitig). Where/Select/Take/
+  Skip sind jetzt Iterator-Methoden: LINQ-Ketten laufen in EINEM Durchlauf
+  ohne Zwischenlisten, First/Take brechen früh ab (lazy wie in .NET —
+  `liste.Where(...)` führt erst bei der Iteration etwas aus; Materialisierung
+  über ToList/ToArray oder Terminal-Operationen). Fehlercodes: HX2196
+  (yield außerhalb eines Iterators), HX2197 (Elementtyp passt nicht),
+  HX2200 (return mit Wert im Iterator).
 - **`out`/`ref`-Parameter:** Werte an den Aufrufer zurückgeben —
   Inline-Deklaration (`out int x`), bestehende Variable (`out x`), ref
   mit Lesen+Schreiben (`ref wert`). Desugaring über eine

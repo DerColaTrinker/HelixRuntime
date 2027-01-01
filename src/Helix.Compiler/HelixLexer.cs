@@ -24,6 +24,7 @@ public sealed class HelixLexer
         ["var"] = HelixTokenKind.VarKw,
         ["out"] = HelixTokenKind.OutKw,
         ["ref"] = HelixTokenKind.RefKw,
+        ["yield"] = HelixTokenKind.YieldKw,
         ["enum"] = HelixTokenKind.EnumKw,
         ["interface"] = HelixTokenKind.InterfaceKw,
         ["foreach"] = HelixTokenKind.ForeachKw,

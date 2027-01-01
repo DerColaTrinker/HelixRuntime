@@ -1216,6 +1216,24 @@ public sealed class HelixParser
                 Advance(); // leere Anweisung – ignoriert
                 return null;
 
+            case HelixTokenKind.YieldKw:
+                Advance();
+                if (Current.Kind == HelixTokenKind.ReturnKw)
+                {
+                    Advance();
+                    var yieldWert = ParseExpression();
+                    Expect(HelixTokenKind.Semicolon);
+                    return new YieldReturnStatementSyntax { Expression = yieldWert, Span = start.Span };
+                }
+                if (Current.Kind == HelixTokenKind.BreakKw)
+                {
+                    Advance();
+                    Expect(HelixTokenKind.Semicolon);
+                    return new YieldBreakStatementSyntax { Span = start.Span };
+                }
+                Error("'yield' erwartet 'return' oder 'break'.", start.Span);
+                return null;
+
             case HelixTokenKind.UsingKw when Peek(1).Kind == HelixTokenKind.LParen:
                 // using-Anweisung: "using (Typ name = ausdruck) { ... }" —
                 // Desugaring zu Deklaration + try/finally mit Close().

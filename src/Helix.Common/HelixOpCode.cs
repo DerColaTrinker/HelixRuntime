@@ -103,4 +103,11 @@ public enum HelixOpCode : byte
     Not = 52,       // bitweises Nicht (unär, ~x)
     Shl = 53,       // Verschiebung nach links (a << b)
     Shr = 54,       // Verschiebung nach rechts, signenerhaltend (a >> b)
+
+    // ---- Generatoren (yield) ------------------------------------------------
+    YieldReturn = 55,    // yield return: Wert liefern und den Frame einfrieren;
+                         // MoveNext setzt genau hier fort. poppt den Wert.
+    GeneratorFrame = 56, // Erste Instruktion einer Iterator-Methode: markiert
+                         // den Rumpf als Generator (beim Aufruf wird der
+                         // Zustand verpackt, nicht ausgeführt). Kein Operand.
 }

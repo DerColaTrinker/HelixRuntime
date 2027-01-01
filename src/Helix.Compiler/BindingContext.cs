@@ -57,6 +57,20 @@ public sealed class BindingContext
     /// <summary>Verschachtelungstiefe von Schleifen (für break/continue).</summary>
     public int LoopDepth { get; set; }
 
+    /// <summary>true im Rumpf einer Methode mit Iterator-Rückgabetyp
+    /// (IEnumerable&lt;T&gt;/IEnumerator&lt;T&gt;) — dort ist yield erlaubt.
+    /// Ein Iterator IM Sinne der VM ist die Methode erst, wenn tatsächlich
+    /// yield vorkommt (HasYield).</summary>
+    public bool InIterator { get; set; }
+
+    /// <summary>true, wenn im Rumpf ein yield return/yield break gebunden wurde.</summary>
+    public bool HasYield { get; set; }
+
+    /// <summary>true, wenn im Iterator-Rumpf ein return MIT Wert gebunden wurde
+    /// (HX2200 — wird im Nachlauf gemeldet, da yield auch nach return stehen kann).</summary>
+    public bool IteratorReturnWithValue { get; set; }
+    public SourceSpan IteratorReturnSpan { get; set; }
+
     /// <summary>Verschachtelungstiefe von switch-Blöcken (break verlässt auch diese).</summary>
     public int SwitchDepth { get; set; }
 

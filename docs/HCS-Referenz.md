@@ -35,6 +35,7 @@ Projektstruktur siehe [CLI.md](CLI.md), für die Innenseite des Systems
 21. [Generics](#generics)
 22. [Delegates](#delegates)
 23. [Lambdas — anonyme Funktionen](#lambdas--anonyme-funktionen)
+23. [yield — Iteratoren](#yield--iteratoren)
 24. [Ausdrucksbäume — Expression<T>](#ausdrucksbäume--expressiont)
 25. [Erweiterungsmethoden — extension class](#erweiterungsmethoden--extension-class)
 26. [JSON — JsonReader und JsonWriter](#json--jsonreader-und-jsonwriter)
@@ -840,6 +841,34 @@ Func<int, int> addiere = x => x + basis;  // Parameter + Capture gemischt
 - Der Compiler erzeugt eine versteckte Instanz-Methode (`<Lambda>N`) und
   einen Delegaten (`NewDelegate`) — zur Laufzeit identisch zu
   Methodengruppen
+
+## yield — Iteratoren
+
+Methoden mit `yield return` sind Iteratoren (Rückgabetyp
+`IEnumerable<T>`/`IEnumerator<T>`): Der Rumpf läuft nicht beim Aufruf,
+sondern Element für Element bei jeder Iteration — die VM friert den
+Frame ein und setzt ihn beim nächsten `MoveNext` an derselben Stelle
+fort. Beliebiger Kontrollfluss im Iterator funktioniert (foreach,
+while, if — und `yield break` beendet vorzeitig):
+
+```hx
+public System.Collections.IEnumerable<int> Quadraten(int maximum)
+{
+    for (int i = 1; i <= maximum; i++)
+    {
+        yield return i * i;
+    }
+}
+
+foreach (int q in Quadraten(5)) { Console.WriteLine(q); }
+```
+
+Die LINQ-Operationen `Where`, `Select`, `Take` und `Skip` sind
+Iterator-Methoden — Ketten laufen in EINEM Durchlauf ohne Zwischenlisten,
+und `First()`/`Take()` brechen früh ab. Wichtig: Der Rumpf läuft erst
+bei der Iteration ("lazy") — `liste.Where(...)` führt noch nichts aus.
+Materialisieren erfolgt über `ToList()`/`ToArray()` oder Terminal-
+Operationen wie `Count()`/`First()`/`OrderBy(...)`.
 
 ## Ausdrucksbäume — Expression<T>
 
