@@ -48,6 +48,8 @@ public static class Program
                 return DebugCommand.Run(parsed);
             case "dump":
                 return DumpCommand.Run(parsed);
+            case "doc":
+                return DocCommand.Run(parsed);
             case "test":
                 return TestCommand.Run(parsed);
             default:
@@ -69,6 +71,7 @@ public static class Program
               helix run <app.hxa> [-- args]    Archiv ausführen
               helix debug <app.hxa>            Im Debugger ausführen
               helix dump <archiv> [--code]     Archivinhalt/Bytecode anzeigen
+              helix doc <archiv> [--out <md>]  Markdown-Doku aus ///-Kommentaren
               helix version                    Version anzeigen
 
             Optionen für build:

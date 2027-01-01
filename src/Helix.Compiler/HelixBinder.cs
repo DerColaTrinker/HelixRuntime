@@ -223,28 +223,110 @@ public sealed class HelixBinder
             }
         }
 
-        var klasse = new ClassDeclarationSyntax();
-        klasse.Name = "__TestRunner";
-        klasse.Span = SourceSpan.None;
+        var klasse = new ClassDeclarationSyntax { Name = "__TestRunner", Span = SourceSpan.None };
 
+        // Pro Test: Name + Timeout (aus [Timeout(ms)], 0 = keiner).
+        var einträge = new List<(int Index, string Name, long Timeout)>();
+        var ignorierte = new List<(string Name, string Grund)>();
+        int index = 0;
+        foreach (var (owner, method) in tests)
+        {
+            string name = owner.FullName + "::" + method.Name;
+            var ignoriert = method.Attributes.FirstOrDefault(a => a.Name == "Ignore");
+            if (ignoriert != null)
+            {
+                string grund = ignoriert.ValueAsText();
+                if (grund.Length == 0) { grund = "ohne Angabe"; }
+                ignorierte.Add((name, grund));
+                continue;
+            }
+            var timeout = method.Attributes.FirstOrDefault(a => a.Name == "Timeout");
+            einträge.Add((index, name, timeout?.IntValue ?? 0));
+            index++;
+        }
+
+        // ---- Main(string[] args) mit drei Modi ---------------------------
+        //   (keine args)  → alle Tests (TestRunner, wie bisher)
+        //   args[0]="liste" → "TEST i name timeout"-Zeilen (für die CLI)
+        //   args[0]=Index   → NUR diesen Test ausführen (FühreN, Exit 0/1)
         var mainBody = new BlockSyntax { Span = SourceSpan.None };
 
-        // "System.UnitTest.TestRunner runner = new System.UnitTest.TestRunner();"
+        // if (args.Length > 0) { ... }
+        var argsBlock = new BlockSyntax { Span = SourceSpan.None };
+
+        // if (args[0] == "liste") { TEST-Zeilen; return 0; }
+        var listenBlock = new BlockSyntax { Span = SourceSpan.None };
+        foreach (var (nr, name, timeout) in einträge)
+        {
+            listenBlock.Statements.Add(WriteLineAnweisung("TEST " + nr + " " + name + " " + timeout));
+        }
+        listenBlock.Statements.Add(new ReturnStatementSyntax(
+            new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None), SourceSpan.None));
+
+        var listeIf = new IfStatementSyntax(
+            new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
+                new ElementAccessExpressionSyntax(
+                    new IdentifierExpressionSyntax("args", SourceSpan.None),
+                    new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None),
+                    SourceSpan.None),
+                new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "liste", SourceSpan.None),
+                SourceSpan.None),
+            listenBlock, null, SourceSpan.None);
+        argsBlock.Statements.Add(listeIf);
+
+        // Pro Test: if (args[0] == "i") { return FühreI(); }
+        foreach (var (nr, name, timeout) in einträge)
+        {
+            var indexIf = new IfStatementSyntax(
+                new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
+                    new ElementAccessExpressionSyntax(
+                        new IdentifierExpressionSyntax("args", SourceSpan.None),
+                        new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None),
+                        SourceSpan.None),
+                    new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', nr.ToString(), SourceSpan.None),
+                    SourceSpan.None),
+                new BlockSyntax
+                {
+                    Span = SourceSpan.None,
+                    Statements =
+                    {
+                        new ReturnStatementSyntax(
+                            new InvocationExpressionSyntax(
+                                new IdentifierExpressionSyntax("Führe" + nr, SourceSpan.None), SourceSpan.None),
+                            SourceSpan.None),
+                    },
+                },
+                null, SourceSpan.None);
+            argsBlock.Statements.Add(indexIf);
+        }
+
+        // Unbekannter Index: Exit 2.
+        argsBlock.Statements.Add(new ReturnStatementSyntax(
+            new LiteralExpressionSyntax(LiteralKind.Int, 2, 0, '\0', "", SourceSpan.None), SourceSpan.None));
+
+        mainBody.Statements.Add(new IfStatementSyntax(
+            new BinaryExpressionSyntax(BinaryOperatorKind.Gt,
+                new MemberAccessExpressionSyntax(
+                    new IdentifierExpressionSyntax("args", SourceSpan.None), "Length", SourceSpan.None),
+                new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None),
+                SourceSpan.None),
+            argsBlock, null, SourceSpan.None));
+
+        // ---- Normalmodus: alle Tests (bisheriges Verhalten) ---------------
         var runnerTyp = new TypeSyntax("System.UnitTest.TestRunner", false, SourceSpan.None);
         var runnerDecl = new LocalDeclarationStatementSyntax(runnerTyp, SourceSpan.None);
         runnerDecl.Declarators.Add(new VariableDeclaratorSyntax("runner",
             new NewObjectExpressionSyntax("System.UnitTest.TestRunner", SourceSpan.None), SourceSpan.None));
         mainBody.Statements.Add(runnerDecl);
 
-        // runner.Add("Owner.FullName::Name", Owner-Pfad.Methode); bzw.
-        // runner.Skip("...", "Grund") für [Ignore]-Tests.
         foreach (var (owner, method) in tests)
         {
             string name = owner.FullName + "::" + method.Name;
             var ignoriert = method.Attributes.FirstOrDefault(a => a.Name == "Ignore");
             var methodenName = ignoriert != null ? "Skip" : "Add";
             var aufruf = new InvocationExpressionSyntax(
-                new MemberAccessExpressionSyntax(new IdentifierExpressionSyntax("runner", SourceSpan.None), methodenName, SourceSpan.None),
+                new MemberAccessExpressionSyntax(
+                    new IdentifierExpressionSyntax("runner", SourceSpan.None), methodenName, SourceSpan.None),
                 SourceSpan.None);
             aufruf.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
             if (ignoriert != null)
@@ -260,14 +342,17 @@ public sealed class HelixBinder
             mainBody.Statements.Add(new ExpressionStatementSyntax(aufruf, SourceSpan.None));
         }
 
-        // "return runner.RunAll();"
         var runAll = new InvocationExpressionSyntax(
-            new MemberAccessExpressionSyntax(new IdentifierExpressionSyntax("runner", SourceSpan.None), "RunAll", SourceSpan.None),
+            new MemberAccessExpressionSyntax(
+                new IdentifierExpressionSyntax("runner", SourceSpan.None), "RunAll", SourceSpan.None),
             SourceSpan.None);
         mainBody.Statements.Add(new ReturnStatementSyntax(runAll, SourceSpan.None));
 
-        var mainDecl = new MethodDeclarationSyntax(new TypeSyntax("int", false, SourceSpan.None), "Main", mainBody, SourceSpan.None);
+        var argsTyp = new TypeSyntax("string[]", true, SourceSpan.None);
+        var mainDecl = new MethodDeclarationSyntax(
+            new TypeSyntax("int", false, SourceSpan.None), "Main", mainBody, SourceSpan.None);
         mainDecl.Modifiers.Add(new HelixToken(HelixTokenKind.StaticKw, "static", 0, "", SourceSpan.None));
+        mainDecl.Parameters.Add(new ParameterSyntax(argsTyp, "args", SourceSpan.None));
         mainDecl.Doc = "Vom Compiler erzeugter Testlauf (helix test).";
 
         // Synthetische Klasse deklarieren, binden und VORNE einreihen,
@@ -279,25 +364,118 @@ public sealed class HelixBinder
         _classFile[klasse] = ("", new List<string>());
 
         var methode = new MethodSymbol("Main", _intType, MemberFlags.Static | MemberFlags.Public, typ, mainBody);
+        methode.Parameters.Add(new ParameterSymbol("args", TypeSymbol.ArrayType("string[]", TypeSymbol.CreatePrimitive("string", HelixPrimitiveKind.String))));
         typ.Methods.Add(methode);
         _classFile[klasse] = ("", new List<string>());
 
-        // Standard-Konstruktor (die synthetische Klasse durchläuft
-        // DeclareMembersOfType nicht, der NewObj-Aufruf braucht aber einen).
         var standardCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax());
         typ.Methods.Add(standardCtor);
         BindMethodBody(typ, standardCtor);
 
-        var ctx = new BindingContext
+        // Pro Test eine FühreN-Methode (Einzelausführung für die CLI):
+        foreach (var (nr, name, timeout) in einträge)
         {
-            CurrentType = typ,
-            CurrentMethod = methode,
-        };
-        var expressionBinder = new ExpressionBinder(this, _diag);
-        expressionBinder.BindStatement(mainBody, ctx);
-        methode.TotalLocalSlots = ctx.NextSlot;
+            var (owner, method) = tests.First(t => t.Owner.FullName + "::" + t.Method.Name == name);
+            typ.Methods.Add(ErzeugeEinzelTest(typ, nr, name, owner, method));
+        }
+
+        // Alle generierten Methoden binden (Main + FühreN + Konstruktor).
+        foreach (var methode2 in typ.Methods.ToList())
+        {
+            if (methode2.Body is null) continue;
+            BindMethodBody(typ, methode2);
+        }
 
         EntryPoint = methode;
+    }
+
+    /// <summary>Hilfsfunktion: Console.WriteLine("...")-Anweisung bauen.</summary>
+    private static ExpressionStatementSyntax WriteLineAnweisung(string text)
+    {
+        var aufruf = new InvocationExpressionSyntax(
+            new MemberAccessExpressionSyntax(
+                new IdentifierExpressionSyntax("System.Console", SourceSpan.None), "WriteLine", SourceSpan.None),
+            SourceSpan.None);
+        aufruf.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', text, SourceSpan.None));
+        return new ExpressionStatementSyntax(aufruf, SourceSpan.None);
+    }
+
+    /// <summary>
+    /// Erzeugt FühreN: führt GENAU einen Test aus (mit ✓/✗-Ausgabe) und
+    /// liefert 0 (bestanden) / 1 (fehlgeschlagen) als Exit-Code.
+    /// </summary>
+    private MethodSymbol ErzeugeEinzelTest(TypeSymbol typ, int nr, string name, TypeSymbol owner, MethodSymbol test)
+    {
+        var span = SourceSpan.None;
+        var block = new BlockSyntax { Span = span };
+        var methode = new MethodSymbol("Führe" + nr, _intType, MemberFlags.Static | MemberFlags.Public, typ, block);
+
+        // try { Test(); Console.WriteLine("  ✓ name"); return 0; }
+        var tryBlock = new BlockSyntax { Span = span };
+        tryBlock.Statements.Add(new ExpressionStatementSyntax(
+            new InvocationExpressionSyntax(MethodGroupAusdruck(owner, test.Name), span), span));
+        tryBlock.Statements.Add(WriteLineAnweisung("  ✓ " + name));
+        tryBlock.Statements.Add(new ReturnStatementSyntax(
+            new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", span), span));
+
+        // catch (System.UnitTest.AssertionException f) { ✗ + return 1; }
+        var assertionCatch = new CatchClauseSyntax(
+            new TypeSyntax("System.UnitTest.AssertionException", false, span), "f",
+            new BlockSyntax
+            {
+                Span = span,
+                Statements =
+                {
+                    new ExpressionStatementSyntax(
+                        new InvocationExpressionSyntax(
+                            new MemberAccessExpressionSyntax(
+                                new IdentifierExpressionSyntax("System.Console", span), "WriteLine", span),
+                            span),
+                        span),
+                    new ReturnStatementSyntax(
+                        new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", span), span),
+                },
+            }, span);
+        // Die ✗-Zeile: "  ✗ name — " + f.Message
+        var assertionAufruf = (InvocationExpressionSyntax)((ExpressionStatementSyntax)assertionCatch.Body.Statements[0]).Expression;
+        assertionAufruf.Arguments.Add(new BinaryExpressionSyntax(BinaryOperatorKind.Add,
+            new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "  ✗ " + name + " — ", span),
+            new MemberAccessExpressionSyntax(
+                new IdentifierExpressionSyntax("f", span), "Message", span),
+            span));
+
+        // catch (Exception e) { ✗ Ausnahme + return 1; }
+        var exceptionCatch = new CatchClauseSyntax(
+            new TypeSyntax("System.Exception", false, span), "e",
+            new BlockSyntax
+            {
+                Span = span,
+                Statements =
+                {
+                    new ExpressionStatementSyntax(
+                        new InvocationExpressionSyntax(
+                            new MemberAccessExpressionSyntax(
+                                new IdentifierExpressionSyntax("System.Console", span), "WriteLine", span),
+                            span),
+                        span),
+                    new ReturnStatementSyntax(
+                        new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", span), span),
+                },
+            }, span);
+        var exceptionAufruf = (InvocationExpressionSyntax)((ExpressionStatementSyntax)exceptionCatch.Body.Statements[0]).Expression;
+        exceptionAufruf.Arguments.Add(new BinaryExpressionSyntax(BinaryOperatorKind.Add,
+            new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "  ✗ " + name + " — Ausnahme: ", span),
+            new MemberAccessExpressionSyntax(
+                new IdentifierExpressionSyntax("e", span), "Message", span),
+            span));
+
+        var tryStmt = new TryStatementSyntax(tryBlock, span);
+        tryStmt.Catches.Add(assertionCatch);
+        tryStmt.Catches.Add(exceptionCatch);
+        block.Statements.Add(tryStmt);
+
+        methode.TotalLocalSlots = 1; // kein this (statisch)
+        return methode;
     }
 
     /// <summary>

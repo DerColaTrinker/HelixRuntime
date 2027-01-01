@@ -142,7 +142,9 @@ public static class TestCommand
             File.Copy(reference, ziel, overwrite: true);
         }
 
-        // Ausführen: Exit-Code = Anzahl fehlgeschlagener Tests.
+        // Testlauf: erst die Testliste abrufen, dann jeden Test in einer
+        // EIGENEN VM ausführen (Isolation) — mit optionalem [Timeout(ms)]
+        // aus dem Attribut, das die CLI per .NET-Wait durchsetzt.
         var errors = new List<string>();
         var opened = new List<IDisposable>();
         try
@@ -156,9 +158,102 @@ public static class TestCommand
                 foreach (string error in errors) Console.Error.WriteLine("Fehler: " + error);
                 return 1;
             }
-            var vm = new Helix.Runtime.VirtualMachine(set);
-            var ergebnis = vm.RunProgram(app, args.AfterDoubleDash.ToArray());
-            return ergebnis.ExitCode;
+
+            // 1) Testliste abrufen (Modus "liste").
+            string liste;
+            {
+                var vm = new Helix.Runtime.VirtualMachine(set) { Out = new StringWriter() };
+                vm.RunProgram(app, new[] { "liste" });
+                liste = ((StringWriter)vm.Out).ToString() ?? "";
+            }
+
+            var tests = new List<(int Index, string Name, long Timeout)>();
+            var ignorierte = new List<(string Name, string Grund)>();
+            foreach (string zeile in liste.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var teile = zeile.Trim().Split(' ');
+                if (teile[0] == "TEST" && teile.Length >= 4)
+                {
+                    // Format: "TEST <index> <name> <timeoutMs>" — der Name hat
+                    // keine Leerzeichen, aber sicherheitshalber aus der Mitte
+                    // zusammensetzen.
+                    _ = long.TryParse(teile[^1], out long timeout);
+                    tests.Add((int.Parse(teile[1]), string.Join(" ", teile[2..^1]), timeout));
+                }
+                else if (teile[0] == "IGNORED" && teile.Length >= 3)
+                {
+                    // "IGNORED <name> <grund...>" — der Grund darf Leerzeichen haben.
+                    ignorierte.Add((teile[1], string.Join(" ", teile[2..])));
+                }
+            }
+
+            if (tests.Count == 0 && ignorierte.Count == 0)
+            {
+                Console.WriteLine("Keine Tests gefunden.");
+                return 0;
+            }
+
+            // 2) Ignorierte Tests melden.
+            int übersprungen = 0;
+            foreach (var (name, grund) in ignorierte)
+            {
+                Console.WriteLine("  ⊘ " + name + " — übersprungen: " + grund);
+                übersprungen++;
+            }
+
+            // 3) Jeden Test einzeln ausführen (frische VM pro Test).
+            int bestanden = 0;
+            int fehlgeschlagen = 0;
+            foreach (var (testIndex, name, timeout) in tests)
+            {
+                int exitCode = -1;
+                var task = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        var vm = new Helix.Runtime.VirtualMachine(
+                            ArchiveSetBuilder.Build(new ArchiveReader(ausgabePfad), bcl, errors, opened)!);
+                        var ergebnis = vm.RunProgram(app, new[] { testIndex.ToString() });
+                        exitCode = ergebnis.ExitCode;
+                    }
+                    catch
+                    {
+                        // Verwaiste Tasks nach Timeout: Fehler ignorieren.
+                        exitCode = -1;
+                    }
+                });
+                bool fertig = task.Wait(timeout > 0
+                    ? TimeSpan.FromMilliseconds(timeout)
+                    : System.Threading.Timeout.InfiniteTimeSpan);
+
+                if (!fertig)
+                {
+                    Console.WriteLine("  ✗ " + name + " — Zeitüberschreitung (> " + timeout + " ms)");
+                    fehlgeschlagen++;
+                }
+                else if (exitCode == 0)
+                {
+                    bestanden++; // ✓-Zeile kam von der VM
+                }
+                else
+                {
+                    fehlgeschlagen++; // ✗-Zeile kam von der VM
+                }
+            }
+
+            // 4) Zusammenfassung (gleiche Form wie der TestRunner).
+            Console.WriteLine("");
+            if (übersprungen > 0)
+            {
+                Console.WriteLine(bestanden + " bestanden, " + fehlgeschlagen + " fehlgeschlagen, "
+                    + übersprungen + " übersprungen (" + tests.Count + " gesamt).");
+            }
+            else
+            {
+                Console.WriteLine(bestanden + " bestanden, " + fehlgeschlagen + " fehlgeschlagen ("
+                    + tests.Count + " gesamt).");
+            }
+            return fehlgeschlagen;
         }
         catch (InvalidDataException ex)
         {

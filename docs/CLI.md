@@ -201,8 +201,10 @@ test public static void AddiertKorrekt()
 
 - Die **komplette Anwendung wird kompiliert** (inkl. `Main`); der Testlauf
   führt nur die Tests aus — `Main` läuft nicht
-- Der Compiler erzeugt den Testlauf: jede Test-Methode wird einzeln
-  aufgerufen (ein Fehler stoppt die übrigen nicht)
+- Der Compiler erzeugt den Testlauf: jede Test-Methode wird in einer
+  **eigenen VM** ausgeführt (ein Fehler/Hänger stoppt die übrigen nicht;
+  statischer Zustand wird pro Test neu aufgebaut)
+- `[Timeout(ms)]` bricht einen hängenden Test nach der Frist ab
 - Ausgabe: `✓ Name` / `✗ Name — Grund` / `⊘ Name — übersprungen` + Zusammenfassung
 - **Exit-Code = Anzahl fehlgeschlagener Tests** (0 = alles bestanden)
 - `test`-Member werden im Normal-Build (`helix build`) **nicht** ins

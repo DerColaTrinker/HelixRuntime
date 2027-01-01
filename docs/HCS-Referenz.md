@@ -932,6 +932,17 @@ kontext bleibt unverändert (keine Typkonflikte, kein Seiteneffekt).
 Die Flags-Getter lesen Bitmasken (dokumentiert in den BCL-Dateien) —
 die Wrapper prüfen Bits mit dem bitweisen Und: `(flags & bit) != 0`.
 
+### Markdown-Doku aus dem Archiv
+
+Die ///-Texte liegen in der .hxa — `helix doc` liest sie (ohne die VM zu
+starten) und erzeugt eine Markdown-Datei mit allen Typen, Signaturen,
+Doku-Texten und Attributen:
+
+```bash
+helix doc bin/App.hxa               # → App.md im aktuellen Ordner
+helix doc bin/App.hxa --out docs/   # → docs/App.md
+```
+
 ## Bewusst nicht in v1
 
 - Rohe Pointer/`unsafe` (für sichere Puffer-Arithmetik gibt es `Span<T>`)

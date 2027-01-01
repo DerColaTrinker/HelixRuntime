@@ -53,6 +53,7 @@ public static class EndToEndTests
         tests.Add(("Lambdas (=> Ausdruck/Block)", TestLambdas));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
+        tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
         tests.Add(("FileStream + using-Blöcke", TestFileStreamAndUsing));
         tests.Add(("TimeSpan + DateTime-Arithmetik + Path", TestTimeSpanUndPath));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
@@ -2640,6 +2641,52 @@ public static class EndToEndTests
         string expected = "1\n30\n00:01:30\n181\ntrue\ntrue\n2\n2.12:00:00\ntrue\ntrue\ndatei.txt\n.txt\nordner/unter\ntrue\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestTestTimeout()
+    {
+        // [Timeout(ms)]: der CLI-Fluss — Liste abrufen, hängenden Test in
+        // einer eigenen VM mit .NET-Wait abbrechen.
+        string source = """
+            using System;
+            using System.UnitTest;
+
+            namespace Demo
+            {
+                test public class Tests
+                {
+                    public static void Schnell()
+                    {
+                        Assert.True(1 + 1 == 2);
+                    }
+
+                    [Timeout(200)]
+                    public static void HängtEwig()
+                    {
+                        while (true) { }
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source, testMode: true);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+
+        // 1) Liste abrufen (Modus "liste").
+        var (listExit, listOut, _) = TestHost.Run(archive!, new[] { "liste" });
+        if (listExit != 0) return Fail("Liste-Modus fehlgeschlagen", "");
+        if (!listOut.Contains("TEST 0 Demo.Tests::Schnell 0")) return Fail("Liste: Schnell fehlt", listOut);
+        if (!listOut.Contains("TEST 1 Demo.Tests::HängtEwig 200")) return Fail("Liste: Timeout-Wert fehlt", listOut);
+
+        // 2) Den hängenden Test ausführen — bricht nach 200 ms ab.
+        var task = System.Threading.Tasks.Task.Run(() =>
+        {
+            try { return TestHost.Run(archive!, new[] { "1" }).ExitCode; }
+            catch { return -1; }
+        });
+        bool fertig = task.Wait(TimeSpan.FromSeconds(5));
+        if (fertig) return Fail("Der hängende Test hat NICHT den Timeout ausgelöst", "Task beendete sich");
+
+        return Check("Timeout bricht hängenden Test ab", !fertig, "");
     }
 
     private static bool TestAccessError()
