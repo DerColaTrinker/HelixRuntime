@@ -18,6 +18,22 @@ public sealed class RuntimeType
     public List<RuntimeMethod> Methods { get; } = new();
     public List<RuntimeProperty> Properties { get; } = new();
 
+    /// <summary>
+    /// Der Feld-Standard für Primitives wie in .NET: Zahlen und bool
+    /// defaulten zu 0/false (statt null) — Zähler-Felder ohne Initializer
+    /// verhalten sich sonst still falsch ("null + 1"). Referenz-Felder
+    /// bleiben null.
+    /// </summary>
+    public static object? StandardWertFür(string typeRef) => typeRef switch
+    {
+        "int" or "byte" => 0,
+        "long" => 0L,
+        "double" => 0.0,
+        "bool" => false,
+        "char" => '\0',
+        _ => null,
+    };
+
     /// <summary>Die direkt implementierten bzw. geerbten Interfaces.</summary>
     public List<RuntimeType> Interfaces { get; } = new();
 

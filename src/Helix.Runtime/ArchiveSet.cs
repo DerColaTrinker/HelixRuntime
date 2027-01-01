@@ -345,6 +345,14 @@ public sealed class ArchiveSet : IDisposable
         type.InstanceFieldCount = instanceSlot; // = geerbte + eigene Felder
         type.StaticFieldCount = staticSlot;
         type.StaticStorage = new object?[staticSlot];
+        // Auch statische Primitive-Felder defaulten zu 0/false (wie in .NET).
+        foreach (var feld in type.Fields)
+        {
+            // const-Felder sind implizit statisch, tragen aber keinen Slot (-1).
+            if (!feld.IsStatic || feld.StaticSlot < 0) continue;
+            var standard = RuntimeType.StandardWertFür(feld.TypeRef);
+            if (standard != null) type.StaticStorage[feld.StaticSlot] = standard;
+        }
 
         foreach (var methodDef in definition.Methods)
         {

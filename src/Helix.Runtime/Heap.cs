@@ -38,6 +38,17 @@ public sealed class Heap
     {
         MaybeCollect();
         var instance = new HelixInstance(type, new object?[type.InstanceFieldCount]);
+        // Primitive-Felder defaulten zu 0/false (wie in .NET) — über die
+        // Basiskette hinweg (geerbte Felder nutzen die Slots der Basis).
+        for (var t = type; t != null; t = t.Base)
+        {
+            foreach (var feld in t.Fields)
+            {
+                if (feld.IsStatic || feld.Slot >= instance.Fields.Length) continue;
+                var standard = RuntimeType.StandardWertFür(feld.TypeRef);
+                if (standard != null) instance.Fields[feld.Slot] = standard;
+            }
+        }
         _objects.Add(instance);
         TotalAllocations++;
         return instance;
