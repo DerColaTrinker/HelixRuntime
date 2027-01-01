@@ -185,57 +185,28 @@ namespace System.Linq
 
         // ---- Sortieren -------------------------------------------------
 
-        /// <summary>Sortiert aufsteigend nach einem int-Schlüssel (stabil).</summary>
+        /// <summary>Sortiert nach dem Schlüssel (lazy; Key-Caching + ein Sortierlauf).</summary>
         public OrderedSequence<T> OrderBy(Func<T, int> keySelector)
         {
-            Func<T, T, int> comparer = (a, b) =>
-            {
-                int keyA = keySelector(a);
-                int keyB = keySelector(b);
-                if (keyA < keyB) { return -1; }
-                if (keyA > keyB) { return 1; }
-                return 0;
-            };
-            T[] elements = Collect(source).ToArray();
-            return new OrderedSequence<T>(Sorter.Stable(comparer, elements), comparer);
+            return new OrderedSequence<T>(source, keySelector);
         }
 
-        /// <summary>Sortiert aufsteigend nach einem long-Schlüssel (stabil).</summary>
+        /// <summary>Sortiert nach dem Schlüssel (lazy; Key-Caching + ein Sortierlauf).</summary>
         public OrderedSequence<T> OrderBy(Func<T, long> keySelector)
         {
-            Func<T, T, int> comparer = (a, b) =>
-            {
-                long keyA = keySelector(a);
-                long keyB = keySelector(b);
-                if (keyA < keyB) { return -1; }
-                if (keyA > keyB) { return 1; }
-                return 0;
-            };
-            T[] elements = Collect(source).ToArray();
-            return new OrderedSequence<T>(Sorter.Stable(comparer, elements), comparer);
+            return new OrderedSequence<T>(source, keySelector);
         }
 
-        /// <summary>Sortiert aufsteigend nach einem string-Schlüssel (stabil, lexikographisch).</summary>
+        /// <summary>Sortiert nach dem Schlüssel (lazy; Key-Caching + ein Sortierlauf).</summary>
         public OrderedSequence<T> OrderBy(Func<T, string> keySelector)
         {
-            Func<T, T, int> comparer = (a, b) => keySelector(a).CompareTo(keySelector(b));
-            T[] elements = Collect(source).ToArray();
-            return new OrderedSequence<T>(Sorter.Stable(comparer, elements), comparer);
+            return new OrderedSequence<T>(source, keySelector);
         }
 
-        /// <summary>Sortiert aufsteigend nach einem double-Schlüssel (stabil).</summary>
+        /// <summary>Sortiert nach dem Schlüssel (lazy; Key-Caching + ein Sortierlauf).</summary>
         public OrderedSequence<T> OrderBy(Func<T, double> keySelector)
         {
-            Func<T, T, int> comparer = (a, b) =>
-            {
-                double keyA = keySelector(a);
-                double keyB = keySelector(b);
-                if (keyA < keyB) { return -1; }
-                if (keyA > keyB) { return 1; }
-                return 0;
-            };
-            T[] elements = Collect(source).ToArray();
-            return new OrderedSequence<T>(Sorter.Stable(comparer, elements), comparer);
+            return new OrderedSequence<T>(source, keySelector);
         }
 
         // ---- Zusammenführen --------------------------------------------

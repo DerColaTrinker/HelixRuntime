@@ -1,7 +1,10 @@
-// Geordnete Sequenz: Ergebnis von OrderBy. ThenBy sortiert die bestehende
-// Reihenfolge stabil nach einem weiteren Schlüssel — die bisherige Ordnung
-// bleibt bei gleichem Schlüssel erhalten (ThenBy-Semantik wie in .NET).
-// Der Sortierkern ist ein iterativer Bottom-Up-Merge-Sort (stabil).
+// Geordnete Sequenz: Ergebnis von OrderBy/ThenBy. LAZY wie in .NET:
+// ThenBy hängt nur eine weitere Schlüssel-Stufe an (O(1)) — materialisiert
+// wird EINMAL (bei der ersten Iteration): Quelle sammeln, Keys je Stufe
+// EINMAL cachen (Schwartzian-Transform), dann EIN stabiler Sortierlauf
+// über die Indizes. Der Composite-Vergleich läuft KOMPLETT im
+// Vergleichs-Lambda (ein Frame pro Vergleich): Stufe 0 primär, Stufe 1 als
+// Tiebreak, … Bei totaler Gleichheit zählt die Eingabe-Reihenfolge.
 namespace System.Linq
 {
     /// <summary>
@@ -11,85 +14,164 @@ namespace System.Linq
     /// </summary>
     public class OrderedSequence<T> : System.Collections.IEnumerable<T>
     {
+        private System.Collections.IEnumerable<T> source;
+        private List<SortLevel<T>> levels;
+        private bool materialisiert;
         private T[] items;
-        // Die kumulative Ordnung: vergleicht zwei Elemente nach ALLEN bisherigen
-        // Schlüsseln. ThenBy hängt den neuen Schlüssel als TIEBREAK an — die
-        // bisherige Reihenfolge bleibt primär (Composite-Semantik wie in .NET).
-        private Func<T, T, int> comparer;
 
-        public OrderedSequence(T[] items, Func<T, T, int> comparer)
+        public OrderedSequence(System.Collections.IEnumerable<T> source, Func<T, int> keySelector)
         {
-            this.items = items;
-            this.comparer = comparer;
+            this.source = source;
+            this.levels = new List<SortLevel<T>>();
+            this.levels.Add(new SortLevel<T>(keySelector));
         }
 
-        /// <summary>Nachsortierung nach einem int-Schlüssel (innerhalb gleicher Gruppen).</summary>
+        public OrderedSequence(System.Collections.IEnumerable<T> source, Func<T, long> keySelector)
+        {
+            this.source = source;
+            this.levels = new List<SortLevel<T>>();
+            this.levels.Add(new SortLevel<T>(keySelector));
+        }
+
+        public OrderedSequence(System.Collections.IEnumerable<T> source, Func<T, string> keySelector)
+        {
+            this.source = source;
+            this.levels = new List<SortLevel<T>>();
+            this.levels.Add(new SortLevel<T>(keySelector));
+        }
+
+        public OrderedSequence(System.Collections.IEnumerable<T> source, Func<T, double> keySelector)
+        {
+            this.source = source;
+            this.levels = new List<SortLevel<T>>();
+            this.levels.Add(new SortLevel<T>(keySelector));
+        }
+
+        /// <summary>Nachsortierung nach einem int-Schlüssel (hängt nur eine Stufe an).</summary>
         public OrderedSequence<T> ThenBy(Func<T, int> keySelector)
         {
-            Func<T, T, int> priorComparer = this.comparer;
-            Func<T, T, int> combined = (a, b) =>
-            {
-                int prior = priorComparer(a, b);
-                if (prior != 0) { return prior; }
-                int keyA = keySelector(a);
-                int keyB = keySelector(b);
-                if (keyA < keyB) { return -1; }
-                if (keyA > keyB) { return 1; }
-                return 0;
-            };
-            return new OrderedSequence<T>(Sorter.Stable(combined, this.items), combined);
+            this.levels.Add(new SortLevel<T>(keySelector));
+            this.materialisiert = false; // Cache verwerfen — nächster Lauf nutzt alle Stufen
+            return this;
         }
 
-        /// <summary>Nachsortierung nach einem long-Schlüssel (innerhalb gleicher Gruppen).</summary>
+        /// <summary>Nachsortierung nach einem long-Schlüssel (hängt nur eine Stufe an).</summary>
         public OrderedSequence<T> ThenBy(Func<T, long> keySelector)
         {
-            Func<T, T, int> priorComparer = this.comparer;
-            Func<T, T, int> combined = (a, b) =>
-            {
-                int prior = priorComparer(a, b);
-                if (prior != 0) { return prior; }
-                long keyA = keySelector(a);
-                long keyB = keySelector(b);
-                if (keyA < keyB) { return -1; }
-                if (keyA > keyB) { return 1; }
-                return 0;
-            };
-            return new OrderedSequence<T>(Sorter.Stable(combined, this.items), combined);
+            this.levels.Add(new SortLevel<T>(keySelector));
+            this.materialisiert = false;
+            return this;
         }
 
-        /// <summary>Nachsortierung nach einem string-Schlüssel (innerhalb gleicher Gruppen).</summary>
+        /// <summary>Nachsortierung nach einem string-Schlüssel (hängt nur eine Stufe an).</summary>
         public OrderedSequence<T> ThenBy(Func<T, string> keySelector)
         {
-            Func<T, T, int> priorComparer = this.comparer;
-            Func<T, T, int> combined = (a, b) =>
-            {
-                int prior = priorComparer(a, b);
-                if (prior != 0) { return prior; }
-                return keySelector(a).CompareTo(keySelector(b));
-            };
-            return new OrderedSequence<T>(Sorter.Stable(combined, this.items), combined);
+            this.levels.Add(new SortLevel<T>(keySelector));
+            this.materialisiert = false;
+            return this;
         }
 
-        /// <summary>Nachsortierung nach einem double-Schlüssel (innerhalb gleicher Gruppen).</summary>
+        /// <summary>Nachsortierung nach einem double-Schlüssel (hängt nur eine Stufe an).</summary>
         public OrderedSequence<T> ThenBy(Func<T, double> keySelector)
         {
-            Func<T, T, int> priorComparer = this.comparer;
-            Func<T, T, int> combined = (a, b) =>
+            this.levels.Add(new SortLevel<T>(keySelector));
+            this.materialisiert = false;
+            return this;
+        }
+
+        /// <summary>
+        /// Materialisiert: Quelle sammeln, dann EIN stabiler Sortierlauf mit
+        /// einem Composite-Comparer über alle Stufen (Stufe 0 primär, Stufe 1
+        /// als Tiebreak, …). Bei genau EINER Stufe (der Normalfall) vergleicht
+        /// das Lambda den Selektor direkt — ohne Stufen-Dispatch-Frame.
+        /// Mehrfache Iteration kommt aus dem Cache.
+        /// </summary>
+        private void Materialize()
+        {
+            if (this.materialisiert) { return; }
+
+            // Quelle sammeln.
+            List<T> liste = new List<T>();
+            foreach (T element in this.source) { liste.Add(element); }
+            T[] quelle = new T[liste.Count];
+            for (int i = 0; i < liste.Count; i++) { quelle[i] = liste[i]; }
+
+            // Stufen als Array: LdElem statt List-Indexer (kein Frame pro Zugriff).
+            int stufenAnzahl = this.levels.Count;
+            SortLevel<T>[] stufenArray = new SortLevel<T>[stufenAnzahl];
+            for (int k = 0; k < stufenAnzahl; k++) { stufenArray[k] = this.levels[k]; }
+
+            Func<T, T, int> comparer;
+            if (stufenAnzahl == 1)
             {
-                int prior = priorComparer(a, b);
-                if (prior != 0) { return prior; }
-                double keyA = keySelector(a);
-                double keyB = keySelector(b);
-                if (keyA < keyB) { return -1; }
-                if (keyA > keyB) { return 1; }
-                return 0;
-            };
-            return new OrderedSequence<T>(Sorter.Stable(combined, this.items), combined);
+                // Direkt-Pfad: der häufigste Fall — der Selektor wird direkt
+                // im Lambda verglichen (kein Dispatch-Frame pro Stufe).
+                SortLevel<T> einzige = stufenArray[0];
+                if (einzige.HasInt)
+                {
+                    Func<T, int> selector = einzige.IntSelector;
+                    comparer = (a, b) =>
+                    {
+                        int keyA = selector(a);
+                        int keyB = selector(b);
+                        if (keyA < keyB) { return -1; }
+                        if (keyA > keyB) { return 1; }
+                        return 0;
+                    };
+                }
+                else if (einzige.HasLong)
+                {
+                    Func<T, long> selector = einzige.LongSelector;
+                    comparer = (a, b) =>
+                    {
+                        long keyA = selector(a);
+                        long keyB = selector(b);
+                        if (keyA < keyB) { return -1; }
+                        if (keyA > keyB) { return 1; }
+                        return 0;
+                    };
+                }
+                else if (einzige.HasString)
+                {
+                    Func<T, string> selector = einzige.StringSelector;
+                    comparer = (a, b) => selector(a).CompareTo(selector(b));
+                }
+                else
+                {
+                    Func<T, double> selector = einzige.DoubleSelector;
+                    comparer = (a, b) =>
+                    {
+                        double keyA = selector(a);
+                        double keyB = selector(b);
+                        if (keyA < keyB) { return -1; }
+                        if (keyA > keyB) { return 1; }
+                        return 0;
+                    };
+                }
+            }
+            else
+            {
+                // Mehrere Stufen: Composite über das Stufen-Array (Stufe 0
+                // primär, dann Tiebreaks — bei totaler Gleichheit zählt die
+                // Stabilität, also die Eingabe-Reihenfolge).
+                comparer = (a, b) =>
+                {
+                    for (int k = 0; k < stufenAnzahl; k++)
+                    {
+                        int ergebnis = stufenArray[k].CompareElements(a, b);
+                        if (ergebnis != 0) { return ergebnis; }
+                    }
+                    return 0;
+                };
+            }
+            this.items = Sorter.Stable(comparer, quelle);
+            this.materialisiert = true;
         }
 
         // Für foreach: liefert einen generischen Enumerator.
         public System.Collections.IEnumerator<T> GetEnumerator()
         {
+            this.Materialize();
             return new OrderedSequenceEnumerator<T>(this.items);
         }
     }

@@ -17,6 +17,18 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   für Referenz-Typen; Wertetypen werden abgelehnt (HX2192). In dieser
   Version deklarativ (Null-Zulässigkeit ist die Norm), Syntax reserviert
   für spätere Null-Analysen.
+- **LINQ-Sortierung überarbeitet (OrderBy/ThenBy):** `ThenBy` hängt nur
+  noch eine Schlüssel-Stufe an (O(1), Cache-Invalidierung) — materialisiert
+  wird EINMAL mit EINEM stabilen Sortierlauf über einen Composite-Comparer
+  (Stufe 0 primär, Stufe 1 als Tiebreak, … statt einer kompletten
+  Re-Sortierung pro ThenBy). Bei genau einer Stufe vergleicht das Lambda
+  den Selektor direkt ohne Stufen-Dispatch-Frame. Mehrfache Iteration
+  kommt aus dem Cache. Gemessen (normalisiert auf Where+Count): OrderBy
+  gleichauf mit der alten eager-Version, OrderBy+ThenBy ~10 % besser.
+  Experimentell gemessen und verworfen: Keys einmal pro Element cachen und
+  geboxt vergleichen (Schwartzian-Transform) — in dieser VM ~3× langsamer
+  als Selector-Aufrufe pro Vergleich (GC-Druck der geboxten Keys und
+  Box-Indirektion schlagen die gesparten Frames).
 - **`yield return`/`yield break` (Iteratoren):** Methoden mit Iterator-
   Rückgabetyp (IEnumerable<T>/IEnumerator<T>) liefern Elemente lazy —
   die VM friert den laufenden Frame ein und setzt ihn bei MoveNext an
