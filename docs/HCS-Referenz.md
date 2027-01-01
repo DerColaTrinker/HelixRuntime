@@ -252,6 +252,39 @@ Regeln (wie in C#):
   gib den Delegattyp explizit an)
 - `var x = null;` lehnt der Compiler ab (kein Typ ableitbar — HX2191)
 
+## Operatoren und Konvertierungen
+
+Operatoren werden mit der C#-Syntax direkt im Typ deklariert — der
+Compiler übersetzt sie in op_-Methoden (op_Addition, op_Equality, …):
+
+```hx
+public static Fracht operator +(Fracht a, Fracht b) { ... }
+public static Fracht operator *(Fracht a, int faktor) { ... }
+public static bool operator ==(Fracht a, Fracht b) { ... }
+public static bool operator !=(Fracht a, Fracht b) { return !(a == b); }
+public static Paket operator <<(Paket p, int n) { ... }
+public static Paket operator &(Paket a, Paket b) { ... }
+```
+
+Unterstützt: `+ - * / % == != < > <= >= << >> & | ^ ~ ++ --`
+(`&&`/`||` werden kurzgeschlossen und sind nicht überladbar).
+Überladene Operatoren haben Vorrang vor den eingebauten Formen; der
+linke Operandentyp wird zuerst durchsucht, dann der rechte.
+
+**Implizite und explizite Konvertierungen** folgen derselben Syntax:
+
+```hx
+public static implicit operator Fracht(int kilogramm)   // automatische Umwandlung
+public static explicit operator double(Fracht f)        // nur per Cast
+```
+
+- **implicit**: wird automatisch angewendet — bei Zuweisungen,
+  Argumenten und Rückgaben (`Fracht f = 125;`)
+- **explicit**: nur bei Casts (`(double)fracht`) — nutzerdefinierte
+  Konvertierungen haben Vorrang vor den eingebauten Formen
+- Pro Typpaar eine Konvertierung; die Methode ist statisch mit genau
+  einem Parameter
+
 ## ? — Nullable-Annotationen
 
 Das `?`-Suffix kennzeichnet Null-Zulässigkeit ausdrücklich — nur für

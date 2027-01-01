@@ -1093,8 +1093,18 @@ public sealed class HelixEmitter
             case CastExpressionSyntax cast:
                 {
                     EmitExpression(cast.Expression, code, recordLine);
-                    code.Op(HelixOpCode.CastClass);
-                    code.U32(AddTypeRef(cast.BoundTargetType ?? _binder.ObjectType));
+                    if (cast.BoundConversion != null)
+                    {
+                        // Nutzerdefinierte Konvertierung: statischer Aufruf
+                        // des op_Explicit/op_Implicit-Operators.
+                        code.Op(HelixOpCode.Call);
+                        code.U32(AddMethodRef(cast.BoundConversion));
+                    }
+                    else
+                    {
+                        code.Op(HelixOpCode.CastClass);
+                        code.U32(AddTypeRef(cast.BoundTargetType ?? _binder.ObjectType));
+                    }
                     break;
                 }
 
@@ -1132,6 +1142,15 @@ public sealed class HelixEmitter
                 code.Op(HelixOpCode.LdLoc);
                 code.U16((ushort)outArg.BoundTempSymbol.Slot);
                 break;
+        }
+
+        // Nutzerdefinierte implizite Konvertierung: nach dem Wert-Ausdruck
+        // den op_Implicit-Aufruf anfügen (Zuweisungen, Argumente, Rückgaben).
+        // Cast-Knoten behandeln ihre Konvertierung selbst (op_Explicit).
+        if (expr.BoundConversion != null && expr is not CastExpressionSyntax)
+        {
+            code.Op(HelixOpCode.Call);
+            code.U32(AddMethodRef(expr.BoundConversion));
         }
     }
 

@@ -1717,7 +1717,8 @@ public sealed class HelixBinder
                 _diag.Add(DiagnosticSeverity.Error, "HX2138",
                     $"Der Operator '{method.Name}' braucht einen Rückgabetyp.", decl.Span);
             }
-            int erwartet = method.Name is "op_UnaryNegation" or "op_LogicalNot" ? 1 : 2;
+            int erwartet = method.Name is "op_UnaryNegation" or "op_LogicalNot"
+                or "op_Implicit" or "op_Explicit" ? 1 : 2;
             if (method.Parameters.Count != erwartet)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2139",

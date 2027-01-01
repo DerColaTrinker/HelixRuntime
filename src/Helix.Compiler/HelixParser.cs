@@ -852,18 +852,54 @@ public sealed class HelixParser
 
         var nameToken = ExpectIdentifier("Membername");
 
-        // Operator-Überladung: "public static Vector operator +(Vector a, Vector b)"
-        if (nameToken.Text == "operator" && IsOperatorToken(Current.Kind) && Current.Kind != HelixTokenKind.LParen)
+        // Konvertierungs-Operator: "implicit operator double(...)" — der
+        // Typ-Parser hat "implicit"/"explicit" bereits als Typ-Namen gelesen
+        // (das ist hier das Kennzeichen); der Membername ist "operator".
+        if ((type.Name == "implicit" || type.Name == "explicit") && nameToken.Text == "operator")
         {
-            var opToken = Advance();
-            string opName = OperatorMethodName(opToken.Kind)
-                ?? throw new InvalidOperationException("unbekannter Operator");
-            var method = ParseMethodRest(type, new HelixToken(HelixTokenKind.Identifier, opName, 0, "", nameToken.Span), start);
-            method.Doc = TakeDoc();
-            method.Attributes.AddRange(attributeList);
-            method.Modifiers.AddRange(modifiers);
-            classDecl.Members.Add(method);
+            bool istImplicit = type.Name == "implicit";
+            var rueckgabeTyp = ParseTypeSyntax();
+            string konvName = istImplicit ? "op_Implicit" : "op_Explicit";
+            var konvMethode = ParseMethodRest(rueckgabeTyp,
+                new HelixToken(HelixTokenKind.Identifier, konvName, 0, "", Span(start)), start);
+            konvMethode.Doc = TakeDoc();
+            konvMethode.Attributes.AddRange(attributeList);
+            konvMethode.Modifiers.AddRange(modifiers);
+            classDecl.Members.Add(konvMethode);
             return;
+        }
+
+        // Operator-Überladung mit dem operator-Keyword nach dem Namen.
+        if (nameToken.Text == "operator" && Current.Kind != HelixTokenKind.LParen)
+        {
+            // Shifts: "<<" / ">>" sind zwei Tokens (der Lexer kennt sie bewusst
+            // nicht als Doppeltoken — siehe die generischen Schließklammern).
+            string? opName = null;
+            if (Current.Kind == HelixTokenKind.Lt && Peek(1).Kind == HelixTokenKind.Lt)
+            {
+                Advance(); Advance();
+                opName = "op_LeftShift";
+            }
+            else if (Current.Kind == HelixTokenKind.Gt && Peek(1).Kind == HelixTokenKind.Gt)
+            {
+                Advance(); Advance();
+                opName = "op_RightShift";
+            }
+            else if (IsOperatorToken(Current.Kind))
+            {
+                opName = OperatorMethodName(Current.Kind)
+                    ?? throw new InvalidOperationException("unbekannter Operator");
+                Advance();
+            }
+            if (opName != null)
+            {
+                var method = ParseMethodRest(type, new HelixToken(HelixTokenKind.Identifier, opName, 0, "", nameToken.Span), start);
+                method.Doc = TakeDoc();
+                method.Attributes.AddRange(attributeList);
+                method.Modifiers.AddRange(modifiers);
+                classDecl.Members.Add(method);
+                return;
+            }
         }
 
         if (Current.Kind == HelixTokenKind.LParen || Current.Kind == HelixTokenKind.Lt)
@@ -2052,7 +2088,8 @@ public sealed class HelixParser
         HelixTokenKind.Plus or HelixTokenKind.Minus or HelixTokenKind.Star or HelixTokenKind.Slash
         or HelixTokenKind.Percent or HelixTokenKind.Eq or HelixTokenKind.Ne
         or HelixTokenKind.Lt or HelixTokenKind.Gt or HelixTokenKind.Le or HelixTokenKind.Ge
-        or HelixTokenKind.Not;
+        or HelixTokenKind.Not or HelixTokenKind.Amp or HelixTokenKind.Pipe or HelixTokenKind.Caret
+        or HelixTokenKind.Tilde or HelixTokenKind.PlusPlus or HelixTokenKind.MinusMinus;
 
     /// <summary>C#-ähnliche Metadatennamen für Operatoren (op_Addition, ...).</summary>
     private static string? OperatorMethodName(HelixTokenKind kind) => kind switch
@@ -2069,6 +2106,12 @@ public sealed class HelixParser
         HelixTokenKind.Le => "op_LessThanOrEqual",
         HelixTokenKind.Ge => "op_GreaterThanOrEqual",
         HelixTokenKind.Not => "op_LogicalNot",
+        HelixTokenKind.Amp => "op_BitwiseAnd",
+        HelixTokenKind.Pipe => "op_BitwiseOr",
+        HelixTokenKind.Caret => "op_ExclusiveOr",
+        HelixTokenKind.Tilde => "op_OnesComplement",
+        HelixTokenKind.PlusPlus => "op_Increment",
+        HelixTokenKind.MinusMinus => "op_Decrement",
         _ => null,
     };
 

@@ -768,6 +768,28 @@ public sealed class ExpressionBinder
                         return _binder.LongType;
                     return _binder.IntType;
                 }
+                // Nutzerdefinierte Operatoren (op_BitwiseAnd/Or/ExclusiveOr).
+                {
+                    string bitName = binary.Op switch
+                    {
+                        BinaryOperatorKind.BitAnd => "op_BitwiseAnd",
+                        BinaryOperatorKind.BitOr => "op_BitwiseOr",
+                        _ => "op_ExclusiveOr",
+                    };
+                    foreach (var owner in new[] { left, right })
+                    {
+                        if (!owner.IsClass) continue;
+                        var kandidaten = owner.GetMethodCandidates(bitName).ToList();
+                        if (kandidaten.Count == 0) continue;
+                        var best = ResolveMethodOverload(kandidaten,
+                            new List<TypeSymbol> { left, right }, binary.Span, bitName);
+                        if (best != null)
+                        {
+                            binary.BoundOperator = best;
+                            return best.ReturnType;
+                        }
+                    }
+                }
                 _diag.Add(DiagnosticSeverity.Error, "HX2159",
                     $"Der Operator '{OpName(binary.Op)}' braucht ganzzahlige Operanden ('{left.FullName}', '{right.FullName}').",
                     binary.Span);
@@ -779,10 +801,28 @@ public sealed class ExpressionBinder
                 // Breite an. Ergebnis folgt dem linken Operanden (long bleibt long).
                 if (IsIntegralType(left) && IsIntegralType(right))
                     return left.Primitive == HelixPrimitiveKind.Long ? _binder.LongType : _binder.IntType;
+                // Nutzerdefinierte Operatoren: op_LeftShift/op_RightShift
+                // (der Aufrufer-Typ muss die Klasse sein — der linke Operand).
+                if (left.IsClass)
+                {
+                    var shiftKandidaten = left.GetMethodCandidates(
+                        binary.Op == BinaryOperatorKind.Shl ? "op_LeftShift" : "op_RightShift").ToList();
+                    if (shiftKandidaten.Count > 0)
+                    {
+                        var shiftBest = ResolveMethodOverload(shiftKandidaten,
+                            new List<TypeSymbol> { left, right }, binary.Span, "op_Shift");
+                        if (shiftBest != null)
+                        {
+                            binary.BoundOperator = shiftBest;
+                            return shiftBest.ReturnType;
+                        }
+                    }
+                }
                 _diag.Add(DiagnosticSeverity.Error, "HX2159",
                     $"Der Operator '{OpName(binary.Op)}' braucht ganzzahlige Operanden ('{left.FullName}', '{right.FullName}').",
                     binary.Span);
                 return _binder.IntType;
+
         }
         return _binder.ObjectType;
     }
@@ -2422,6 +2462,21 @@ public sealed class ExpressionBinder
             return _binder.ObjectType;
         }
 
+        // Nutzerdefinierte Konvertierungen: op_Explicit (auch bei implizit
+        // möglichen Umwandlungen zulässig, wie in C#), sonst op_Implicit.
+        // Sie haben Vorrang vor den eingebauten Formen — der Cast läuft dann
+        // über den statischen Operator-Aufruf.
+        if (sourceType.IsClass || targetType.IsClass)
+        {
+            cast.BoundConversion = FindeConversion(sourceType, targetType, "op_Explicit")
+                ?? FindeConversion(sourceType, targetType, "op_Implicit");
+        }
+        if (cast.BoundConversion != null)
+        {
+            cast.BoundTargetType = targetType;
+            return targetType;
+        }
+
         int cost = ConversionCost(sourceType, targetType);
         bool enumUmwandlung = (sourceType.IsEnum && targetType.Primitive == HelixPrimitiveKind.Int)
                            || (sourceType.Primitive == HelixPrimitiveKind.Int && targetType.IsEnum);
@@ -2530,6 +2585,28 @@ public sealed class ExpressionBinder
     /// <summary>
     /// Konvertierungskosten: 0 = exakt, 1 = implizit möglich, -1 = nicht möglich.
     /// </summary>
+    /// <summary>
+    /// Sucht eine nutzerdefinierte Konvertierung: op_Implicit/op_Explicit
+    /// auf dem Quell- oder Ziel-Typ (Parameter: die Quelle, Rückgabe: das Ziel).
+    /// </summary>
+    private MethodSymbol? FindeConversion(TypeSymbol from, TypeSymbol to, string opName)
+    {
+        foreach (var owner in new[] { from, to })
+        {
+            if (!owner.IsClass) continue;
+            foreach (var m in owner.GetMethodCandidates(opName))
+            {
+                if (m.ParamTypeRefs.Count == 1
+                    && m.ParamTypeRefs[0] == from.FullName
+                    && m.ReturnType.FullName == to.FullName)
+                {
+                    return m;
+                }
+            }
+        }
+        return null;
+    }
+
     private int ConversionCost(TypeSymbol from, TypeSymbol to)
     {
         if (from.FullName == to.FullName) return 0;
@@ -2562,6 +2639,10 @@ public sealed class ExpressionBinder
 
         if (from.IsClass && to.IsClass && from.DerivesFrom(to)) return 1;
         if (from.IsArray && to.Primitive == HelixPrimitiveKind.Object) return 1;
+
+        // Nutzerdefinierte implizite Konvertierungen (op_Implicit) — Kosten 2
+        // (nach allen eingebauten Formen, also bevorzugt diese).
+        if (FindeConversion(from, to, "op_Implicit") != null) return 2;
         return -1;
     }
 
@@ -2571,7 +2652,16 @@ public sealed class ExpressionBinder
     private void RequireConvertible(TypeSymbol from, TypeSymbol to, ExpressionSyntax expr, BindingContext ctx, string message)
     {
         if (from.FullName == to.FullName) return;
-        if (ConversionCost(from, to) >= 0) return;
+        if (ConversionCost(from, to) >= 0)
+        {
+            // Nutzerdefinierte implizite Konvertierung: der Emitter fügt den
+            // op_Implicit-Aufruf an (Kosten 2 = nutzerdefiniert).
+            if (ConversionCost(from, to) == 2)
+            {
+                expr.BoundConversion = FindeConversion(from, to, "op_Implicit");
+            }
+            return;
+        }
 
         // Methodengruppe -> Delegat: "Vergleich v = Werkzeuge.Max;".
         // Die Signatur der Methode muss zum Delegatentyp passen.

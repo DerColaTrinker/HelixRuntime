@@ -32,6 +32,14 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   und Ketten (jede Stufe kann abbrechen).
 - **`is`-Muster:** `if (form is Kreis k)` — Typprüfung und gecastete
   Variable in einem; die Variable ist im Then-Zweig sichtbar.
+- **Operatoren und Konvertierungen:** Operator-Überladungen mit der
+  C#-Syntax in jedem Typ (`operator +`, `operator <<`, `operator &`,
+  `++`/`--` …) — **implicit/explizite Konvertierungen** inklusive:
+  `implicit operator Fracht(int kg)` wird bei Zuweisungen und Argumenten
+  automatisch angewendet (Kosten 2, nach allen eingebauten Formen);
+  `explicit operator double(Fracht f)` nur per Cast — nutzerdefinierte
+  Konvertierungen haben Vorrang vor den eingebauten Formen. Der Emitter
+  erzeugt statische op_-Aufrufe statt CastClass.
 - **Erweiterungsmethoden (`extension class`):** Neue public Methoden
   auf bestehenden Typen — Empfänger als Parameter am Klassenkopf
   (`public extension class X(string stg)`), C#-14-Stil. Lowering zu
