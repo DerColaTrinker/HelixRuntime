@@ -1600,7 +1600,9 @@ public sealed class HelixParser
                     // is-Muster: "x is Hund h" — die Variable im Then-Zweig.
                     musterName = Advance().Text;
                 }
-                left = new IsExpressionSyntax(left, isType.Name + (isType.IsArray ? "[]" : ""), musterName, left.Span);
+                // WrittenName (inkl. Typargumente + Array-Suffix) — sonst
+                // verliert ein generischer is-Typ wie "is List<T>" die Argumente.
+                left = new IsExpressionSyntax(left, isType.WrittenName, musterName, left.Span);
                 continue;
             }
 

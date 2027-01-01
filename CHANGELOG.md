@@ -17,6 +17,17 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   für Referenz-Typen; Wertetypen werden abgelehnt (HX2192). In dieser
   Version deklarativ (Null-Zulässigkeit ist die Norm), Syntax reserviert
   für spätere Null-Analysen.
+- **LINQ-Schnellpfade für `Count()`/`Last()`:** Auf einer `List<T>` sind
+  beide O(1) (Count-Property bzw. Indexer statt kompletter Durchläufe —
+  `Last()` auf 100k Elementen: ~300 ms -> ~0 ms); für alle anderen
+  Sequenzen bleibt der foreach-Fallback. Drei Begleitfixes, die der
+  Fast-Path aufdeckte: das `is`-Muster verlor generische Typargumente
+  (`is List<T>` kam als `is List` beim Binder an — der Parser nutzt jetzt
+  `WrittenName`); die VM konnte typgelöschte generische `is`-Ziele nicht
+  prüfen (in einer generischen Klasse ist der TypRef "List<T>" mit
+  Typparameter — die Basis entscheidet über den Namen der konkreten
+  Instanz) und generische Delegat-Typen (`is Action<string>`) prüften
+  gar nicht (Basis-Delegat entscheidet, zur Laufzeit typgelöscht).
 - **LINQ-Sortierung überarbeitet (OrderBy/ThenBy):** `ThenBy` hängt nur
   noch eine Schlüssel-Stufe an (O(1), Cache-Invalidierung) — materialisiert
   wird EINMAL mit EINEM stabilen Sortierlauf über einen Composite-Comparer

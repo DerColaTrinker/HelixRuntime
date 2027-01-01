@@ -1176,11 +1176,31 @@ public sealed class VirtualMachine
             case HelixDelegate:
                 if (typeName == "object") return true;
                 var delegatTyp = Archives.FindType(typeName);
-                return delegatTyp != null && delegatTyp.IsDelegate;
+                if (delegatTyp != null && delegatTyp.IsDelegate) return true;
+                // Generische Delegat-Typen (Action<string>, Func<int, int>)
+                // sind zur Laufzeit typgelöscht — die Basis (Action, Func)
+                // entscheidet, ob der Wert ein passender Delegat ist.
+                int delegateLtIndex = typeName.IndexOf('<');
+                if (delegateLtIndex > 0)
+                {
+                    var basisTyp = Archives.FindType(typeName[..delegateLtIndex]);
+                    return basisTyp != null && basisTyp.IsDelegate;
+                }
+                return false;
             case HelixInstance instance:
                 if (typeName == "object") return true;
                 var targetType = Archives.FindType(typeName);
-                return targetType != null && targetType.IsAssignableFrom(instance.Type);
+                if (targetType != null && targetType.IsAssignableFrom(instance.Type)) return true;
+                // Generische is-Ziele im Typparameter-Kontext ("is List<T>" in
+                // einer generischen Klasse) sind typgelöscht: Der TypRef hält
+                // den Platzhalter ("List<T>") — die Basis entscheidet über
+                // den Namen der konkreten Instanz ("List<int>").
+                int instanceLtIndex = typeName.IndexOf('<');
+                if (instanceLtIndex > 0)
+                {
+                    return instance.Type.FullName.StartsWith(typeName[..instanceLtIndex] + "<", System.StringComparison.Ordinal);
+                }
+                return false;
             default:
                 // enum-Werte sind zur Laufzeit ints – ein int passt in jeden enum-Typ.
                 if (value is int)

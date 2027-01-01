@@ -60,6 +60,16 @@ namespace System.Linq
         /// <summary>Liefert das letzte Element; InvalidOperationException bei einer leeren Sequenz.</summary>
         public T Last()
         {
+            // Fast-Path: List<T> liefert das letzte Element über den Indexer
+            // (O(1) statt kompletter Durchlauf).
+            if (source is System.Collections.List<T> liste)
+            {
+                if (liste.Count == 0)
+                {
+                    throw new InvalidOperationException("Die Sequenz enthält keine Elemente.");
+                }
+                return liste[liste.Count - 1];
+            }
             T[] letzter = new T[1];
             bool gefunden = false;
             foreach (T element in source)
@@ -97,6 +107,11 @@ namespace System.Linq
         /// <summary>Zählt alle Elemente.</summary>
         public int Count()
         {
+            // Fast-Path: List<T> trägt die Anzahl (O(1) statt Durchlauf).
+            if (source is System.Collections.List<T> liste)
+            {
+                return liste.Count;
+            }
             int count = 0;
             foreach (T element in source)
             {
