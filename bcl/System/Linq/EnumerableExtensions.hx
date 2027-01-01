@@ -9,7 +9,7 @@ namespace System.Linq
     /// Erweiterungsmethoden für alle Sequenzen (IEnumerable&lt;T&gt;):
     /// List&lt;T&gt;, Arrays über ToList, eigene Implementierungen.
     /// </summary>
-    public extension class EnumerableExtensions(System.Collections.Generic.IEnumerable<T> source)
+    public extension class EnumerableExtensions(System.Collections.IEnumerable<T> source)
     {
         /// <summary>Liefert das erste Element; InvalidOperationException bei einer leeren Sequenz.</summary>
         public T First()

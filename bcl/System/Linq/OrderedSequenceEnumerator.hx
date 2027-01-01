@@ -1,8 +1,8 @@
 // Enumerator für OrderedSequence<T> (separate Klasse — verschachtelte
-// Klassen gibt es noch nicht; gleiche Trennung wie ArrayListEnumerator).
+// Klassen gibt es in HCS noch nicht).
 namespace System.Linq
 {
-    public class OrderedSequenceEnumerator<T> : System.Collections.Generic.IEnumerator<T>
+    public class OrderedSequenceEnumerator<T> : System.Collections.IEnumerator<T>
     {
         private T[] items;
         private int index;

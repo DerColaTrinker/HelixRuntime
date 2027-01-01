@@ -27,6 +27,13 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
 
 ### Standardbibliothek
 
+- **Namespace-Änderung (Bruch):** `IEnumerable<T>`/`IEnumerator<T>` liegen
+  jetzt in `System.Collections` — der Namespace `System.Collections.Generic`
+  existiert nicht mehr. Die non-generischen Varianten (`IEnumerable`,
+  `IEnumerator`) sind entfallen; `ArrayList` ebenfalls (die typsichere
+  `List<T>` ist der Nachfolger — eigene Sammlungen implementieren
+  `IEnumerable<object>` bzw. direkt den konkreten Elementtyp).
+
 - **`System.Linq.EnumerableExtensions`:** LINQ-Erweiterungsmethoden für
   jedes `IEnumerable<T>` — `First`, `FirstOrDefault`, `Last`, `Where`,
   `Select<R>`, `Count`, `Any`, `All`, `Contains`, `ToList`, `ToArray`

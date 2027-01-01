@@ -16,7 +16,7 @@ public static class EndToEndTests
         tests.Add(("Schleifen, Arrays, break/continue", TestLoopsAndArrays));
         tests.Add(("Ausnahmen (throw/catch)", TestExceptions));
         tests.Add(("Unbehandelte Ausnahme -> Trace + Exit-Code", TestUncaughtException));
-        tests.Add(("ArrayList (Collections)", TestArrayList));
+        tests.Add(("List<T> (Collections)", TestArrayList));
         tests.Add(("String-Operationen", TestStrings));
         tests.Add(("Statisch, const, readonly, Math", TestStaticAndConst));
         tests.Add(("Main mit Argumenten", TestMainWithArgs));
@@ -304,6 +304,7 @@ public static class EndToEndTests
 
     private static bool TestArrayList()
     {
+        // Listengrundlagen über die generische Liste (typsicher).
         string source = """
             using System;
             using System.Collections;
@@ -314,7 +315,7 @@ public static class EndToEndTests
                 {
                     public static void Main()
                     {
-                        ArrayList liste = new ArrayList();
+                        List<string> liste = new List<string>();
                         liste.Add("a");
                         liste.Add("b");
                         liste.Add("c");
@@ -1021,7 +1022,7 @@ public static class EndToEndTests
                         Console.WriteLine(Calculator.Greet("Ben", "Hi"));
                         Console.WriteLine(Calculator.Greet("Cleo", "Hola", true));
 
-                        System.Collections.ArrayList liste = new System.Collections.ArrayList();
+                        List<int> liste = new List<int>();
                         liste.Add(5);
                         liste[0] += 100;
                         Console.WriteLine(liste[0]);
@@ -1071,7 +1072,8 @@ public static class EndToEndTests
                         Console.WriteLine(b is IMovable);
                         Console.WriteLine(b is Car);
 
-                        ArrayList liste = new ArrayList();
+                        // Typsicher: List<IMovable> nimmt beide Implementierungen.
+                        List<IMovable> liste = new List<IMovable>();
                         liste.Add(new Car());
                         liste.Add(new Ship());
                         foreach (IMovable fahrzeug in liste)
@@ -1186,7 +1188,6 @@ public static class EndToEndTests
         string source = """
             using System;
             using System.Collections;
-            using System.Collections.Generic;
 
             namespace Demo
             {
@@ -1201,8 +1202,8 @@ public static class EndToEndTests
                         zahlen.Add(3);
 
                         // Über das Interface nutzen (virtueller Aufruf).
-                        System.Collections.Generic.IEnumerable<int> aufzaehlbar = zahlen;
-                        System.Collections.Generic.IEnumerator<int> enumerator = aufzaehlbar.GetEnumerator();
+                        System.Collections.IEnumerable<int> aufzaehlbar = zahlen;
+                        System.Collections.IEnumerator<int> enumerator = aufzaehlbar.GetEnumerator();
                         while (enumerator.MoveNext())
                         {
                             Console.WriteLine(enumerator.Current);
@@ -1218,7 +1219,7 @@ public static class EndToEndTests
                         Console.WriteLine(Counte(zahlen));
                     }
 
-                    public static int Counte(System.Collections.Generic.IEnumerable<int> quelle)
+                    public static int Counte(System.Collections.IEnumerable<int> quelle)
                     {
                         int anzahl = 0;
                         foreach (int item in quelle)

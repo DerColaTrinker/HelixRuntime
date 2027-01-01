@@ -1,16 +1,19 @@
-// Enumerator-Abstraktion: foreach funktioniert mit jedem Typ, der
-// IEnumerable implementiert (GetEnumerator -> MoveNext/Current).
+// Generische Enumerator-Abstraktion: foreach funktioniert mit jedem Typ,
+// der IEnumerable<T> implementiert (GetEnumerator -> MoveNext/Current).
+// Der Namespace System.Collections hält die Interfaces zentral — die
+// non-generischen Varianten gibt es nicht mehr — ArrayList wurde entfernt
+// (List<T> ist der generische Nachfolger).
 namespace System.Collections
 {
-    public interface IEnumerable
+    public interface IEnumerable<T>
     {
-        IEnumerator GetEnumerator();
+        IEnumerator<T> GetEnumerator();
     }
 
-    public interface IEnumerator
+    public interface IEnumerator<T>
     {
         bool MoveNext();
 
-        object Current { get; }
+        T Current { get; }
     }
 }

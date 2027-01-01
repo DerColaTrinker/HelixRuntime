@@ -531,7 +531,7 @@ foreach (Form element in formen) { ... }  // Interfaces in foreach
 Der Compiler prüft, dass die Klasse ALLE Interface-Member implementiert.
 
 **foreach-Protokoll:** eigene Sammlungen implementieren
-`IEnumerable<T>`/`IEnumerator<T>` aus `System.Collections.Generic`
+`IEnumerable<T>`/`IEnumerator<T>` aus `System.Collections`
 (`GetEnumerator()`, `MoveNext()`, `Current`).
 
 ## Generics
@@ -887,10 +887,9 @@ Console.WriteLine(dauer.ToString());          // 03:00:00
 
 | Klasse | Beschreibung |
 |---|---|
-| `System.Collections.ArrayList` | dynamische Liste (nicht generisch): `Add`, `Count`, Indexer, `Contains`, `RemoveAt`, `Clear` |
 | `System.Collections.List<T>` | generische Liste: `Add`, `Count`, Indexer, `Contains`, `RemoveAt`, `Clear`, `GetEnumerator` |
 | `System.Collections.Dictionary<K, V>` | Schlüssel-Wert-Map: `Add`, Indexer (liest/schreibt), `ContainsKey`, `Remove`, `Clear`, `Count` |
-| `System.Collections.Generic.IEnumerable<T>` / `IEnumerator<T>` | foreach-Protokoll |
+| `System.Collections.IEnumerable<T>` / `IEnumerator<T>` | foreach-Protokoll (generische Variante — die non-generischen gibt es nicht mehr) |
 
 ### System.Linq — Erweiterungen für Sequenzen
 

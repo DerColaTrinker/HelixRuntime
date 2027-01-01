@@ -2,7 +2,7 @@
 // foreach funktioniert. Zeigt in HCS: Generics, Interfaces, Indexer.
 namespace System.Collections
 {
-    public class List<T> : System.Collections.Generic.IEnumerable<T>
+    public class List<T> : System.Collections.IEnumerable<T>
     {
         private T[] items;
         private int count;
@@ -87,7 +87,7 @@ namespace System.Collections
         }
 
         // Für foreach: liefert einen generischen Enumerator.
-        public System.Collections.Generic.IEnumerator<T> GetEnumerator()
+        public System.Collections.IEnumerator<T> GetEnumerator()
         {
             return new ListEnumerator<T>(this.items, this.count);
         }
@@ -95,7 +95,7 @@ namespace System.Collections
 
     // Getrennte Enumerator-Klasse (verschachtelte Klassen gibt es noch nicht).
     // Implementiert IEnumerator<T>: Current liefert den Elementtyp direkt.
-    public class ListEnumerator<T> : System.Collections.Generic.IEnumerator<T>
+    public class ListEnumerator<T> : System.Collections.IEnumerator<T>
     {
         private T[] items;
         private int count;

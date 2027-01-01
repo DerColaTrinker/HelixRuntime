@@ -9,7 +9,7 @@ namespace System.Linq
     /// IEnumerable&lt;T&gt;, damit alle anderen Erweiterungen (Where, Count,
     /// First, …) direkt darauf arbeiten.
     /// </summary>
-    public class OrderedSequence<T> : System.Collections.Generic.IEnumerable<T>
+    public class OrderedSequence<T> : System.Collections.IEnumerable<T>
     {
         private T[] items;
         // Die kumulative Ordnung: vergleicht zwei Elemente nach ALLEN bisherigen
@@ -88,7 +88,7 @@ namespace System.Linq
         }
 
         // Für foreach: liefert einen generischen Enumerator.
-        public System.Collections.Generic.IEnumerator<T> GetEnumerator()
+        public System.Collections.IEnumerator<T> GetEnumerator()
         {
             return new OrderedSequenceEnumerator<T>(this.items);
         }
