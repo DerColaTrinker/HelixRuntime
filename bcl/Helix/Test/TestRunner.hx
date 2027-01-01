@@ -1,0 +1,59 @@
+// Führt die registrierten Tests nacheinander aus. Der vom Compiler
+// erzeugte Testlauf ("helix test") meldet jeden [Test] per Add an und
+// ruft RunAll auf: Ein Fehler in einem Test stoppt die übrigen nicht,
+// und der Rückgabewert (Anzahl der Fehlschläge) wird zum Exit-Code.
+using System;
+using System.Collections;
+
+namespace Helix.Test
+{
+    /// Führt die registrierten Tests nacheinander aus.
+    public class TestRunner
+    {
+        private List<string> names;
+        private List<Action> tests;
+
+        public TestRunner()
+        {
+            this.names = new List<string>();
+            this.tests = new List<Action>();
+        }
+
+        /// Registriert einen Test (Name nur für die Ausgabe).
+        public void Add(string name, Action test)
+        {
+            this.names.Add(name);
+            this.tests.Add(test);
+        }
+
+        /// Führt alle Tests aus und liefert die Anzahl der Fehlschläge.
+        public int RunAll()
+        {
+            int bestanden = 0;
+            int fehlgeschlagen = 0;
+            for (int i = 0; i < this.tests.Count; i++)
+            {
+                try
+                {
+                    this.tests[i]();
+                    bestanden = bestanden + 1;
+                    Console.WriteLine("  ✓ " + this.names[i]);
+                }
+                catch (AssertionException fehl)
+                {
+                    fehlgeschlagen = fehlgeschlagen + 1;
+                    Console.WriteLine("  ✗ " + this.names[i] + " — " + fehl.Message);
+                }
+                catch (Exception anderer)
+                {
+                    fehlgeschlagen = fehlgeschlagen + 1;
+                    Console.WriteLine("  ✗ " + this.names[i] + " — Ausnahme: " + anderer.Message);
+                }
+            }
+            Console.WriteLine("");
+            Console.WriteLine(bestanden + " bestanden, " + fehlgeschlagen + " fehlgeschlagen ("
+                + this.tests.Count + " gesamt).");
+            return fehlgeschlagen;
+        }
+    }
+}
