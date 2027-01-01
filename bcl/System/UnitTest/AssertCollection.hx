@@ -66,29 +66,29 @@ namespace System.UnitTest
         }
 
         /// Prüft, dass die Liste den Wert enthält.
-        public static void Enthält<T>(List<T> liste, T wert)
+        public static void Contains<T>(List<T> list, T value)
         {
-            if (!liste.Contains(wert))
+            if (!list.Contains(value))
             {
-                throw new AssertionException("Die Liste enthält den Wert " + wert + " nicht.");
+                throw new AssertionException("Die Liste enthält den Wert " + value + " nicht.");
             }
         }
 
         /// Prüft, dass die Liste leer ist.
-        public static void Leer<T>(List<T> liste)
+        public static void IsEmpty<T>(List<T> list)
         {
-            if (liste.Count != 0)
+            if (list.Count != 0)
             {
-                throw new AssertionException("Die Liste sollte leer sein, hat aber " + liste.Count + " Elemente.");
+                throw new AssertionException("Die Liste sollte leer sein, hat aber " + list.Count + " Elemente.");
             }
         }
 
         /// Prüft die Anzahl der Elemente in der Liste.
-        public static void Anzahl<T>(List<T> liste, int erwartet)
+        public static void Count<T>(List<T> list, int expected)
         {
-            if (liste.Count != erwartet)
+            if (list.Count != expected)
             {
-                throw new AssertionException("Erwartete Anzahl: " + erwartet + ", erhalten: " + liste.Count);
+                throw new AssertionException("Erwartete Anzahl: " + expected + ", erhalten: " + list.Count);
             }
         }
     }

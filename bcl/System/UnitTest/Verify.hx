@@ -9,41 +9,41 @@ namespace System.UnitTest
     public static class Verify
     {
         /// Prüft, dass die Methode mindestens einmal gerufen wurde.
-        public static void Gerufen(List<string> protokoll, string methode)
+        public static void Called(List<string> log, string method)
         {
-            if (AnzahlAufrufe(protokoll, methode) == 0)
+            if (AnzahlAufrufe(log, method) == 0)
             {
-                throw new AssertionException("Die Methode '" + methode + "' wurde nie gerufen.");
+                throw new AssertionException("Die Methode '" + method + "' wurde nie gerufen.");
             }
         }
 
-        /// Prüft, dass die Methode genau "erwartet"-mal gerufen wurde.
-        public static void Anzahl(List<string> protokoll, string methode, int erwartet)
+        /// Prüft, dass die Methode genau "expected"-mal gerufen wurde.
+        public static void CallCount(List<string> log, string method, int expected)
         {
-            int tatsächlich = AnzahlAufrufe(protokoll, methode);
-            if (tatsächlich != erwartet)
+            int tatsächlich = AnzahlAufrufe(log, method);
+            if (tatsächlich != expected)
             {
-                throw new AssertionException("Die Methode '" + methode + "' wurde " + tatsächlich
-                    + "-mal gerufen, erwartet: " + erwartet + ".");
+                throw new AssertionException("Die Methode '" + method + "' wurde " + tatsächlich
+                    + "-mal gerufen, expected: " + expected + ".");
             }
         }
 
         /// Prüft, dass die Methode NIEMALS gerufen wurde.
-        public static void Niemals(List<string> protokoll, string methode)
+        public static void Never(List<string> log, string method)
         {
-            if (AnzahlAufrufe(protokoll, methode) > 0)
+            if (AnzahlAufrufe(log, method) > 0)
             {
-                throw new AssertionException("Die Methode '" + methode + "' sollte nie gerufen werden.");
+                throw new AssertionException("Die Methode '" + method + "' sollte nie gerufen werden.");
             }
         }
 
         /// Zählt die Protokoll-Einträge einer Methode ("Methode(" beginnt).
-        private static int AnzahlAufrufe(List<string> protokoll, string methode)
+        private static int AnzahlAufrufe(List<string> log, string method)
         {
             int anzahl = 0;
-            for (int i = 0; i < protokoll.Count; i++)
+            for (int i = 0; i < log.Count; i++)
             {
-                if (protokoll[i].StartsWith(methode + "(")) { anzahl = anzahl + 1; }
+                if (log[i].StartsWith(method + "(")) { anzahl = anzahl + 1; }
             }
             return anzahl;
         }

@@ -23,7 +23,7 @@ public sealed class LocalSymbol : Symbol
     /// Die Methode, in deren Kontext dieses Symbol deklariert wurde (Parameter-
     /// Kopien bei Captures gehen in ihren Prolog).
     /// </summary>
-    public MethodSymbol? BesitzerMethode { get; set; }
+    public MethodSymbol? OwnerMethod { get; set; }
 
     /// <summary>
     /// Bei erfassbaren Referenzen (CapturedRef): das Symbol der umgebenden

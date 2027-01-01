@@ -1354,7 +1354,7 @@ public sealed class HelixBinder
         out Dictionary<string, TypeSymbol>? substitutionsMap)
     {
         substitutionsMap = null;
-        foreach (var klasse in SichtbareExtensionKlassen(ns, usings))
+        foreach (var klasse in VisibleExtensionClasses(ns, usings))
         {
             if (System.Environment.GetEnvironmentVariable("HELIX_TRACE_EXT") != null)
                 System.Console.Error.WriteLine($"[TRACE-FE] Klasse {klasse.FullName} Methoden=[{string.Join(",", klasse.Methods.Select(m => m.Name))}] gesucht={methodenName}");
@@ -1374,17 +1374,17 @@ public sealed class HelixBinder
     }
 
     /// <summary>Alle extension-Klassen, die im Kontext (using/Namespace) sichtbar sind.</summary>
-    private IEnumerable<TypeSymbol> SichtbareExtensionKlassen(string ns, List<string> usings)
+    private IEnumerable<TypeSymbol> VisibleExtensionClasses(string ns, List<string> usings)
     {
         foreach (var typ in _internalTypes)
         {
             if (!typ.Flags.HasFlag(TypeFlags.Extension)) continue;
-            if (IstExtensionSichtbar(typ, ns, usings)) yield return typ;
+            if (IsExtensionVisible(typ, ns, usings)) yield return typ;
         }
         foreach (var typ in _externalByName.Values)
         {
             if (!typ.Flags.HasFlag(TypeFlags.Extension)) continue;
-            if (IstExtensionSichtbar(typ, ns, usings)) yield return typ;
+            if (IsExtensionVisible(typ, ns, usings)) yield return typ;
         }
     }
 
@@ -1392,33 +1392,33 @@ public sealed class HelixBinder
     /// Sichtbar wie jeder Typ: über den eigenen Namespace-Aufwärtsweg oder
     /// ein using (gleiche Auflösung wie ResolveWrittenName).
     /// </summary>
-    private bool IstExtensionSichtbar(TypeSymbol typ, string ns, List<string> usings)
+    private bool IsExtensionVisible(TypeSymbol typ, string ns, List<string> usings)
     {
-        var kurzname = typ.FullName.Contains('<')
+        var shortName = typ.FullName.Contains('<')
             ? typ.FullName[..typ.FullName.IndexOf('<')]
             : typ.FullName;
-        if (kurzname.Contains('.'))
+        if (shortName.Contains('.'))
         {
-            kurzname = kurzname[(kurzname.LastIndexOf('.') + 1)..];
+            shortName = shortName[(shortName.LastIndexOf('.') + 1)..];
         }
         var parts = ns.Length == 0 ? Array.Empty<string>() : ns.Split('.');
         for (int i = parts.Length; i >= 0; i--)
         {
-            string candidate = i == 0 ? kurzname : string.Join(".", parts.Take(i)) + "." + kurzname;
-            if (IstRegistriert(_internalByName, candidate, typ)) return true;
-            if (IstRegistriert(_externalByName, candidate, typ)) return true;
+            string candidate = i == 0 ? shortName : string.Join(".", parts.Take(i)) + "." + shortName;
+            if (IsRegistered(_internalByName, candidate, typ)) return true;
+            if (IsRegistered(_externalByName, candidate, typ)) return true;
         }
         foreach (string u in usings)
         {
-            string candidate = u + "." + kurzname;
-            if (IstRegistriert(_internalByName, candidate, typ)) return true;
-            if (IstRegistriert(_externalByName, candidate, typ)) return true;
+            string candidate = u + "." + shortName;
+            if (IsRegistered(_internalByName, candidate, typ)) return true;
+            if (IsRegistered(_externalByName, candidate, typ)) return true;
         }
         return false;
     }
 
     /// <summary>Sucht einen Typ unter seinem Namen (generische Klassen unter "Name&lt;T&gt;").</summary>
-    private static bool IstRegistriert(Dictionary<string, TypeSymbol> dict, string candidate, TypeSymbol typ)
+    private static bool IsRegistered(Dictionary<string, TypeSymbol> dict, string candidate, TypeSymbol typ)
     {
         if (dict.TryGetValue(candidate, out var t) && t == typ) return true;
         foreach (var eintrag in dict)
@@ -1664,16 +1664,16 @@ public sealed class HelixBinder
         // Parameter 0 eines statischen Calls — "liste.Wo(p)" ruft später
         // Wo(liste, p) auf. Private Methoden bleiben statische Helfer ohne
         // Empfänger (sie tauchen nicht in der Extension-Suche auf).
-        bool istErweiterung = type.Flags.HasFlag(TypeFlags.Extension)
+        bool isExtension = type.Flags.HasFlag(TypeFlags.Extension)
             && method.Flags.HasFlag(MemberFlags.Public)
             && !method.Flags.HasFlag(MemberFlags.Static);
-        if (istErweiterung)
+        if (isExtension)
         {
             method.Flags |= MemberFlags.Static; // Lowering: statischer Aufruf
-            var empfangsTyp = ResolveTypeSyntax(type.Declaration!.ExtensionReceiverType!, ns, usings, decl.Span);
-            if (empfangsTyp != null)
+            var receiverType = ResolveTypeSyntax(type.Declaration!.ExtensionReceiverType!, ns, usings, decl.Span);
+            if (receiverType != null)
             {
-                method.Parameters.Add(new ParameterSymbol(type.Declaration!.ExtensionReceiverName!, empfangsTyp));
+                method.Parameters.Add(new ParameterSymbol(type.Declaration!.ExtensionReceiverName!, receiverType));
             }
         }
         else if (type.Flags.HasFlag(TypeFlags.Extension) && !method.Flags.HasFlag(MemberFlags.Static))
@@ -2641,7 +2641,7 @@ public sealed class HelixBinder
     {
         var span = SourceSpan.None;
         var block = new BlockSyntax { Span = span };
-        var methode = new MethodSymbol("Bei" + methodenName, _voidType, MemberFlags.Public, typ, block);
+        var methode = new MethodSymbol("Setup" + methodenName, _voidType, MemberFlags.Public, typ, block);
         var param = new ParameterSymbol("handler", delegatTyp) { Slot = 0 };
         methode.Parameters.Add(param);
 
@@ -2705,32 +2705,32 @@ public sealed class HelixBinder
     public FieldSymbol CaptureVariable(TypeSymbol display, MethodSymbol besitzer, LocalSymbol lokal)
     {
         if (lokal.CapturedField != null) return lokal.CapturedField;
-        var feld = new FieldSymbol(lokal.Name + "_" + lokal.Slot, lokal.Type, MemberFlags.Public, display);
-        display.Fields.Add(feld);
-        lokal.CapturedField = feld;
+        var field = new FieldSymbol(lokal.Name + "_" + lokal.Slot, lokal.Type, MemberFlags.Public, display);
+        display.Fields.Add(field);
+        lokal.CapturedField = field;
         // Parameter leben zur Laufzeit in Slots (vom Aufrufer belegt): die
         // Display-Kopie wird im Prolog der Methode befüllt, die den Slot
         // besitzt (bei verschachtelten Lambdas NICHT der Bindungskontext).
-        var kopierZiel = lokal.BesitzerMethode ?? besitzer;
+        var copyTarget = lokal.OwnerMethod ?? besitzer;
         if (lokal.IsParameter && lokal.Slot >= 0)
         {
-            kopierZiel.ClosureFieldCopies.Add((feld, lokal.Slot));
+            copyTarget.ClosureFieldCopies.Add((field, lokal.Slot));
         }
-        return feld;
+        return field;
     }
 
     /// <summary>Hebt this des umgebenden Kontexts in die Display-Klasse.</summary>
     public FieldSymbol CaptureThis(MethodSymbol methode, TypeSymbol umgebungsTyp)
     {
         var display = EnsureClosure(methode);
-        var vorhanden = display.Fields.FirstOrDefault(f => f.Name == "this0");
-        if (vorhanden != null) return vorhanden;
-        var feld = new FieldSymbol("this0", umgebungsTyp, MemberFlags.Public, display);
-        display.Fields.Add(feld);
+        var existing = display.Fields.FirstOrDefault(f => f.Name == "this0");
+        if (existing != null) return existing;
+        var field = new FieldSymbol("this0", umgebungsTyp, MemberFlags.Public, display);
+        display.Fields.Add(field);
         // Der this der besitzenden Methode wird im Prolog in die
         // Display-Instanz kopiert (Slot 0 = this der besitzenden Methode).
-        methode.ClosureFieldCopies.Add((feld, 0));
-        return feld;
+        methode.ClosureFieldCopies.Add((field, 0));
+        return field;
     }
 
     private void FindEntryPoint()
@@ -2799,7 +2799,7 @@ public sealed class HelixBinder
             // liegt nicht auf dem Aufwärtsweg; Func gibt es in mehreren
             // Stelligkeiten. Suche über die registrierten Vollnamen (mit
             // <Typparametern>) — wie beim externen Pfad.
-            var kandidatenArgs = SplitGenericArgs(argsText);
+            var candidateArgs = SplitGenericArgs(argsText);
             foreach (var kv in _internalByName)
             {
                 int defLt = kv.Key.IndexOf('<');
@@ -2807,7 +2807,7 @@ public sealed class HelixBinder
                 string basis = kv.Key[..defLt];
                 if ((basis == baseName || basis.EndsWith("." + baseName, StringComparison.Ordinal))
                     && kv.Value.IsGenericDefinition
-                    && kv.Value.GenericParameters.Count == kandidatenArgs.Count)
+                    && kv.Value.GenericParameters.Count == candidateArgs.Count)
                 {
                     definition = kv.Value;
                     break;

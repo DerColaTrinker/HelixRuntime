@@ -326,15 +326,15 @@ public sealed class HelixEmitter
             code.Op(HelixOpCode.StLoc);
             code.U16((ushort)_closureSlot);
         }
-        foreach (var (feld, quellSlot) in method.ClosureFieldCopies)
+        foreach (var (field, sourceSlot) in method.ClosureFieldCopies)
         {
             // Parameter werden vom Aufrufer in Slots gelegt: einmalig in die
             // Display-Klasse kopieren (Lambda-Methoden: this ist die Instanz).
             EmitClosureInstance(code);
             code.Op(HelixOpCode.LdArg);
-            code.U16((ushort)quellSlot);
+            code.U16((ushort)sourceSlot);
             code.Op(HelixOpCode.StFld);
-            code.U32(AddFieldRef(feld));
+            code.U32(AddFieldRef(field));
         }
 
         // ---- Rumpf ------------------------------------------------------

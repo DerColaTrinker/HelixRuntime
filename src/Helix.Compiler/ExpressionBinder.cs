@@ -1235,7 +1235,7 @@ public sealed class ExpressionBinder
         // ("OrderBy(Func<T,int>)" vs. "OrderBy(Func<T,string>)") bindet die
         // Probe an den Kandidaten, dessen Signatur den Lambda-Körper ohne
         // Fehler annimmt; fehlgeschlagene Versuche werden verworfen.
-        bool lambdaGebunden = false;
+        bool lambdaBound = false;
         foreach (var kandidat in candidates)
         {
             for (int i = 0; i < Math.Min(kandidat.Parameters.Count, invocation.Arguments.Count); i++)
@@ -1246,18 +1246,18 @@ public sealed class ExpressionBinder
                 {
                     ConvertMethodGroup(arg, gruppe, param.Type);
                 }
-                else if (arg is LambdaExpressionSyntax lambda && !lambda.BoundAsDelegate && !lambdaGebunden)
+                else if (arg is LambdaExpressionSyntax lambda && !lambda.BoundAsDelegate && !lambdaBound)
                 {
-                    int diagVorherProbe = _diag.Items.Count;
+                    int diagBeforeProbe = _diag.Items.Count;
                     BindLambdaAsDelegate(lambda, param.Type, ctx);
-                    bool probeOk = _diag.Items.Count == diagVorherProbe;
-                    while (_diag.Items.Count > diagVorherProbe)
+                    bool probeSucceeded = _diag.Items.Count == diagBeforeProbe;
+                    while (_diag.Items.Count > diagBeforeProbe)
                     {
                         _diag.RemoveFrom(_diag.Items.Count - 1);
                     }
-                    if (probeOk)
+                    if (probeSucceeded)
                     {
-                        lambdaGebunden = true; // die passende Überladung hat das Lambda
+                        lambdaBound = true; // die passende Überladung hat das Lambda
                     }
                     else
                     {
@@ -1342,7 +1342,7 @@ public sealed class ExpressionBinder
         int n = Math.Min(methode.Parameters.Count, argTypes.Count);
         for (int i = 0; i < n; i++)
         {
-            if (!Unifiziere(methode.Parameters[i].Type, argTypes[i], map, invocation))
+            if (!Unify(methode.Parameters[i].Type, argTypes[i], map, invocation))
             {
                 return null;
             }
@@ -1367,7 +1367,7 @@ public sealed class ExpressionBinder
     /// Typparameter-Map (rekursiv für Arrays und generische Instanzen).
     /// Liefert false bei widersprüchlichen Bindungen (Diagnose dann gemeldet).
     /// </summary>
-    private bool Unifiziere(TypeSymbol paramTyp, TypeSymbol argTyp,
+    private bool Unify(TypeSymbol paramTyp, TypeSymbol argTyp,
         Dictionary<string, TypeSymbol> map, InvocationExpressionSyntax invocation)
     {
         // Typparameter-Stelle: direkt binden — auch an Typparameter der
@@ -1387,7 +1387,7 @@ public sealed class ExpressionBinder
         // Arrays: Element-Typen unifizieren ("E[]" gegen "T[]").
         if (paramTyp.IsArray && argTyp.IsArray)
         {
-            return Unifiziere(paramTyp.ElementType!, argTyp.ElementType!, map, invocation);
+            return Unify(paramTyp.ElementType!, argTyp.ElementType!, map, invocation);
         }
         // Generische Instanzen: Argumente paarweise unifizieren
         // ("IEnumerable<E>" gegen "IEnumerable<int>" -> E = int). Der
@@ -1395,11 +1395,11 @@ public sealed class ExpressionBinder
         // ("Func<T, TResult>" / "Func<T1, T2, TResult>") teilen sich einen
         // Definitions-Schlüssel, und dieselbe Instanz kann mehrfach gebaut sein.
         if (paramTyp.IsGenericInstance && argTyp.IsGenericInstance
-            && GenerischeBasis(paramTyp) == GenerischeBasis(argTyp))
+            && GenericBase(paramTyp) == GenericBase(argTyp))
         {
             for (int k = 0; k < paramTyp.GenericArguments.Count; k++)
             {
-                if (!Unifiziere(paramTyp.GenericArguments[k], argTyp.GenericArguments[k], map, invocation))
+                if (!Unify(paramTyp.GenericArguments[k], argTyp.GenericArguments[k], map, invocation))
                 {
                     return false;
                 }
@@ -1413,11 +1413,11 @@ public sealed class ExpressionBinder
         if (paramTyp.IsGenericInstance && paramTyp.GenericDefinition != null
             && !argTyp.IsGenericInstance && argTyp.GenericDefinition == null
             && argTyp.GenericParameters.Count == paramTyp.GenericArguments.Count
-            && GenerischeBasis(paramTyp) == GenerischeBasis(argTyp))
+            && GenericBase(paramTyp) == GenericBase(argTyp))
         {
             for (int k = 0; k < paramTyp.GenericArguments.Count; k++)
             {
-                if (!Unifiziere(paramTyp.GenericArguments[k], argTyp.GenericParameters[k], map, invocation))
+                if (!Unify(paramTyp.GenericArguments[k], argTyp.GenericParameters[k], map, invocation))
                 {
                     return false;
                 }
@@ -1429,7 +1429,7 @@ public sealed class ExpressionBinder
     }
 
     /// <summary>Basis-Namen eines generischen Typs ("List<T>" -> "List").</summary>
-    private static string GenerischeBasis(TypeSymbol typ)
+    private static string GenericBase(TypeSymbol typ)
     {
         string name = typ.GenericDefinition?.FullName ?? typ.FullName;
         int lt = name.IndexOf('<');
@@ -1956,7 +1956,7 @@ public sealed class ExpressionBinder
     /// Methode ("&lt;Lambda&gt;N") übersetzt, der Knoten als
     /// Delegatkonvertierung markiert (Emitter: NewDelegate).
     /// </summary>
-    private void BindLambdaAsDelegate(LambdaExpressionSyntax lambda, TypeSymbol delegatTyp, BindingContext umgebung)
+    private void BindLambdaAsDelegate(LambdaExpressionSyntax lambda, TypeSymbol delegatTyp, BindingContext outerContext)
     {
         if (lambda.BoundAsDelegate) return;
         var invoke = FindInvokeSignature(delegatTyp);
@@ -1977,7 +1977,7 @@ public sealed class ExpressionBinder
         // Parametertypen: vom Delegat übernehmen (typinferiert) oder gegen
         // die geschriebenen Typen prüfen.
         var parameter = new List<ParameterSymbol>();
-        var (ns, usings) = _binder.GetFileScopeForContext(umgebung);
+        var (ns, usings) = _binder.GetFileScopeForContext(outerContext);
         for (int i = 0; i < lambda.Parameters.Count; i++)
         {
             var zielTyp = invoke.Parameters[i].Type;
@@ -2013,20 +2013,20 @@ public sealed class ExpressionBinder
         // implizite this-Zugriffe im Lambda laufen über das Display-Feld.
         FieldSymbol? closureThisField = null;
         TypeSymbol display;
-        if (umgebung.ClosureType != null)
+        if (outerContext.ClosureType != null)
         {
             // Verschachteltes Lambda: gleiche Display-Klasse wie die Umgebung.
-            display = umgebung.ClosureType;
-            closureThisField = umgebung.ClosureThisField;
+            display = outerContext.ClosureType;
+            closureThisField = outerContext.ClosureThisField;
         }
-        else if (umgebung.HasThis)
+        else if (outerContext.HasThis)
         {
-            display = _binder.EnsureClosure(umgebung.CurrentMethod);
-            closureThisField = _binder.CaptureThis(umgebung.CurrentMethod, umgebung.CurrentType);
+            display = _binder.EnsureClosure(outerContext.CurrentMethod);
+            closureThisField = _binder.CaptureThis(outerContext.CurrentMethod, outerContext.CurrentType);
         }
         else
         {
-            display = _binder.EnsureClosure(umgebung.CurrentMethod);
+            display = _binder.EnsureClosure(outerContext.CurrentMethod);
         }
 
         var methode = new MethodSymbol("<Lambda>" + _lambdaNummer, invoke.ReturnType,
@@ -2039,7 +2039,7 @@ public sealed class ExpressionBinder
         // setzt BindIdentifier).
         var ctx = new BindingContext
         {
-            CurrentType = umgebung.CurrentType,   // Member-Auflösung bleibt im umgebenden Typ
+            CurrentType = outerContext.CurrentType,   // Member-Auflösung bleibt im umgebenden Typ
             CurrentMethod = methode,
             ClosureThisField = closureThisField,
             ClosureType = display,
@@ -2052,17 +2052,17 @@ public sealed class ExpressionBinder
             ctx.DeclareLocal(new LocalSymbol(parameter[i].Name, parameter[i].Type, parameter[i].Slot) { IsParameter = true });
         }
 
-        var erfassungen = new List<LocalSymbol>(); // Lambda-seitige Referenzen
-        foreach (var umgebungsLokal in umgebung.Locals.Values)
+        var captures = new List<LocalSymbol>(); // Lambda-seitige Referenzen
+        foreach (var outerLocal in outerContext.Locals.Values)
         {
-            if (ctx.Locals.ContainsKey(umgebungsLokal.Name)) continue; // Parameter schattiert
-            var referenz = new LocalSymbol(umgebungsLokal.Name, umgebungsLokal.Type, -1)
+            if (ctx.Locals.ContainsKey(outerLocal.Name)) continue; // Parameter schattiert
+            var capture = new LocalSymbol(outerLocal.Name, outerLocal.Type, -1)
             {
                 CapturedRef = true,
-                CapturedOriginal = umgebungsLokal,
+                CapturedOriginal = outerLocal,
             };
-            erfassungen.Add(referenz);
-            ctx.DeclareLocal(referenz);
+            captures.Add(capture);
+            ctx.DeclareLocal(capture);
         }
 
         ctx.NextSlot = parameter.Count + 1;
@@ -2104,15 +2104,15 @@ public sealed class ExpressionBinder
         // Genutzte erfassbare Referenzen in die Display-Klasse heben. Die
         // Kette (Referenz -> Referenz -> ...) bis zum echten Original laufen —
         // das Feld hängt am Original, Kopien gehen an dessen Besitzer-Methode.
-        foreach (var referenz in erfassungen)
+        foreach (var capture in captures)
         {
-            if (!referenz.CapturedUsed) continue;
-            var original = referenz.CapturedOriginal;
+            if (!capture.CapturedUsed) continue;
+            var original = capture.CapturedOriginal;
             while (original != null && original.CapturedRef && original.CapturedOriginal != null)
             {
                 original = original.CapturedOriginal;
             }
-            referenz.CapturedField = _binder.CaptureVariable(display, umgebung.CurrentMethod, original!);
+            capture.CapturedField = _binder.CaptureVariable(display, outerContext.CurrentMethod, original!);
         }
 
         methode.TotalLocalSlots = ctx.NextSlot;

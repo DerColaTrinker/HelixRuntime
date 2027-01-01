@@ -2346,20 +2346,20 @@ public static class EndToEndTests
                     test public static void InterfaceMock()
                     {
                         Mock<ISpeicher> speicher = new Mock<ISpeicher>();
-                        speicher.BeiLesen((string k) => "Wert");
+                        speicher.SetupLesen((string k) => "Wert");
 
                         ISpeicher ersatz = speicher;
                         Assert.Equal("Wert", ersatz.Lesen("k"));
 
                         ersatz.Schreiben("a", "b");
-                        Verify.Gerufen(speicher.Protokoll(), "Lesen");
-                        Verify.Anzahl(speicher.Protokoll(), "Schreiben", 1);
+                        Verify.Called(speicher.Protokoll(), "Lesen");
+                        Verify.CallCount(speicher.Protokoll(), "Schreiben", 1);
                     }
 
                     test public static void KlassenMock()
                     {
                         Mock<Tier> tier = new Mock<Tier>();
-                        tier.BeiLaut(() => "Miau!");
+                        tier.SetupLaut(() => "Miau!");
                         Tier hund = tier;
                         Assert.Equal("Miau!", hund.Laut());
                     }
@@ -2372,8 +2372,8 @@ public static class EndToEndTests
 
                         List<string> namen = new List<string>();
                         namen.Add("Anna");
-                        AssertCollection.Enthält(namen, "Anna");
-                        AssertCollection.Anzahl(namen, 1);
+                        AssertCollection.Contains(namen, "Anna");
+                        AssertCollection.Count(namen, 1);
                     }
                 }
             }

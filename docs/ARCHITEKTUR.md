@@ -400,13 +400,13 @@ alle ihre Methoden automatisch zu Tests:
   Kette überschreibt (nicht-virtuelle Methoden bleiben echt);
   parameterloser Konstruktor erforderlich, `sealed`/`static` abgelehnt
 - Jede Mock-Methode: **Protokoll-Eintrag** (`"Methode(arg1, arg2)"`),
-  dann Handler-Aufruf (falls per `Bei<M>(lambda)` gesetzt — der Binder
+  dann Handler-Aufruf (falls per `Setup<M>(lambda)` gesetzt — der Binder
   generiert pro Methode einen **Delegattyp** `__Delegate_*` und ein
-  typsicheres `Bei<M>`-Member), sonst Standardwert (`null`/`0`/`false`/
+  typsicheres `Setup<M>`-Member), sonst Standardwert (`null`/`0`/`false`/
   `new T()` für structs)
 - Mocks sind nur in `test`-Methoden instanziierbar (HX2170) und werden im
   Normal-Build mit entfernt; generierte Delegattypen ebenso
-- `Verify` (BCL) prüft Protokolle: `Gerufen`, `Anzahl`, `Niemals`
+- `Verify` (BCL) prüft Protokolle: `Called`, `CallCount`, `Never`
 
 ## Bewusste Vereinfachungen
 

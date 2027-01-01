@@ -73,45 +73,45 @@ namespace System.Linq
         /// <summary>Wandelt jedes Element um (eager; entspricht LINQ Select).</summary>
         public List<R> Select<R>(Func<T, R> selector)
         {
-            List<R> ergebnis = new List<R>();
+            List<R> result = new List<R>();
             foreach (T element in source)
             {
-                ergebnis.Add(selector(element));
+                result.Add(selector(element));
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>Filtert die Elemente nach dem Prädikat (eager; entspricht LINQ Where).</summary>
         public List<T> Where(Func<T, bool> predicate)
         {
-            List<T> ergebnis = new List<T>();
+            List<T> result = new List<T>();
             foreach (T element in source)
             {
-                if (predicate(element)) { ergebnis.Add(element); }
+                if (predicate(element)) { result.Add(element); }
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>Zählt alle Elemente.</summary>
         public int Count()
         {
-            int anzahl = 0;
+            int count = 0;
             foreach (T element in source)
             {
-                anzahl = anzahl + 1;
+                count = count + 1;
             }
-            return anzahl;
+            return count;
         }
 
         /// <summary>Zählt die Elemente, die das Prädikat erfüllen.</summary>
         public int Count(Func<T, bool> predicate)
         {
-            int anzahl = 0;
+            int count = 0;
             foreach (T element in source)
             {
-                if (predicate(element)) { anzahl = anzahl + 1; }
+                if (predicate(element)) { count = count + 1; }
             }
-            return anzahl;
+            return count;
         }
 
         /// <summary>true, wenn die Sequenz mindestens ein Element hat.</summary>
@@ -157,28 +157,28 @@ namespace System.Linq
         /// <summary>Kopiert die Sequenz in eine neue List<T>.</summary>
         public List<T> ToList()
         {
-            List<T> ergebnis = new List<T>();
+            List<T> result = new List<T>();
             foreach (T element in source)
             {
-                ergebnis.Add(element);
+                result.Add(element);
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>Kopiert die Sequenz in ein neues Array.</summary>
         public T[] ToArray()
         {
-            List<T> zwischen = new List<T>();
+            List<T> intermediate = new List<T>();
             foreach (T element in source)
             {
-                zwischen.Add(element);
+                intermediate.Add(element);
             }
-            T[] ergebnis = new T[zwischen.Count];
-            for (int i = 0; i < zwischen.Count; i++)
+            T[] result = new T[intermediate.Count];
+            for (int i = 0; i < intermediate.Count; i++)
             {
-                ergebnis[i] = zwischen[i];
+                result[i] = intermediate[i];
             }
-            return ergebnis;
+            return result;
         }
 
         // ---- Sortieren -------------------------------------------------
@@ -186,54 +186,54 @@ namespace System.Linq
         /// <summary>Sortiert aufsteigend nach einem int-Schlüssel (stabil).</summary>
         public OrderedSequence<T> OrderBy(Func<T, int> keySelector)
         {
-            Func<T, T, int> vergleicher = (a, b) =>
+            Func<T, T, int> comparer = (a, b) =>
             {
-                int ka = keySelector(a);
-                int kb = keySelector(b);
-                if (ka < kb) { return -1; }
-                if (ka > kb) { return 1; }
+                int keyA = keySelector(a);
+                int keyB = keySelector(b);
+                if (keyA < keyB) { return -1; }
+                if (keyA > keyB) { return 1; }
                 return 0;
             };
-            T[] elemente = Sammle(source).ToArray();
-            return new OrderedSequence<T>(Sorter.Stabil(vergleicher, elemente), vergleicher);
+            T[] elements = Collect(source).ToArray();
+            return new OrderedSequence<T>(Sorter.Stable(comparer, elements), comparer);
         }
 
         /// <summary>Sortiert aufsteigend nach einem long-Schlüssel (stabil).</summary>
         public OrderedSequence<T> OrderBy(Func<T, long> keySelector)
         {
-            Func<T, T, int> vergleicher = (a, b) =>
+            Func<T, T, int> comparer = (a, b) =>
             {
-                long ka = keySelector(a);
-                long kb = keySelector(b);
-                if (ka < kb) { return -1; }
-                if (ka > kb) { return 1; }
+                long keyA = keySelector(a);
+                long keyB = keySelector(b);
+                if (keyA < keyB) { return -1; }
+                if (keyA > keyB) { return 1; }
                 return 0;
             };
-            T[] elemente = Sammle(source).ToArray();
-            return new OrderedSequence<T>(Sorter.Stabil(vergleicher, elemente), vergleicher);
+            T[] elements = Collect(source).ToArray();
+            return new OrderedSequence<T>(Sorter.Stable(comparer, elements), comparer);
         }
 
         /// <summary>Sortiert aufsteigend nach einem string-Schlüssel (stabil, lexikographisch).</summary>
         public OrderedSequence<T> OrderBy(Func<T, string> keySelector)
         {
-            Func<T, T, int> vergleicher = (a, b) => keySelector(a).CompareTo(keySelector(b));
-            T[] elemente = Sammle(source).ToArray();
-            return new OrderedSequence<T>(Sorter.Stabil(vergleicher, elemente), vergleicher);
+            Func<T, T, int> comparer = (a, b) => keySelector(a).CompareTo(keySelector(b));
+            T[] elements = Collect(source).ToArray();
+            return new OrderedSequence<T>(Sorter.Stable(comparer, elements), comparer);
         }
 
         /// <summary>Sortiert aufsteigend nach einem double-Schlüssel (stabil).</summary>
         public OrderedSequence<T> OrderBy(Func<T, double> keySelector)
         {
-            Func<T, T, int> vergleicher = (a, b) =>
+            Func<T, T, int> comparer = (a, b) =>
             {
-                double ka = keySelector(a);
-                double kb = keySelector(b);
-                if (ka < kb) { return -1; }
-                if (ka > kb) { return 1; }
+                double keyA = keySelector(a);
+                double keyB = keySelector(b);
+                if (keyA < keyB) { return -1; }
+                if (keyA > keyB) { return 1; }
                 return 0;
             };
-            T[] elemente = Sammle(source).ToArray();
-            return new OrderedSequence<T>(Sorter.Stabil(vergleicher, elemente), vergleicher);
+            T[] elements = Collect(source).ToArray();
+            return new OrderedSequence<T>(Sorter.Stable(comparer, elements), comparer);
         }
 
         // ---- Zusammenführen --------------------------------------------
@@ -241,12 +241,12 @@ namespace System.Linq
         /// <summary>Hängt die andere Sequenz ans Ende an (liefert List&lt;T&gt;).</summary>
         public List<T> Concat(IEnumerable<T> other)
         {
-            List<T> ergebnis = Sammle(source);
+            List<T> result = Collect(source);
             foreach (T element in other)
             {
-                ergebnis.Add(element);
+                result.Add(element);
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>
@@ -255,16 +255,16 @@ namespace System.Linq
         /// </summary>
         public List<T> Union(IEnumerable<T> other)
         {
-            List<T> ergebnis = new List<T>();
+            List<T> result = new List<T>();
             foreach (T element in source)
             {
-                if (!Enthält(ergebnis, element)) { ergebnis.Add(element); }
+                if (!ContainsItem(result, element)) { result.Add(element); }
             }
             foreach (T element in other)
             {
-                if (!Enthält(ergebnis, element)) { ergebnis.Add(element); }
+                if (!ContainsItem(result, element)) { result.Add(element); }
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>
@@ -273,13 +273,13 @@ namespace System.Linq
         /// </summary>
         public List<T> Except(IEnumerable<T> other)
         {
-            List<T> ausschluss = Sammle(other);
-            List<T> ergebnis = new List<T>();
+            List<T> excluded = Collect(other);
+            List<T> result = new List<T>();
             foreach (T element in source)
             {
-                if (!Enthält(ausschluss, element)) { ergebnis.Add(element); }
+                if (!ContainsItem(excluded, element)) { result.Add(element); }
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>
@@ -289,15 +289,15 @@ namespace System.Linq
         /// </summary>
         public List<R> Zip<U, R>(IEnumerable<U> other, Func<T, U, R> kombiniere)
         {
-            List<T> eigene = Sammle(source);
-            List<U> andere = Sammle(other);
-            int n = Math.Min(eigene.Count, andere.Count);
-            List<R> ergebnis = new List<R>();
+            List<T> ownItems = Collect(source);
+            List<U> otherItems = Collect(other);
+            int n = Math.Min(ownItems.Count, otherItems.Count);
+            List<R> result = new List<R>();
             for (int i = 0; i < n; i = i + 1)
             {
-                ergebnis.Add(kombiniere(eigene[i], andere[i]));
+                result.Add(kombiniere(ownItems[i], otherItems[i]));
             }
-            return ergebnis;
+            return result;
         }
 
         // ---- Auswählen -------------------------------------------------
@@ -305,70 +305,70 @@ namespace System.Linq
         /// <summary>Entfernt Duplikate (Vergleich über Equals, Reihenfolge bleibt).</summary>
         public List<T> Distinct()
         {
-            List<T> ergebnis = new List<T>();
+            List<T> result = new List<T>();
             foreach (T element in source)
             {
-                if (!Enthält(ergebnis, element)) { ergebnis.Add(element); }
+                if (!ContainsItem(result, element)) { result.Add(element); }
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>Dreht die Reihenfolge um.</summary>
         public List<T> Reverse()
         {
-            List<T> quelle = Sammle(source);
-            List<T> ergebnis = new List<T>();
-            for (int i = quelle.Count - 1; i >= 0; i = i - 1)
+            List<T> sourceItems = Collect(source);
+            List<T> result = new List<T>();
+            for (int i = sourceItems.Count - 1; i >= 0; i = i - 1)
             {
-                ergebnis.Add(quelle[i]);
+                result.Add(sourceItems[i]);
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>Nimmt die ersten n Elemente (weniger, wenn weniger da sind).</summary>
         public List<T> Take(int n)
         {
-            List<T> ergebnis = new List<T>();
-            int gezogen = 0;
+            List<T> result = new List<T>();
+            int taken = 0;
             foreach (T element in source)
             {
-                if (gezogen >= n) { break; }
-                ergebnis.Add(element);
-                gezogen = gezogen + 1;
+                if (taken >= n) { break; }
+                result.Add(element);
+                taken = taken + 1;
             }
-            return ergebnis;
+            return result;
         }
 
         /// <summary>Überspringt die ersten n Elemente.</summary>
         public List<T> Skip(int n)
         {
-            List<T> ergebnis = new List<T>();
-            int übersprungen = 0;
+            List<T> result = new List<T>();
+            int skipped = 0;
             foreach (T element in source)
             {
-                if (übersprungen < n) { übersprungen = übersprungen + 1; continue; }
-                ergebnis.Add(element);
+                if (skipped < n) { skipped = skipped + 1; continue; }
+                result.Add(element);
             }
-            return ergebnis;
+            return result;
         }
 
         // ---- private Helfer --------------------------------------------
 
         /// <summary>Sammelt eine Sequenz in eine neue Liste (generischer Helfer).</summary>
-        private static List<E> Sammle<E>(IEnumerable<E> quelle)
+        private static List<E> Collect<E>(IEnumerable<E> sequence)
         {
-            List<E> liste = new List<E>();
-            foreach (E element in quelle)
+            List<E> list = new List<E>();
+            foreach (E element in sequence)
             {
-                liste.Add(element);
+                list.Add(element);
             }
-            return liste;
+            return list;
         }
 
         /// <summary>true, wenn die Liste das Element enthält (Vergleich über Equals).</summary>
-        private static bool Enthält(List<T> liste, T item)
+        private static bool ContainsItem(List<T> list, T item)
         {
-            foreach (T element in liste)
+            foreach (T element in list)
             {
                 if (element.Equals(item)) { return true; }
             }

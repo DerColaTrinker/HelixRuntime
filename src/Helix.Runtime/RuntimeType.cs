@@ -89,20 +89,20 @@ public sealed class RuntimeType
     {
         // Typparameter-Namen dieser generischen Definition ("T" bei
         // "OrderedSequence<T>") — sie sind Wildcards im Signatur-Match.
-        HashSet<string>? typparameter = null;
+        HashSet<string>? typeParameters = null;
         int lt = FullName.IndexOf('<');
         if (lt > 0 && FullName.EndsWith(">"))
         {
-            typparameter = new HashSet<string>();
+            typeParameters = new HashSet<string>();
             foreach (var arg in ArchiveSet.SplitGenericArgs(FullName[(lt + 1)..^1]))
             {
-                typparameter.Add(arg.Trim());
+                typeParameters.Add(arg.Trim());
             }
         }
 
         foreach (var m in Methods)
         {
-            if (m.Name == name && m.MatchesSignature(paramTypeRefs, typparameter)) return m;
+            if (m.Name == name && m.MatchesSignature(paramTypeRefs, typeParameters)) return m;
         }
         // Fallback: eindeutige Methode mit gleichem Namen und gleicher Anzahl Parameter.
         RuntimeMethod? fallback = null;

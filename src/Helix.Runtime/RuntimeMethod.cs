@@ -65,33 +65,33 @@ public sealed class RuntimeMethod
     /// "OrderedSequence<T>") matchen als Wildcards strukturell: Der Aufrufer
     /// trägt die substituierten Argumente ("Func<Demo.Person, string>").
     /// </summary>
-    public bool MatchesSignature(IReadOnlyList<string> paramTypeRefs, HashSet<string>? typparameter = null)
+    public bool MatchesSignature(IReadOnlyList<string> paramTypeRefs, HashSet<string>? typeParameters = null)
     {
         if (ParamTypeRefs.Length != paramTypeRefs.Count) return false;
         for (int i = 0; i < paramTypeRefs.Count; i++)
         {
             if (ParamTypeRefs[i] == "*" || paramTypeRefs[i] == "*") continue;
             if (ParamTypeRefs[i] == paramTypeRefs[i]) continue;
-            if (typparameter != null && MatchedStrukturell(ParamTypeRefs[i], paramTypeRefs[i], typparameter)) continue;
+            if (typeParameters != null && MatchesStructurally(ParamTypeRefs[i], paramTypeRefs[i], typeParameters)) continue;
             return false;
         }
         return true;
     }
 
     /// <summary>Strukturgleichheit: gleiche Basis + Arity; Definitions-Typparameter als Wildcards.</summary>
-    private static bool MatchedStrukturell(string runtime, string declared, HashSet<string> typparameter)
+    private static bool MatchesStructurally(string runtime, string declared, HashSet<string> typeParameters)
     {
         int ltR = runtime.IndexOf('<');
         int ltD = declared.IndexOf('<');
         if (ltR <= 0 || ltD <= 0) return false;
         if (runtime[..ltR] != declared[..ltD]) return false;
-        var argsR = ArchiveSet.SplitGenericArgs(runtime[(ltR + 1)..^1]);
-        var argsD = ArchiveSet.SplitGenericArgs(declared[(ltD + 1)..^1]);
-        if (argsR.Count != argsD.Count) return false;
-        for (int k = 0; k < argsR.Count; k++)
+        var runtimeArgs = ArchiveSet.SplitGenericArgs(runtime[(ltR + 1)..^1]);
+        var declaredArgs = ArchiveSet.SplitGenericArgs(declared[(ltD + 1)..^1]);
+        if (runtimeArgs.Count != declaredArgs.Count) return false;
+        for (int k = 0; k < runtimeArgs.Count; k++)
         {
-            if (typparameter.Contains(argsR[k].Trim())) continue; // Wildcard
-            if (argsR[k].Trim() != argsD[k].Trim()) return false;
+            if (typeParameters.Contains(runtimeArgs[k].Trim())) continue; // Wildcard
+            if (runtimeArgs[k].Trim() != declaredArgs[k].Trim()) return false;
         }
         return true;
     }

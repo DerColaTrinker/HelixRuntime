@@ -89,17 +89,17 @@ namespace Adressbuch
         public static void FindetGespeicherteNummer()
         {
             Mock<IAblage> mock = new Mock<IAblage>();
-            mock.BeiLesen(() => new string[] { "Anna;0123", "Ben;4567" });
+            mock.SetupLesen(() => new string[] { "Anna;0123", "Ben;4567" });
 
             Adressbuch buch = new Adressbuch(mock);
             Assert.Equal("4567", buch.Suche("Ben"));
-            Verify.Gerufen(mock.Protokoll(), "Lesen");
+            Verify.Called(mock.Protokoll(), "Lesen");
         }
 
         public static void UnbekannterNameLiefertLeer()
         {
             Mock<IAblage> mock = new Mock<IAblage>();
-            mock.BeiLesen(() => new string[0]);
+            mock.SetupLesen(() => new string[0]);
 
             Adressbuch buch = new Adressbuch(mock);
             Assert.Equal("", buch.Suche("Chiara"));
@@ -111,7 +111,7 @@ namespace Adressbuch
             Mock<IAblage> mock = new Mock<IAblage>();
             Adressbuch buch = new Adressbuch(mock);
             buch.Hinzufügen("Ben", "4567");
-            Verify.Anzahl(mock.Protokoll(), "Speichern", 1);
+            Verify.CallCount(mock.Protokoll(), "Speichern", 1);
         }
     }
 

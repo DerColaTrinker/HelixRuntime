@@ -604,7 +604,7 @@ public sealed class VirtualMachine
                                 $"Es wurde versucht, '{declared.Name}' auf null aufzurufen.");
 
                         RuntimeMethod method;
-                        var sanitizedRefs = SanitizeTypparameter(declared.ParamTypeRefs);
+                        var sanitizedRefs = SanitizeTypeParameters(declared.ParamTypeRefs);
                         if (receiver is HelixInstance receiverInstance)
                         {
                             // Virtueller Dispatch ab der tatsächlichen Laufzeitklasse.
@@ -734,7 +734,7 @@ public sealed class VirtualMachine
                         // zur Laufzeit unbestimmt — der Cast prüft dann nichts
                         // (typgelöscht; die Typsicherheit kommt aus der
                         // Kompilierzeit).
-                        if (IstTypUnbestimmt(targetName))
+                        if (IsTypeUnknown(targetName))
                         {
                             frame.Push(value);
                             break;
@@ -1049,27 +1049,27 @@ public sealed class VirtualMachine
     /// Ersetzt Typparameter-Typverweise ("T" in "Func<T, string>") durch die
     /// Wildcard "*" — der virtuelle Dispatch matcht sie typgelöscht.
     /// </summary>
-    private IReadOnlyList<string> SanitizeTypparameter(IReadOnlyList<string> paramTypeRefs)
+    private IReadOnlyList<string> SanitizeTypeParameters(IReadOnlyList<string> paramTypeRefs)
     {
-        bool nötig = false;
+        bool needed = false;
         foreach (var p in paramTypeRefs)
         {
-            if (IstTypUnbestimmt(p)) { nötig = true; break; }
+            if (IsTypeUnknown(p)) { needed = true; break; }
         }
-        if (!nötig) return paramTypeRefs;
-        var liste = new List<string>();
+        if (!needed) return paramTypeRefs;
+        var list = new List<string>();
         foreach (var p in paramTypeRefs)
         {
-            liste.Add(IstTypUnbestimmt(p) ? "*" : p);
+            list.Add(IsTypeUnknown(p) ? "*" : p);
         }
-        return liste;
+        return list;
     }
 
     /// <summary>
     /// true, wenn der Typ-Name zur Laufzeit unbestimmt ist (Typparameter wie
     /// "E" in generischen Methoden): kein Primitiv und in keinem Archiv.
     /// </summary>
-    private bool IstTypUnbestimmt(string typeName)
+    private bool IsTypeUnknown(string typeName)
     {
         switch (typeName)
         {

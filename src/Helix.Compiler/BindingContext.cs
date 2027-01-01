@@ -36,7 +36,7 @@ public sealed class BindingContext
     public void DeclareLocal(LocalSymbol symbol)
     {
         Locals[symbol.Name] = symbol;
-        symbol.BesitzerMethode ??= CurrentMethod;
+        symbol.OwnerMethod ??= CurrentMethod;
         // Erfassbare Referenzen (Slot -1) haben keinen eigenen Slot — nicht
         // in die Debug-Namensliste aufnehmen.
         if (symbol.Slot >= 0)
