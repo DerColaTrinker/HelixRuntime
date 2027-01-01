@@ -17,6 +17,18 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   für Referenz-Typen; Wertetypen werden abgelehnt (HX2192). In dieser
   Version deklarativ (Null-Zulässigkeit ist die Norm), Syntax reserviert
   für spätere Null-Analysen.
+- **Frame-Pool (VM):** Methodenaufrufe geben ihre Frames nach der
+  Ausführung in einen LIFO-Pool zurück (Limit 128) statt Locals- und
+  Stapel-Arrays neu zu allozieren. Beim Zurückgeben werden die Arrays
+  GELEERT (keine alten Referenzen — GC-safety), beim Renten bei Bedarf
+  vergrößert; Generator-Frames (yield) nehmen nicht teil (sie werden
+  geparkt). Wirkung: die n log n Vergleichs-Frames der Sortierung
+  verlieren ~13× an Overhead (normalisiert auf Where+Count: Verhältnis
+  8-9 statt 116 — über 3 Läufe stabil); Methodenaufrufe generell
+  (Prädikate, Rekursion, ToString) laufen spürbar schneller. Der Grund
+  für die Größenordnung: ohne Pool lief der Mark-and-Sweep-GC wegen der
+  Millionen Array-Allokationen ständig über hundertetausende Objekte —
+  der GC-Druck, nicht die Allokationszeit, dominierte.
 - **Kleine Restposten:** `Stack<T>` (LIFO), `Queue<T>` (FIFO-Ringpuffer),
   `HashSet<T>` (lineare Menge ohne Hashing) und `IComparable<T>` in
   System.Collections; `List<T>.Sort(compare)`/`SortBy(key)` (stabil via

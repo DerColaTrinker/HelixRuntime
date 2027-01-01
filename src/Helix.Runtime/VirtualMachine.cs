@@ -158,8 +158,47 @@ public sealed class VirtualMachine
     /// </summary>
     public object? ExecuteMethod(RuntimeMethod method, object?[] argsIncludingThis)
     {
-        var frame = new Frame(method, argsIncludingThis);
-        return RunFrame(frame);
+        var frame = RentFrame(method, argsIncludingThis);
+        try
+        {
+            return RunFrame(frame);
+        }
+        finally
+        {
+            ReturnFrame(frame);
+        }
+    }
+
+    // ---- Frame-Pool ---------------------------------------------------------
+    // Methodenaufrufe allozieren sonst bei jedem Aufruf zwei Arrays (Locals
+    // + Stapel) — der dominierende Kostenfaktor heißer Pfade (LINQ-Prädikate,
+    // Sortiervergleiche, Rekursion). Der Pool gibt die Frames LIFO zurück:
+    // Der zuletzt beendete Frame passt meist für den nächsten Aufruf. Die
+    // Arrays werden beim Zurückgeben GELEERT (keine alten Referenzen — der
+    // GC sieht nur leere Arrays, kein Leck) und bei Bedarf vergrößert.
+    // Generator-Frames (yield) nehmen NICHT am Pool teil (sie werden
+    // geparkt und leben weiter).
+
+    private readonly Stack<Frame> _framePool = new();
+    private const int FramePoolLimit = 128;
+
+    private Frame RentFrame(RuntimeMethod method, object?[] argsIncludingThis)
+    {
+        if (_framePool.Count > 0)
+        {
+            var frame = _framePool.Pop();
+            frame.Recycle(method, argsIncludingThis);
+            return frame;
+        }
+        return new Frame(method, argsIncludingThis);
+    }
+
+    private void ReturnFrame(Frame frame)
+    {
+        if (_framePool.Count < FramePoolLimit)
+        {
+            _framePool.Push(frame);
+        }
     }
 
     /// <summary>

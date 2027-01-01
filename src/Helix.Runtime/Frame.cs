@@ -8,10 +8,10 @@ namespace Helix.Runtime;
 /// </summary>
 public sealed class Frame
 {
-    public RuntimeMethod Method { get; }
+    public RuntimeMethod Method { get; internal set; }
 
     /// <summary>Lokale Variablen: [this?] Parameter Locals.</summary>
-    public object?[] Locals { get; }
+    public object?[] Locals { get; internal set; }
 
     /// <summary>Der Auswertungsstapel (wächst bei Bedarf).</summary>
     public object?[] Stack;
@@ -31,6 +31,38 @@ public sealed class Frame
         Locals = new object?[Math.Max(method.LocalCount, argsIncludingThis.Length)];
         Array.Copy(argsIncludingThis, Locals, argsIncludingThis.Length);
         Stack = new object?[Math.Max(method.MaxStack, 16)];
+    }
+
+    /// <summary>
+    /// Pool-Wiederverwendung: Methoden wechseln, Argumente einspielen,
+    /// Arrays bei Bedarf vergrößern (Inhalt wird geleert — keine alten
+    /// Referenzen, GC-safe), Stapel/PC zurücksetzen.
+    /// </summary>
+    internal void Recycle(RuntimeMethod method, object?[] argsIncludingThis)
+    {
+        Method = method;
+        int localBedarf = Math.Max(method.LocalCount, argsIncludingThis.Length);
+        if (Locals.Length < localBedarf)
+        {
+            Locals = new object?[localBedarf];
+        }
+        else
+        {
+            Array.Clear(Locals);
+        }
+        int stackBedarf = Math.Max(method.MaxStack, 16);
+        if (Stack.Length < stackBedarf)
+        {
+            Stack = new object?[stackBedarf];
+        }
+        else
+        {
+            Array.Clear(Stack);
+        }
+        Array.Copy(argsIncludingThis, Locals, argsIncludingThis.Length);
+        Sp = 0;
+        Pc = 0;
+        LastInstrStart = 0;
     }
 
     /// <summary>Legt einen Wert auf den Stapel (vergrößert ihn bei Bedarf).</summary>

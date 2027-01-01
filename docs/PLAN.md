@@ -164,6 +164,7 @@ JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
 | BCL: `String.PadLeft/PadRight/Reverse`, `Environment.GetEnvironmentVariable` | ✅ HCS bzw. 1 Intrinsic |
 | `Stopwatch` (1 Intrinsic), `Console.ReadKey` (1 Intrinsic) | ✅ Kleine VM-Zugaben (Monoton-Uhr via GetTimestamp; ReadKey mit Injektions-Stream-Fallback) |
 | `[Timeout]`-Familie ausbauen ([Repeat], [SkipOnOs] …) | Test-only-Attribute |
+| **Frame-Pool** (VM) | ✅ Frames nach der Ausführung wiederverwenden (Arrays geleert, GC-safe, LIFO-Limit 128) — Sortier-Frame-Overhead ~13× reduziert, Methodenaufrufe generell schneller |
 | `helix doc`: pro Typ eine Datei + Index | Ausbau des bestehenden Generators |
 
 ### Bewusst zurückgestellt
