@@ -14,6 +14,12 @@ public sealed class CatchClauseSyntax : SyntaxNode
     /// <summary>Vom Binder aufgelöster Ausnahmetyp (der Emitter liest diesen).</summary>
     public TypeSymbol? BoundCatchType { get; set; }
 
+    /// <summary>
+    /// Vom Binder erzeugtes Symbol der Ausnahmevariablen (der Emitter liest
+    /// dieses — wichtig für erfasste Variablen mit CapturedField).
+    /// </summary>
+    public LocalSymbol? BoundVariable { get; set; }
+
     public BlockSyntax Body { get; }
 
     public CatchClauseSyntax(TypeSyntax? catchType, string? variableName, BlockSyntax body, SourceSpan span)

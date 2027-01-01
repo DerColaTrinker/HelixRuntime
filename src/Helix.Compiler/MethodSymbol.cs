@@ -16,7 +16,7 @@ public sealed class MethodSymbol : Symbol
     public Helix.Common.MemberFlags Flags { get; set; }
 
     /// <summary>Die deklarierende Klasse.</summary>
-    public TypeSymbol Owner { get; }
+    public TypeSymbol Owner { get; private set; }
 
     /// <summary>Der Rumpf (bei abstract/extern null).</summary>
     public BlockSyntax? Body { get; }
@@ -56,6 +56,24 @@ public sealed class MethodSymbol : Symbol
 
     /// <summary>///-Dokumentation der Methode (ohne ///); "" wenn keine.</summary>
     public string Doc { get; set; } = "";
+
+    /// <summary>
+    /// Bei Methoden mit erfassenden Lambdas: die Display-Klasse (__Closure_N),
+    /// in der die erfassten Variablen leben. null = keine Captures.
+    /// </summary>
+    public TypeSymbol? ClosureType { get; set; }
+
+    /// <summary>
+    /// In Lambda-Methoden mit this-Capture: das Display-Feld, das den this des
+    /// umgebenden Kontexts hält (der Emitter lädt this über dieses Feld).
+    /// </summary>
+    public FieldSymbol? ClosureThisField { get; set; }
+
+    /// <summary>
+    /// Erfasste Parameter: (Display-Feld, Quell-Slot). Der Emitter kopiert im
+    /// Prolog der Methode die Slot-Werte in die Display-Felder.
+    /// </summary>
+    public List<(FieldSymbol Feld, int QuellSlot)> ClosureFieldCopies { get; } = new();
 
     /// <summary>Attribute der Methode ([Test], [Ignore("…")], …).</summary>
     public List<Helix.Common.AttributeEntry> Attributes { get; } = new();

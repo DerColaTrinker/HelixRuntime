@@ -47,10 +47,21 @@ namespace System.Reflection
         // Bootstrapen nicht selbst referenzieren, daher keine List<T>).
         public TypeInfo[] GetTypes()
         {
-            TypeInfo[] liste = new TypeInfo[this.GetTypeCount()];
-            for (int i = 0; i < liste.Length; i++)
+            // Compiler-generierte Display-Klassen (__Closure_N, erfassende
+            // Lambdas) sind Implementierungsdetail — nicht auflisten.
+            int sichtbar = 0;
+            for (int i = 0; i < this.GetTypeCount(); i++)
             {
-                liste[i] = this.FindType(this.GetTypeName(i));
+                if (!this.GetTypeName(i).StartsWith("__Closure_")) { sichtbar++; }
+            }
+            TypeInfo[] liste = new TypeInfo[sichtbar];
+            int ziel = 0;
+            for (int i = 0; i < this.GetTypeCount(); i++)
+            {
+                string name = this.GetTypeName(i);
+                if (name.StartsWith("__Closure_")) { continue; }
+                liste[ziel] = this.FindType(name);
+                ziel++;
             }
             return liste;
         }

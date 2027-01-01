@@ -82,7 +82,8 @@ public static class DocCommand
     /// <summary>Compiler-generierte Typen/Member nicht dokumentieren.</summary>
     private static bool IstGeneriert(string name)
         => name.Contains("__Mock_") || name.Contains("__Delegate_")
-           || name.Contains("<Lambda>") || name.EndsWith("__TestRunner");
+           || name.Contains("__Closure_") || name.Contains("<Lambda>")
+           || name.EndsWith("__TestRunner");
 
     private static void DokumentiereTyp(System.Text.StringBuilder sb, TypeDefinition def)
     {

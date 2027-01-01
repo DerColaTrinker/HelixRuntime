@@ -256,6 +256,10 @@ public sealed class HelixEmitter
         _extraLocalCount = 0;
         _exceptionTempSlot = -1;
         _returnResultSlot = -1;
+        _closureSlot = -1;
+        _closureStoreSlot = -1;
+        _inClosureMethod = method.Owner != null && method.Owner.IsClosureClass;
+        _closureThisField = method.ClosureThisField;
 
         void RecordLine(SourceSpan span)
         {
@@ -308,6 +312,29 @@ public sealed class HelixEmitter
                 code.Op(HelixOpCode.StSFld);
                 code.U32(AddFieldRef(field));
             }
+        }
+
+        // ---- Closures: Display-Instanz erzeugen + Parameter kopieren ----
+        if (method.ClosureType != null && !_inClosureMethod)
+        {
+            // Die besitzende Methode erzeugt die Display-Instanz; alle
+            // Zugriffe auf gehobene Variablen laufen über sie.
+            _closureSlot = AllocateExtraSlot();
+            var displayCtor = method.ClosureType.Methods.First(m => m.IsConstructor);
+            code.Op(HelixOpCode.NewObj);
+            code.U32(AddMethodRef(displayCtor));
+            code.Op(HelixOpCode.StLoc);
+            code.U16((ushort)_closureSlot);
+        }
+        foreach (var (feld, quellSlot) in method.ClosureFieldCopies)
+        {
+            // Parameter werden vom Aufrufer in Slots gelegt: einmalig in die
+            // Display-Klasse kopieren (Lambda-Methoden: this ist die Instanz).
+            EmitClosureInstance(code);
+            code.Op(HelixOpCode.LdArg);
+            code.U16((ushort)quellSlot);
+            code.Op(HelixOpCode.StFld);
+            code.U32(AddFieldRef(feld));
         }
 
         // ---- Rumpf ------------------------------------------------------
@@ -370,8 +397,7 @@ public sealed class HelixEmitter
                             // Uninitialisierte lokale Variable auf einen definierten Wert bringen.
                             EmitDefaultForType(localSymbol.Type, code);
                         }
-                        code.Op(HelixOpCode.StLoc);
-                        code.U16((ushort)localSymbol.Slot);
+                        EmitLocalStore(localSymbol, code);
                     }
                     break;
                 }
@@ -621,8 +647,7 @@ public sealed class HelixEmitter
                             code.Op(HelixOpCode.CastClass);
                             code.U32(AddTypeRef(variable.Type));
                         }
-                        code.Op(HelixOpCode.StLoc);
-                        code.U16((ushort)variable.Slot);
+                        EmitLocalStore(variable, code);
 
                         _breakTargets.Add(endLabel);
                         _continueTargets.Add(contLabel);
@@ -735,8 +760,7 @@ public sealed class HelixEmitter
                 var slot = FindLocalForEmit(catchClause.VariableName);
                 if (slot != null)
                 {
-                    code.Op(HelixOpCode.StLoc);
-                    code.U16((ushort)slot.Slot);
+                    EmitLocalStore(slot, code);
                 }
             }
             else
@@ -821,9 +845,92 @@ public sealed class HelixEmitter
 
     private List<(int Slot, string Name)>? _currentMethodNames;
 
+    // ---- Closures (erfassende Lambdas) --------------------------------
+    /// <summary>Slot der Display-Instanz in besitzenden Methoden (-1 = keine).</summary>
+    private int _closureSlot = -1;
+    /// <summary>Temp-Slot für StFld-Umleitungen bei gehobenen Variablen.</summary>
+    private int _closureStoreSlot = -1;
+    /// <summary>true, wenn die aktuelle Methode eine Lambda-Methode auf einer Display-Klasse ist.</summary>
+    private bool _inClosureMethod;
+    /// <summary>Das this0-Feld der Display-Klasse (nur in Lambda-Methoden mit this-Capture).</summary>
+    private FieldSymbol? _closureThisField;
+
     // ==================================================================
     // Ausdrücke
     // ==================================================================
+
+    /// <summary>
+    /// Lädt die Display-Instanz der aktuellen Methode: In Lambda-Methoden
+    /// ist this die Instanz, sonst liegt sie in _closureSlot.
+    /// </summary>
+    private void EmitClosureInstance(CodeBuffer code)
+    {
+        if (_inClosureMethod)
+        {
+            code.Op(HelixOpCode.LdArg);
+            code.U16(0);
+        }
+        else
+        {
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)_closureSlot);
+        }
+    }
+
+    /// <summary>
+    /// Lädt den impliziten this-Empfänger: In Lambda-Methoden mit this-
+    /// Capture steckt der ursprüngliche this in der Display-Instanz (this0).
+    /// </summary>
+    private void EmitImplicitThis(CodeBuffer code)
+    {
+        if (_inClosureMethod && _closureThisField != null)
+        {
+            code.Op(HelixOpCode.LdArg);
+            code.U16(0);
+            code.Op(HelixOpCode.LdFld);
+            code.U32(AddFieldRef(_closureThisField));
+            return;
+        }
+        code.Op(HelixOpCode.LdArg);
+        code.U16(0);
+    }
+
+    /// <summary>Lädt eine lokale Variable (gehobene über die Display-Instanz).</summary>
+    private void EmitLocalLoad(LocalSymbol local, CodeBuffer code)
+    {
+        if (local.CapturedField != null)
+        {
+            EmitClosureInstance(code);
+            code.Op(HelixOpCode.LdFld);
+            code.U32(AddFieldRef(local.CapturedField));
+            return;
+        }
+        code.Op(HelixOpCode.LdLoc);
+        code.U16((ushort)local.Slot);
+    }
+
+    /// <summary>
+    /// Speichert eine lokale Variable. Gehobene Variablen: der Wert liegt
+    /// oben auf dem Stapel — sichern, Empfänger laden, zurückschreiben
+    /// (StFld erwartet [Empfänger, Wert]).
+    /// </summary>
+    private void EmitLocalStore(LocalSymbol local, CodeBuffer code)
+    {
+        if (local.CapturedField != null)
+        {
+            if (_closureStoreSlot < 0) _closureStoreSlot = AllocateExtraSlot();
+            code.Op(HelixOpCode.StLoc);
+            code.U16((ushort)_closureStoreSlot);
+            EmitClosureInstance(code);
+            code.Op(HelixOpCode.LdLoc);
+            code.U16((ushort)_closureStoreSlot);
+            code.Op(HelixOpCode.StFld);
+            code.U32(AddFieldRef(local.CapturedField));
+            return;
+        }
+        code.Op(HelixOpCode.StLoc);
+        code.U16((ushort)local.Slot);
+    }
 
     private void EmitExpression(ExpressionSyntax expr, CodeBuffer code, Action<SourceSpan> recordLine)
     {
@@ -844,6 +951,13 @@ public sealed class HelixEmitter
                 EmitIdentifierRead(identifier, code);
                 break;
 
+            case ThisExpressionSyntax thisExpr when thisExpr.BoundCapturedField != null:
+                // this im Lambda: über das Display-Feld this0.
+                code.Op(HelixOpCode.LdArg);
+                code.U16(0);
+                code.Op(HelixOpCode.LdFld);
+                code.U32(AddFieldRef(thisExpr.BoundCapturedField));
+                break;
             case ThisExpressionSyntax:
             case BaseExpressionSyntax:
                 code.Op(HelixOpCode.LdArg);
@@ -1066,8 +1180,7 @@ public sealed class HelixEmitter
         switch (identifier.BoundSymbol)
         {
             case LocalSymbol local:
-                code.Op(HelixOpCode.LdLoc);
-                code.U16((ushort)local.Slot);
+                EmitLocalLoad(local, code);
                 break;
             case ParameterSymbol parameter:
                 code.Op(HelixOpCode.LdArg);
@@ -1097,8 +1210,7 @@ public sealed class HelixEmitter
         }
         if (!receiverAlreadyOnStack)
         {
-            code.Op(HelixOpCode.LdArg);
-            code.U16(0); // this
+            EmitImplicitThis(code);
         }
         code.Op(HelixOpCode.LdFld);
         code.U32(AddFieldRef(field));
@@ -1108,8 +1220,7 @@ public sealed class HelixEmitter
     {
         if (needsReceiver && !prop.Flags.HasFlag(MemberFlags.Static))
         {
-            code.Op(HelixOpCode.LdArg);
-            code.U16(0); // this
+            EmitImplicitThis(code);
         }
         code.Op(prop.Flags.HasFlag(MemberFlags.Static) ? HelixOpCode.Call : HelixOpCode.CallVirt);
         code.U32(AddMethodRef(prop.Getter!));
@@ -1316,13 +1427,11 @@ public sealed class HelixEmitter
             case LocalSymbol local:
                 if (isCompound)
                 {
-                    code.Op(HelixOpCode.LdLoc);
-                    code.U16((ushort)local.Slot);
+                    EmitLocalLoad(local, code);
                     EmitExpression(assignment.Value, code, recordLine);
                     code.Op(CompoundOp(assignment.Op));
                     code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
-                    code.Op(HelixOpCode.StLoc);
-                    code.U16((ushort)local.Slot);
+                    EmitLocalStore(local, code);
                     code.Op(HelixOpCode.Pop);
                 }
                 else
@@ -1331,8 +1440,7 @@ public sealed class HelixEmitter
                     // int -> long/double: Repräsentation anpassen (siehe oben).
                     EmitBreitenKonvertierung(local.Type, assignment.Value, code);
                     code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
-                    code.Op(HelixOpCode.StLoc);
-                    code.U16((ushort)local.Slot);
+                    EmitLocalStore(local, code);
                 }
                 break;
 
@@ -1386,8 +1494,7 @@ public sealed class HelixEmitter
                     // Implizit this: Empfänger zuerst, dann der Wert
                     // (StFld poppt Wert + Empfänger). Dup2 verdoppelt beide,
                     // das letzte Pop nimmt den doppelten Empfänger zurück.
-                    code.Op(HelixOpCode.LdArg);
-                    code.U16(0);
+                    EmitImplicitThis(code);
                     EmitExpression(assignment.Value, code, recordLine);
                     EmitBreitenKonvertierung(field.Type, assignment.Value, code);
                     code.Op(HelixOpCode.Dup2);
@@ -1593,8 +1700,7 @@ public sealed class HelixEmitter
         }
         else
         {
-            code.Op(HelixOpCode.LdArg);
-            code.U16(0); // this
+            EmitImplicitThis(code);
             code.Op(HelixOpCode.StFld);
             code.U32(AddFieldRef(field));
         }
@@ -1604,8 +1710,7 @@ public sealed class HelixEmitter
     {
         if (needsReceiver && !prop.Flags.HasFlag(MemberFlags.Static))
         {
-            code.Op(HelixOpCode.LdArg);
-            code.U16(0); // this
+            EmitImplicitThis(code);
         }
         code.Op(prop.Flags.HasFlag(MemberFlags.Static) ? HelixOpCode.Call : HelixOpCode.CallVirt);
         code.U32(AddMethodRef(prop.Setter!));
@@ -1640,22 +1745,17 @@ public sealed class HelixEmitter
                 switch (identifier.BoundSymbol)
                 {
                     case LocalSymbol local:
-                        code.Op(HelixOpCode.LdLoc);
-                        code.U16((ushort)local.Slot);   // alter Wert = Ergebnis
-                        code.Op(HelixOpCode.LdLoc);
-                        code.U16((ushort)local.Slot);
+                        EmitLocalLoad(local, code);     // alter Wert = Ergebnis
+                        EmitLocalLoad(local, code);
                         EmitOne(code);
                         code.Op(op);
-                        code.Op(HelixOpCode.StLoc);
-                        code.U16((ushort)local.Slot);
+                        EmitLocalStore(local, code);
                         break;
                     case FieldSymbol field when !field.IsStatic:
-                        code.Op(HelixOpCode.LdArg);
-                        code.U16(0);                    // this
+                        EmitImplicitThis(code);
                         code.Op(HelixOpCode.LdFld);
                         code.U32(AddFieldRef(field));   // alter Wert = Ergebnis
-                        code.Op(HelixOpCode.LdArg);
-                        code.U16(0);
+                        EmitImplicitThis(code);
                         code.Op(HelixOpCode.LdFld);
                         code.U32(AddFieldRef(field));
                         EmitOne(code);
@@ -1691,11 +1791,16 @@ public sealed class HelixEmitter
             {
                 EmitExpression(memberAccess.Receiver, code, recordLine);
             }
+            else if (konvertierung.Method.Owner.IsClosureClass)
+            {
+                // Lambda-Delegat: die Display-Instanz ist das Target.
+                EmitClosureInstance(code);
+            }
             else
             {
-                // Unqualifizierte Instanzmethode: implizit this.
-                code.Op(HelixOpCode.LdArg);
-                code.U16(0);
+                // Unqualifizierte Instanzmethode: implizit this (im Lambda
+                // über das Display-Feld this0).
+                EmitImplicitThis(code);
             }
         }
         code.Op(HelixOpCode.NewDelegate);
@@ -1811,8 +1916,7 @@ public sealed class HelixEmitter
         // Virtueller Aufruf: Empfänger + Argumente, dann CallVirt.
         if (invocation.BoundImplicitThisCall)
         {
-            code.Op(HelixOpCode.LdArg);
-            code.U16(0); // this
+            EmitImplicitThis(code);
         }
         else if (invocation.Receiver is MemberAccessExpressionSyntax memberAccess)
         {

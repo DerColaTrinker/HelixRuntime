@@ -365,10 +365,11 @@ Methodengruppen-Konvertierung, keine VM-Änderung. Die Parametertypen
 stammen aus dem Delegat-Zieltyp (`.invoke`-Signatur): Der Binder bindet
 Lambda-Argumente deshalb erst am Konvertierungspunkt (Delegat-Parameter
 des Aufrufs, Zuweisung, Lokale, Rückgabe). Blockkörper werden wie
-Methodenrümpfe gebunden (inkl. Rückgabe-Pfad-Prüfung). **Capture ist in
-v1 nicht erlaubt** — der Binder erkennt erfasste Variablen und meldet
-das mit einer eigenen Diagnose (HX2167); eine spätere Erweiterung würde
-Display-Klassen erzeugen.
+Methodenrümpfe gebunden (inkl. Rückgabe-Pfad-Prüfung). **Capture (v2.0):**
+erfasste Variablen werden in eine compiler-generierte Display-Klasse
+(`__Closure_N`) gehoben — das Lambda wird Instanz-Methode darauf, der
+Delegat hält die Instanz als Target; `this` wandert mit (Feld `this0`).
+Nicht erlaubt: `base` im Lambda-Körper (HX2180).
 
 ## Test-System
 

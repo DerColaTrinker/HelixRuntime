@@ -300,6 +300,7 @@ public sealed class ExpressionBinder
                         {
                             ctx.CurrentMethod.LocalNameList.Add((slot, catchClause.VariableName));
                         }
+                        catchClause.BoundVariable = symbol;
                     }
                     BindStatement(catchClause.Body, ctx);
                 }
@@ -447,6 +448,9 @@ public sealed class ExpressionBinder
         if (ctx.Locals.TryGetValue(identifier.Name, out var local))
         {
             identifier.BoundSymbol = local;
+            // Erfassbare Referenz benutzt: der Tail des Lambda-Bindens hebt
+            // die Variable dann in die Display-Klasse (CapturedField).
+            if (local.CapturedRef) local.CapturedUsed = true;
             return local.Type;
         }
 
@@ -531,6 +535,12 @@ public sealed class ExpressionBinder
 
     private TypeSymbol BindThis(ExpressionSyntax expr, BindingContext ctx)
     {
+        // Lambda-Körper mit erfasstem this: der Emitter liest this0 aus der
+        // Display-Instanz (LdArg 0 + LdFld), nicht den eigenen this-Slot.
+        if (expr is ThisExpressionSyntax thisExpr && ctx.ClosureThisField != null)
+        {
+            thisExpr.BoundCapturedField = ctx.ClosureThisField;
+        }
         if (!ctx.HasThis)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2067",
@@ -553,6 +563,11 @@ public sealed class ExpressionBinder
 
     private TypeSymbol BindBase(ExpressionSyntax expr, BindingContext ctx)
     {
+        if (ctx.InLambdaBody)
+        {
+            _diag.Add(DiagnosticSeverity.Error, "HX2180",
+                "'base' ist in Lambda-Körpern nicht unterstützt — nutze eine benannte Methode.", expr.Span);
+        }
         if (!ctx.HasThis)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2068",
@@ -1853,30 +1868,70 @@ public sealed class ExpressionBinder
             parameter.Add(new ParameterSymbol(gesch.Name, zielTyp));
         }
 
-        // Versteckte statische Methode im umgebenden Typ. Der Block wird
-        // VOR der Methodenerzeugung angelegt und später gefüllt (Body ist
-        // nur über den Konstruktor setzbar).
+        // Versteckte Methode: IMMER Instanz-Methode auf der Display-Klasse
+        // der Methode (__Closure_N). Nicht-erfassende Lambdas bekommen eine
+        // leere Display-Instanz — korrekt und einheitlich; die Optimierung
+        // (statisch ohne Capture) bleibt späterem Feinschliff vorbehalten.
         var block = new BlockSyntax { Span = lambda.Span };
         _lambdaNummer++;
-        var methode = new MethodSymbol("<Lambda>" + _lambdaNummer, invoke.ReturnType,
-            MemberFlags.Static | MemberFlags.Public, umgebung.CurrentType, block);
-        for (int i = 0; i < parameter.Count; i++)
+
+        // this der Umgebung erfassen, falls vorhanden (wie in .NET):
+        // implizite this-Zugriffe im Lambda laufen über das Display-Feld.
+        FieldSymbol? closureThisField = null;
+        TypeSymbol display;
+        if (umgebung.ClosureType != null)
         {
-            parameter[i].Slot = i; // statisch: kein this-Slot
-            methode.Parameters.Add(parameter[i]);
+            // Verschachteltes Lambda: gleiche Display-Klasse wie die Umgebung.
+            display = umgebung.ClosureType;
+            closureThisField = umgebung.ClosureThisField;
+        }
+        else if (umgebung.HasThis)
+        {
+            display = _binder.EnsureClosure(umgebung.CurrentMethod);
+            closureThisField = _binder.CaptureThis(umgebung.CurrentMethod, umgebung.CurrentType);
+        }
+        else
+        {
+            display = _binder.EnsureClosure(umgebung.CurrentMethod);
         }
 
-        // Körper in frischem Kontext binden (Parameter als Locales).
+        var methode = new MethodSymbol("<Lambda>" + _lambdaNummer, invoke.ReturnType,
+            MemberFlags.Public, display, block);
+        methode.ClosureThisField = closureThisField;
+
+        // Capture-Vorrat: alle Variablen der Umgebung als erfassbare
+        // Referenzen vorbereiten. Was der Körper TATSÄCHLICH benutzt,
+        // wird nach dem Binden in die Display-Klasse gehoben (Used-Marker
+        // setzt BindIdentifier).
         var ctx = new BindingContext
         {
-            CurrentType = umgebung.CurrentType,
+            CurrentType = umgebung.CurrentType,   // Member-Auflösung bleibt im umgebenden Typ
             CurrentMethod = methode,
+            ClosureThisField = closureThisField,
+            ClosureType = display,
+            InLambdaBody = true,
         };
-        foreach (var param in parameter)
+        for (int i = 0; i < parameter.Count; i++)
         {
-            ctx.DeclareLocal(new LocalSymbol(param.Name, param.Type, param.Slot));
+            parameter[i].Slot = i + 1; // Instanz-Methode: this = Slot 0
+            methode.Parameters.Add(parameter[i]);
+            ctx.DeclareLocal(new LocalSymbol(parameter[i].Name, parameter[i].Type, parameter[i].Slot) { IsParameter = true });
         }
-        ctx.NextSlot = parameter.Count; // Parameter belegen die ersten Slots
+
+        var erfassungen = new List<LocalSymbol>(); // Lambda-seitige Referenzen
+        foreach (var umgebungsLokal in umgebung.Locals.Values)
+        {
+            if (ctx.Locals.ContainsKey(umgebungsLokal.Name)) continue; // Parameter schattiert
+            var referenz = new LocalSymbol(umgebungsLokal.Name, umgebungsLokal.Type, -1)
+            {
+                CapturedRef = true,
+                CapturedOriginal = umgebungsLokal,
+            };
+            erfassungen.Add(referenz);
+            ctx.DeclareLocal(referenz);
+        }
+
+        ctx.NextSlot = parameter.Count + 1;
 
         int diagVorher = _diag.Items.Count;
 
@@ -1912,27 +1967,22 @@ public sealed class ExpressionBinder
             }
         }
 
-        // Capture-Erkennung: Fehler über unbekannte Namen, die in der
-        // UMGEBUNG existieren, sind erfasste Variablen (v1 nicht erlaubt).
-        for (int i = _diag.Items.Count - 1; i >= diagVorher; i--)
+        // Genutzte erfassbare Referenzen in die Display-Klasse heben. Die
+        // Kette (Referenz -> Referenz -> ...) bis zum echten Original laufen —
+        // das Feld hängt am Original, Kopien gehen an dessen Besitzer-Methode.
+        foreach (var referenz in erfassungen)
         {
-            var meldung = _diag.Items[i];
-            if (meldung.Code != "HX2066") continue;
-            foreach (var lokalName in umgebung.Locals.Keys)
+            if (!referenz.CapturedUsed) continue;
+            var original = referenz.CapturedOriginal;
+            while (original != null && original.CapturedRef && original.CapturedOriginal != null)
             {
-                if (meldung.Message.Contains("'" + lokalName + "'"))
-                {
-                    _diag.RemoveFrom(i);
-                    _diag.Add(DiagnosticSeverity.Error, "HX2167",
-                        $"Das Lambda erfasst die äußere Variable '{lokalName}' — Lambdas können in dieser Version keine Variablen erfassen. Übergib sie als Parameter oder nutze eine benannte Methode.",
-                        lambda.Span);
-                    break;
-                }
+                original = original.CapturedOriginal;
             }
+            referenz.CapturedField = _binder.CaptureVariable(display, umgebung.CurrentMethod, original!);
         }
 
         methode.TotalLocalSlots = ctx.NextSlot;
-        umgebung.CurrentType.Methods.Add(methode);
+        display.Methods.Add(methode);
         lambda.BoundAsDelegate = true;
         lambda.BoundSymbol = new DelegateConversionSymbol(methode, delegatTyp, implicitThis: false);
         lambda.BoundType = delegatTyp;

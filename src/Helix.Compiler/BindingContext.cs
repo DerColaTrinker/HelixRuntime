@@ -36,8 +36,23 @@ public sealed class BindingContext
     public void DeclareLocal(LocalSymbol symbol)
     {
         Locals[symbol.Name] = symbol;
-        CurrentMethod.LocalNameList.Add((symbol.Slot, symbol.Name));
+        symbol.BesitzerMethode ??= CurrentMethod;
+        // Erfassbare Referenzen (Slot -1) haben keinen eigenen Slot — nicht
+        // in die Debug-Namensliste aufnehmen.
+        if (symbol.Slot >= 0)
+        {
+            CurrentMethod.LocalNameList.Add((symbol.Slot, symbol.Name));
+        }
     }
+
+    /// <summary>
+    /// Im Lambda-Körper: das Display-Feld, das this des umgebenden Kontexts
+    /// hält (Lambdas sind Instanz-Methoden auf der Display-Klasse).
+    /// </summary>
+    public FieldSymbol? ClosureThisField { get; set; }
+
+    /// <summary>Im Lambda-Körper: die Display-Klasse der Methode.</summary>
+    public TypeSymbol? ClosureType { get; set; }
 
     /// <summary>Verschachtelungstiefe von Schleifen (für break/continue).</summary>
     public int LoopDepth { get; set; }
@@ -48,8 +63,14 @@ public sealed class BindingContext
     /// <summary>Nächster freier Slot für lokale Variablen (wächst während des Bindens).</summary>
     public int NextSlot { get; set; }
 
-    /// <summary>true, wenn "this" verfügbar ist (Instanzmethode/Konstruktor).</summary>
-    public bool HasThis => !CurrentMethod.IsStatic;
+    /// <summary>true im Körper eines erfassenden Lambdas.</summary>
+    public bool InLambdaBody { get; set; }
+
+    /// <summary>
+    /// true, wenn ein impliziter this-Empfänger verfügbar ist — in Lambda-
+    /// Körpern nur, wenn this erfasst wurde (das Display hält ihn in this0).
+    /// </summary>
+    public bool HasThis => !CurrentMethod.IsStatic && (!InLambdaBody || ClosureThisField != null);
 
     /// <summary>Kopie für Unterblöcke (z. B. for-Schleifen-Initialisierer).</summary>
     public BindingContext Clone()

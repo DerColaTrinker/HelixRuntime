@@ -3,6 +3,21 @@
 Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased (2.0 in Arbeit)
+
+### Sprache
+
+- **Capturing-Lambdas (Closures):** Lambdas erfassen äußere Variablen —
+  gelesen und geschrieben; Mutationen bleiben außen sichtbar und werden
+  zwischen mehreren Lambdas derselben Methode geteilt (.NET-Semantik).
+  Die erfassten Variablen leben in einer compiler-generierten
+  Display-Klasse (`__Closure_N`), das Lambda wird Instanz-Methode darauf
+  (keine VM-Änderung — `NewDelegate` trägt die Instanz als Target).
+  `this` wird mit erfasst; erfassbare Parameter, Schleifen- und
+  catch-Variablen eingeschlossen. `base` im Lambda-Körper ist nicht
+  erlaubt (HX2180). Display-Klassen tauchen weder in `helix doc` noch
+  in `System.Reflection.Package.GetTypes()` auf.
+
 ## 1.0.0 — erste vollständige Version
 
 Die erste Version, in der sich echte Programme schreiben, testen und

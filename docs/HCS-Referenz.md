@@ -647,13 +647,35 @@ Func<int, int> fakultaet = n =>
 Assert.Throws(() => Rechner.Divide(1, 0));
 ```
 
-Regeln (v1):
+Regeln (v2.0 — erfassende Lambdas):
 - Das Lambda braucht einen **Delegat-Zieltyp** (Variable, Parameter,
   Rückgabe) — daraus kommen Anzahl und Typen der Parameter
-- Lambdas **erfassen keine äußeren Variablen** (der Compiler meldet das
-  klar) — Werte gehen als Parameter hinein
-- Der Compiler erzeugt eine versteckte statische Methode (`<Lambda>N`)
-  und einen Delegaten (`NewDelegate`) — zur Laufzeit identisch zu
+- Lambdas **erfassen äußere Variablen** — gelesene und geschriebene;
+  Mutationen bleiben außen sichtbar (Closures im .NET-Stil)
+
+```hx
+int zaehler = 0;
+Action erhoehen = () => { zaehler = zaehler + 1; };
+erhoehen();
+erhoehen();
+Console.WriteLine(zaehler);               // 2 — Mutation ist sichtbar
+
+int basis = 10;
+Func<int, int> addiere = x => x + basis;  // Parameter + Capture gemischt
+```
+
+- Erfasste Variablen leben in einer compiler-generierten **Display-Klasse**
+  (`__Closure_N`): das Lambda wird Instanz-Methode darauf, der Delegat
+  hält die Instanz als Target. Mehrere Lambdas derselben Methode teilen
+  sich die Variablen — auch über den Aufruf hinaus
+- `this` wird mit erfasst: Lambdas in Instanz-Methoden können Instanz-
+  Felder und -Methoden nutzen, als wären sie dort notiert
+- Parameter der Umgebung sind erfassbar wie lokale Variablen
+- Verschachtelte Lambdas teilen sich die Display-Klasse der Methode
+- Nicht erlaubt: `base` im Lambda-Körper (Fehler HX2180) — nutze eine
+  benannte Methode
+- Der Compiler erzeugt eine versteckte Instanz-Methode (`<Lambda>N`) und
+  einen Delegaten (`NewDelegate`) — zur Laufzeit identisch zu
   Methodengruppen
 
 ## String-Interpolation

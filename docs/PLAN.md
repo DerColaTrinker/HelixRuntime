@@ -127,20 +127,50 @@ Operationen · Datei-Handles (FileStream) · `Path` · Datum/Zeit
 Trim/StartsWith/EndsWith/Split/CompareTo`, `char.Is*`, `Math.Abs/Floor/
 Ceiling/Round`, `Int32.ToString`, `int.Parse` — alles reine HCS.
 
-## 8. Roadmap 1.1
+## 8. Roadmap 2.0 — „Helix verbindet"
+
+Leitidee: 1.0 = Programme schreiben und testen · **2.0 = Programme
+verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
+
+| Feature | Ansatz | Status |
+|---|---|---|
+| **Capturing-Lambdas (Closures)** | Display-Klassen (`__Closure_N`), Lambda = Instanz-Methode, Delegat-Target = Instanz; `this0`-Feld; Parameter-Kopien im Prolog | ✅ erledigt |
+| **Erweiterungsmethoden** | `public extension class X(string stg)` — Primary-Constructor-Stil, Empfänger = Parameter 0, Lowering zu statischem Call | geplant |
+| **LINQ-Stil-APIs** (`Wo/Wandle/Erste/Anzahl`) | Erweiterungsmethoden + Closures + `Func` | geplant |
+| **`out`-Parameter** | Slot-Referenzen in der VM; `TryGetValue`-Pattern | geplant |
+| **`?.` und `??`** | Desugaring im Binder | geplant |
+| **`is`-Muster** (`if (x is Hund h)`) | Prüfen + Casten in einem; nutzt bestehende `is`-Maschinerie | geplant |
+| **JSON** (`JsonWriter`/`JsonReader`) | Reine HCS auf `Dictionary`/`List` | geplant |
+| **`Process.Start`** | 2–3 Intrinsics (Start/Wait/ReadOutput) | geplant |
+| **Sockets + Mini-HTTP** | Socket-Intrinsics (Blocking-Modell passt zur single-threaded VM) | geplant |
+| **Paketmanager** (`helix add`) | Basiert auf `.lib.hxa` + Manifest-Dependencies; Bytecode-Verifikation beim Laden | geplant |
+| Test-Runner: `--filter` | CLI-Ausbau | geplant |
+
+Reihenfolge: Closures ✅ → Erweiterungsmethoden → LINQ-Stil-APIs → JSON
+→ `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start` →
+Paketmanager.
+
+### Kleine Restposten (beliebig einschiebbar)
 
 | Feature | Ansatz |
 |---|---|
-| Capturing-Lambdas (Closures) | Display-Klassen; erfasste Variablen in ein synthetisches Objekt heben |
 | Struct-Gleichheit automatisch (`==` über Felder, records-Stil) | Binder-generierte `op_Equality` für structs ohne eigene Operatoren |
-| `out`-Parameter | Slot-Referenzen in der VM; `TryGetValue`-Pattern |
-| `[Timeout]`-Familie ausbauen | Weitere test-only-Attribute ([Repeat], [SkipOnOs] …) |
 | BCL: `Stack<T>`, `Queue<T>`, `HashSet<T>`, `IComparable<T>` + `List<T>.Sort()` | Reine HCS-Arbeit |
 | BCL: `String.PadLeft/PadRight/Reverse`, `Environment.GetEnvironmentVariable` | HCS bzw. je 1 Intrinsic |
 | `Stopwatch` (1 Intrinsic), `Console.ReadKey` (1 Intrinsic) | Kleine VM-Zugaben |
+| `[Timeout]`-Familie ausbauen ([Repeat], [SkipOnOs] …) | Test-only-Attribute |
 | `helix doc`: pro Typ eine Datei + Index | Ausbau des bestehenden Generators |
 
-## 9. Später (1.2+, bewusst zurückgestellt)
+### Bewusst zurückgestellt
+
+| Thema | Begründung |
+|---|---|
+| `Expression<T>`-Bäume | Kein Code-als-Daten-Konsument vorhanden (Query/DB-Schicht); Mocks (`Bei<M>`) und Prädikat-Matcher decken die Fälle günstiger |
+| Threading / `async` | Größter VM-Umbau; Blocking-Modell reicht für die 2.0-Use-Cases |
+| Regex | BCL-Aufwand ohne Kernnutzen |
+| Selbst-Hosting (Compiler in HCS) | Eigenes Großprojekt |
+
+## 9. Später (3.0+, bewusst zurückgestellt)
 
 | Thema | Anmerkung |
 |---|---|
@@ -148,7 +178,7 @@ Ceiling/Round`, `Int32.ToString`, `int.Parse` — alles reine HCS.
 | Constraints für Typparameter (`where T : …`) | Binder-Erweiterung |
 | 32-bit `float` (echt) | Eigenes Opcode-Set; Alias dokumentiert |
 | Threading | Größter Umbau (VM-Sicherheit, GC) |
-| REPL, Paketmanager (`helix add`) | Komfort-Werkzeuge |
+| REPL | Komfort-Werkzeug |
 | `publish.cmd` auf echter Windows-Hardware verifizieren | Review ist done, Lauf steht aus |
 
 ## 10. Qualitätsstandards (etabliert)

@@ -51,6 +51,8 @@ public static class EndToEndTests
         tests.Add(("Unit-Tests (test + Assert + Runner)", TestUnitTestSystem));
         tests.Add(("Normal-Build strippt test-Code", TestTestStripping));
         tests.Add(("Lambdas (=> Ausdruck/Block)", TestLambdas));
+        tests.Add(("Capturing-Lambdas (Closures)", TestCapturingLambdas));
+        tests.Add(("Closures in test-Methoden", TestClosuresInTests));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
         tests.Add(("[Timeout] bricht hängende Tests ab", TestTestTimeout));
@@ -2495,6 +2497,157 @@ public static class EndToEndTests
         string expected = "42\n5\n6\n120\nHallo vom Lambda!\nThrows inline OK\n100\n";
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestCapturingLambdas()
+    {
+        // Erfassende Lambdas: Variablen leben in einer Display-Klasse
+        // (__Closure_N); Mutationen sind sichtbar, mehrere Lambdas teilen
+        // sich dieselbe Variable, this wird mit erfasst.
+        string source = """
+            using System;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    static int Main()
+                    {
+                        int fehler = 0;
+
+                        // 1) Mutation im Lambda ist außen sichtbar
+                        int zaehler = 0;
+                        Action erhoehen = () => { zaehler = zaehler + 1; };
+                        erhoehen();
+                        erhoehen();
+                        erhoehen();
+                        if (zaehler != 3) { fehler++; }
+                        Console.WriteLine("1: " + zaehler);
+
+                        // 2) Mutation NACH Lambda-Erzeugung bleibt sichtbar
+                        int a = 10;
+                        int b = 20;
+                        Func<int> summe = () => a + b;
+                        a = 100;
+                        if (summe() != 120) { fehler++; }
+                        Console.WriteLine("2: " + summe());
+
+                        // 3) Zwei Lambdas teilen sich dieselbe Variable
+                        int gemeinsam = 0;
+                        Action plus = () => { gemeinsam = gemeinsam + 5; };
+                        Action minus = () => { gemeinsam = gemeinsam - 2; };
+                        plus(); plus(); minus();
+                        if (gemeinsam != 8) { fehler++; }
+                        Console.WriteLine("3: " + gemeinsam);
+
+                        // 4) Capture in einer Schleife
+                        int gesamt = 0;
+                        for (int i = 0; i < 5; i++)
+                        {
+                            int lokal = i;
+                            Action addieren = () => { gesamt = gesamt + lokal; };
+                            addieren();
+                        }
+                        if (gesamt != 10) { fehler++; }
+                        Console.WriteLine("4: " + gesamt);
+
+                        // 5) this-Capture: Lambda nutzt Instanzfeld
+                        Zaehler rechner = new Zaehler();
+                        rechner.Run();
+                        if (rechner.Wert != 7) { fehler++; }
+                        Console.WriteLine("5: " + rechner.Wert);
+
+                        // 6) Erfasster Parameter
+                        if (Verdoppler(21)() != 42) { fehler++; }
+                        Console.WriteLine("6: " + Verdoppler(21)());
+
+                        // 7) Verschachtelte Lambdas teilen die Display-Klasse
+                        Func<int> verschachtelt = Erzeuge(3);
+                        if (verschachtelt() != 30) { fehler++; }
+                        Console.WriteLine("7: " + verschachtelt());
+
+                        Console.WriteLine(fehler == 0 ? "ALLE OK" : "FEHLER: " + fehler);
+                        return fehler == 0 ? 0 : 1;
+                    }
+
+                    static Func<int> Verdoppler(int wert)
+                    {
+                        return () => wert * 2;
+                    }
+
+                    static Func<int> Erzeuge(int basis)
+                    {
+                        int faktor = 10;
+                        Func<int> äußeres = () =>
+                        {
+                            Func<int> inneres = () => basis * faktor;
+                            return inneres();
+                        };
+                        return äußeres;
+                    }
+                }
+
+                public class Zaehler
+                {
+                    public int Wert;
+
+                    public void Run()
+                    {
+                        Wert = 5;
+                        Action plus = () => { Wert = Wert + 2; };
+                        plus();
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "1: 3\n2: 120\n3: 8\n4: 10\n5: 7\n6: 42\n7: 30\nALLE OK\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
+    }
+
+    private static bool TestClosuresInTests()
+    {
+        // Closures funktionieren auch im Test-System (per-Test VM, test-
+        // Modifikator) — hier mit Assert über einer erfassten Variablen.
+        string source = """
+            using System;
+            using System.UnitTest;
+
+            namespace Demo
+            {
+                public class ClosureTests
+                {
+                    test public static void ZaehlerCapture()
+                    {
+                        int zaehler = 0;
+                        Action erhoehen = () => { zaehler = zaehler + 1; };
+                        erhoehen();
+                        erhoehen();
+                        Assert.Equal(2, zaehler);
+                    }
+
+                    test public static void ParameterCapture()
+                    {
+                        Func<int> verdopple = BasisVerdoppler(21);
+                        Assert.Equal(42, verdopple());
+                    }
+
+                    static Func<int> BasisVerdoppler(int basis)
+                    {
+                        return () => basis * 2;
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source, testMode: true);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        return Check("Exit-Code 0", exit == 0, "war: " + exit)
+            && Check("Beide Tests bestanden", outText.Contains("2 bestanden, 0 fehlgeschlagen (2 gesamt)"),
+                "war: '" + outText + "'");
     }
 
     private static bool TestIgnoreAttribute()

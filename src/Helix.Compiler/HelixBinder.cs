@@ -1938,7 +1938,7 @@ public sealed class HelixBinder
         foreach (var param in method.Parameters)
         {
             param.Slot = nextSlot++;
-            ctx.DeclareLocal(new LocalSymbol(param.Name, param.Type, param.Slot));
+            ctx.DeclareLocal(new LocalSymbol(param.Name, param.Type, param.Slot) { IsParameter = true });
         }
 
         // Setter bekommen den impliziten "value"-Parameter (in DeclareProperty angelegt).
@@ -2407,6 +2407,77 @@ public sealed class HelixBinder
             span));
         methode.TotalLocalSlots = 2; // this + handler
         return methode;
+    }
+
+    // ==================================================================
+    // Closures: erfassende Lambdas. Die erfassten Variablen werden in
+    // eine Display-Klasse (__Closure_N) gehoben; die versteckten Lambda-
+    // Methoden sind Instanz-Methoden darauf, der Delegat haelt die
+    // Display-Instanz als Target. Mutationen bleiben sichtbar.
+    // ==================================================================
+
+    private int _closureNummer;
+
+    /// <summary>
+    /// Liefert die Display-Klasse der Methode (erzeugt sie bei Bedarf):
+    /// __Closure_N hält die erfassten Variablen als Felder; die versteckten
+    /// Lambda-Methoden sind Instanz-Methoden darauf.
+    /// </summary>
+    public TypeSymbol EnsureClosure(MethodSymbol methode)
+    {
+        if (methode.ClosureType != null) return methode.ClosureType;
+        _closureNummer++;
+        string name = "__Closure_" + _closureNummer;
+        var decl = new ClassDeclarationSyntax { Name = name, Span = SourceSpan.None };
+        var typ = TypeSymbol.InternalClass(name, "", decl);
+        typ.Flags |= TypeFlags.Public | TypeFlags.Sealed;
+        typ.IsClosureClass = true;
+        typ.BaseType = SystemObjectClass;
+        _internalByName[typ.FullName] = typ;
+        _internalTypes.Add(typ);
+        _classFile[decl] = ("", new List<string>());
+        methode.ClosureType = typ;
+
+        // Parameterloser Konstruktor (NewObj im Prolog der Methode).
+        var ctor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
+        typ.Methods.Add(ctor);
+        BindMethodBody(typ, ctor);
+        return typ;
+    }
+
+    /// <summary>
+    /// Hebt eine Variable in die Display-Klasse: Feld anlegen, beide Symbole
+    /// verdrahten (Original + Lambda-Referenz).
+    /// </summary>
+    public FieldSymbol CaptureVariable(TypeSymbol display, MethodSymbol besitzer, LocalSymbol lokal)
+    {
+        if (lokal.CapturedField != null) return lokal.CapturedField;
+        var feld = new FieldSymbol(lokal.Name + "_" + lokal.Slot, lokal.Type, MemberFlags.Public, display);
+        display.Fields.Add(feld);
+        lokal.CapturedField = feld;
+        // Parameter leben zur Laufzeit in Slots (vom Aufrufer belegt): die
+        // Display-Kopie wird im Prolog der Methode befüllt, die den Slot
+        // besitzt (bei verschachtelten Lambdas NICHT der Bindungskontext).
+        var kopierZiel = lokal.BesitzerMethode ?? besitzer;
+        if (lokal.IsParameter && lokal.Slot >= 0)
+        {
+            kopierZiel.ClosureFieldCopies.Add((feld, lokal.Slot));
+        }
+        return feld;
+    }
+
+    /// <summary>Hebt this des umgebenden Kontexts in die Display-Klasse.</summary>
+    public FieldSymbol CaptureThis(MethodSymbol methode, TypeSymbol umgebungsTyp)
+    {
+        var display = EnsureClosure(methode);
+        var vorhanden = display.Fields.FirstOrDefault(f => f.Name == "this0");
+        if (vorhanden != null) return vorhanden;
+        var feld = new FieldSymbol("this0", umgebungsTyp, MemberFlags.Public, display);
+        display.Fields.Add(feld);
+        // Der this der besitzenden Methode wird im Prolog in die
+        // Display-Instanz kopiert (Slot 0 = this der besitzenden Methode).
+        methode.ClosureFieldCopies.Add((feld, 0));
+        return feld;
     }
 
     private void FindEntryPoint()
