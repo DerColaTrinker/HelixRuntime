@@ -270,8 +270,9 @@ aufgerufen (**83 Stück**):
 | Prozess | `Environment::Exit` |
 | Typinfo | `Object::GetType` |
 | Zufall | `Random::Next/NextMax/NextRange/NextDouble` |
-| Dateien | `File::ReadAllText/ReadAllLines/WriteAllText/Exists/Delete` |
+| Dateien | `File::ReadAllText/ReadAllLines/WriteAllText/Exists/Delete/OpenRead/OpenWrite` |
 | Ordner | `Directory::CreateDirectory/Delete/Exists/GetFiles/GetDirectories` |
+| Datei-Handles | `FileStream::LesenBytes/SchreibenBytes/PositionSetzen/LängeHolen/PositionHolen/Kann/HandleSchließen` |
 | Datum/Zeit | `DateTime/DateOnly/TimeOnly::GetNowTicks/FormatTicks` |
 | Delegates | `Delegate::GetName/GetTarget/ToString` |
 | Reflection | `Package::*`, `TypeInfo::*`, `MethodInfo::*`, `FieldInfo::*`, `PropertyInfo::*` (~40 dünne Metadaten-Leser) |

@@ -1036,6 +1036,49 @@ public sealed class HelixParser
         return block;
     }
 
+    /// <summary>
+    /// Parst eine using-Anweisung und baut sie als äquivalente Syntax auf:
+    ///   using (Typ name = init) { rumpf }
+    ///   ->  { Typ name = init; try { rumpf } finally { name.Close(); } }
+    /// Der Compiler kennt kein IDisposable-Interface — geschlossen wird
+    /// über eine parameterlose Close()-Methode (Stream und FileStream
+    /// haben sie; eigene Klassen können sie bereitstellen).
+    /// </summary>
+    private StatementSyntax ParseUsingStatement()
+    {
+        var start = Current;
+        Advance(); // using
+        Expect(HelixTokenKind.LParen);
+        var type = ParseTypeSyntax();
+        string name = ExpectIdentifier("Ressourcenname").Text;
+        Expect(HelixTokenKind.Assign);
+        var init = ParseExpression();
+        Expect(HelixTokenKind.RParen);
+        var rumpf = ParseBlock();
+
+        // Deklaration: "Typ name = init;"
+        var deklaration = new LocalDeclarationStatementSyntax(type, start.Span);
+        deklaration.Declarators.Add(new VariableDeclaratorSyntax(name, init, start.Span));
+
+        // finally { name.Close(); }
+        var closeAufruf = new InvocationExpressionSyntax(
+            new MemberAccessExpressionSyntax(
+                new IdentifierExpressionSyntax(name, start.Span), "Close", start.Span),
+            start.Span);
+        var finallyBlock = new BlockSyntax { Span = start.Span };
+        finallyBlock.Statements.Add(new ExpressionStatementSyntax(closeAufruf, start.Span));
+
+        // try { rumpf } finally { ... }
+        var tryStmt = new TryStatementSyntax(rumpf, start.Span);
+        tryStmt.Finally = finallyBlock;
+
+        // Äußerer Block: Deklaration + try/finally (name bleibt im Geltungsbereich).
+        var äußererBlock = new BlockSyntax { Span = start.Span };
+        äußererBlock.Statements.Add(deklaration);
+        äußererBlock.Statements.Add(tryStmt);
+        return äußererBlock;
+    }
+
     private StatementSyntax? ParseStatement()
     {
         var start = Current;
@@ -1047,6 +1090,11 @@ public sealed class HelixParser
             case HelixTokenKind.Semicolon:
                 Advance(); // leere Anweisung – ignoriert
                 return null;
+
+            case HelixTokenKind.UsingKw when Peek(1).Kind == HelixTokenKind.LParen:
+                // using-Anweisung: "using (Typ name = ausdruck) { ... }" —
+                // Desugaring zu Deklaration + try/finally mit Close().
+                return ParseUsingStatement();
 
             case HelixTokenKind.IfKw:
                 Advance();

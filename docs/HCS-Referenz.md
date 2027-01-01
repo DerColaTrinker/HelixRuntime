@@ -716,6 +716,25 @@ System.Exception
 - Unbehandelte Ausnahmen enden mit Exit-Code 1 und einem Stack Trace.
 - `finally` läuft auf jedem Pfad (auch `return` und `throw`).
 
+## using — Ressourcen automatisch freigeben
+
+`using (Typ name = ausdruck) { ... }` stellt sicher, dass `name.Close()`
+am Ende des Blocks aufgerufen wird — **auch bei Ausnahmen, return und
+break** (Der Compiler übersetzt es in try/finally):
+
+```hx
+using (FileStream datei = File.OpenWrite("daten.bin"))
+{
+    BinaryStreamWriter raus = new BinaryStreamWriter(datei);
+    raus.WriteString("Daten");
+    raus.Close();                        // explizit oder automatisch
+}                                        // <- Close() läuft hier garantiert
+```
+
+- Jede Klasse mit parameterloser `Close()`-Methode ist using-fähig
+  (`Stream`, `FileStream`, eigene Ressourcen-Klassen)
+- Verschachtelung und mehrere Ressourcen funktionieren wie in C#
+
 ## Wert- und Referenzsemantik
 
 ```
@@ -796,13 +815,13 @@ string[] ordner = Directory.GetDirectories(".");
 if (Directory.Exists("ordner")) { Directory.Delete("ordner"); }
 ```
 
-**Stream-System** (alle Klassen in `System.IO`, komplett in HCS
-implementiert – keine neuen VM-Intrinsics):
+**Stream-System** (alle Klassen in `System.IO`):
 
 ```
 Stream (abstract)                     StreamReader (abstract)    StreamWriter (abstract)
 ├── MemoryStream                      ├── TextStreamReader       ├── TextStreamWriter
-│   (später: FileStream)              └── BinaryStreamReader     └── BinaryStreamWriter
+└── FileStream                        └── BinaryStreamReader     └── BinaryStreamWriter
+    (Datei-Handle über Intrinsics)
 ```
 
 ```hx

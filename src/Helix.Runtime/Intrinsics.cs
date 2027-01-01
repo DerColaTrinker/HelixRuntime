@@ -57,12 +57,12 @@ public static class BuiltinIntrinsics
         registry.Register("System.IO.File::ReadAllText", 1, (machine, args) =>
         {
             try { return System.IO.File.ReadAllText((string)args[0]!); }
-            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
         });
         registry.Register("System.IO.File::WriteAllText", 2, (machine, args) =>
         {
             try { System.IO.File.WriteAllText((string)args[0]!, (string)args[1]!); }
-            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
             return IntrinsicRegistry.VoidResult;
         });
         registry.Register("System.IO.File::ReadAllLines", 1, (machine, args) =>
@@ -74,14 +74,14 @@ public static class BuiltinIntrinsics
                 for (int i = 0; i < lines.Length; i++) array.Data[i] = lines[i];
                 return array;
             }
-            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
         });
         registry.Register("System.IO.File::Exists", 1, (_, args) =>
             System.IO.File.Exists((string)args[0]!));
         registry.Register("System.IO.File::Delete", 1, (machine, args) =>
         {
             try { System.IO.File.Delete((string)args[0]!); }
-            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
             return IntrinsicRegistry.VoidResult;
         });
 
@@ -91,7 +91,7 @@ public static class BuiltinIntrinsics
         registry.Register("System.IO.Directory::CreateDirectory", 1, (machine, args) =>
         {
             try { System.IO.Directory.CreateDirectory((string)args[0]!); }
-            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
             return IntrinsicRegistry.VoidResult;
         });
         registry.Register("System.IO.Directory::GetFiles", 1, (machine, args) =>
@@ -103,7 +103,7 @@ public static class BuiltinIntrinsics
                 for (int i = 0; i < files.Length; i++) array.Data[i] = files[i];
                 return array;
             }
-            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
         });
         registry.Register("System.IO.Directory::GetDirectories", 1, (machine, args) =>
         {
@@ -114,12 +114,12 @@ public static class BuiltinIntrinsics
                 for (int i = 0; i < dirs.Length; i++) array.Data[i] = dirs[i];
                 return array;
             }
-            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
         });
         registry.Register("System.IO.Directory::Delete", 1, (machine, args) =>
         {
             try { System.IO.Directory.Delete((string)args[0]!, recursive: true); }
-            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IO.IOException", ex.Message); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
             return IntrinsicRegistry.VoidResult;
         });
 
@@ -166,6 +166,110 @@ public static class BuiltinIntrinsics
                 ?? throw machine.CreateIntrinsicThrow("System.InvalidOperationException",
                     $"Keine Brückenklasse '{bridgeName}' gefunden (BCL fehlt?).");
             return machine.CreateTypeInstance(brücke);
+        });
+
+        // ---- System.IO.FileStream (Datei-Streams über Handles) --------------
+        // FileStream-Instanz -> Handle (Feld 0) -> offener Stream.
+        static System.IO.FileStream DateiVon(VirtualMachine machine, object? wert)
+        {
+            return machine.DateiAbrufen(HandleVon(wert));
+        }
+
+        static int HandleVon(object? wert)
+        {
+            if (wert is HelixInstance instanz && instanz.Fields.Length > 0
+                && instanz.Fields[0] is int handle)
+            {
+                return handle;
+            }
+            throw new HelixRuntimeException("FileStream-Objekt ohne gültiges Handle.");
+        }
+
+        registry.Register("System.IO.File::OpenRead", 1, (machine, args) =>
+        {
+            string pfad = (string)args[0]!;
+            try
+            {
+                int handle = machine.DateiÖffnen(pfad, zumSchreiben: false);
+                return machine.CreateInstanceWithFields("System.IO.FileStream", handle);
+            }
+            catch (HelixRuntimeException ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("DATEI_NICHT_GEFUNDEN:", "Die Datei '").Replace("DATEI_FEHLER:", "") + "'");
+            }
+        });
+        registry.Register("System.IO.File::OpenWrite", 1, (machine, args) =>
+        {
+            string pfad = (string)args[0]!;
+            try
+            {
+                int handle = machine.DateiÖffnen(pfad, zumSchreiben: true);
+                return machine.CreateInstanceWithFields("System.IO.FileStream", handle);
+            }
+            catch (HelixRuntimeException ex)
+            {
+                throw machine.CreateIntrinsicThrow("System.IOException", ex.Message.Replace("DATEI_NICHT_GEFUNDEN:", "Die Datei '").Replace("DATEI_FEHLER:", "") + "'");
+            }
+        });
+        registry.Register("System.IO.FileStream::LesenBytes", 4, (machine, args) =>
+        {
+            var stream = DateiVon(machine, args[0]);
+            var puffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
+            int offset = (int)args[2]!;
+            int anzahl = (int)args[3]!;
+            try
+            {
+                var temp = new byte[anzahl];
+                int gelesen = stream.Read(temp, 0, anzahl);
+                for (int i = 0; i < gelesen; i++) puffer.Data[offset + i] = (int)temp[i];
+                return gelesen;
+            }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
+        });
+        registry.Register("System.IO.FileStream::SchreibenBytes", 4, (machine, args) =>
+        {
+            var stream = DateiVon(machine, args[0]);
+            var puffer = (HelixArray)args[1]!;   // HCS byte[] = HelixArray (geboxte ints)
+            int offset = (int)args[2]!;
+            int anzahl = (int)args[3]!;
+            try
+            {
+                var temp = new byte[anzahl];
+                for (int i = 0; i < anzahl; i++) temp[i] = (byte)(int)puffer.Data[offset + i]!;
+                stream.Write(temp, 0, anzahl);
+            }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
+            return IntrinsicRegistry.VoidResult;
+        });
+        registry.Register("System.IO.FileStream::PositionSetzen", 2, (machine, args) =>
+        {
+            var stream = DateiVon(machine, args[0]);
+            long position = (long)args[1]!;
+            try { return stream.Seek(position, System.IO.SeekOrigin.Begin); }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
+        });
+        registry.Register("System.IO.FileStream::LängeHolen", 1, (machine, args) =>
+        {
+            var stream = DateiVon(machine, args[0]);
+            try { return stream.Length; }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
+        });
+        registry.Register("System.IO.FileStream::PositionHolen", 1, (machine, args) =>
+        {
+            var stream = DateiVon(machine, args[0]);
+            try { return stream.Position; }
+            catch (Exception ex) { throw machine.CreateIntrinsicThrow("System.IOException", ex.Message); }
+        });
+        registry.Register("System.IO.FileStream::Kann", 2, (machine, args) =>
+        {
+            var stream = DateiVon(machine, args[0]);
+            string art = (string)args[1]!;
+            return art == "CanRead" ? stream.CanRead : stream.CanWrite;
+        });
+                registry.Register("System.IO.FileStream::HandleSchließen", 1, (machine, args) =>
+        {
+            machine.DateiSchließen(HandleVon(args[0]));
+            return IntrinsicRegistry.VoidResult;
         });
 
         // ---- System.Delegate (Basisklasse aller Delegat-Typen) ------------
@@ -280,12 +384,12 @@ public static class BuiltinIntrinsics
             }
             catch (FileNotFoundException)
             {
-                throw machine.CreateIntrinsicThrow("System.IO.IOException",
+                throw machine.CreateIntrinsicThrow("System.IOException",
                     $"Das Package '{pfad}' wurde nicht gefunden.");
             }
             catch (InvalidDataException ex)
             {
-                throw machine.CreateIntrinsicThrow("System.IO.IOException",
+                throw machine.CreateIntrinsicThrow("System.IOException",
                     $"Das Package '{pfad}' ist kein gültiges Helix-Archiv: {ex.Message}");
             }
         });

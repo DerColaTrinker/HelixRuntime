@@ -53,6 +53,7 @@ public static class EndToEndTests
         tests.Add(("Lambdas (=> Ausdruck/Block)", TestLambdas));
         tests.Add(("[Ignore] überspringt Tests", TestIgnoreAttribute));
         tests.Add(("test-Modifikator + Mocks + AssertCollection", TestTestModifierUndMocks));
+        tests.Add(("FileStream + using-Blöcke", TestFileStreamAndUsing));
         tests.Add(("Zugriffsfehler werden erkannt", TestAccessError));
     }
 
@@ -2523,6 +2524,63 @@ public static class EndToEndTests
                          && outText.Contains("1 bestanden, 0 fehlgeschlagen, 1 übersprungen (1 gesamt)");
         return Check("Exit-Code 0", exit == 0, errText)
             && Check("Ausgabe", ausgabeOk, "war: '" + outText + "'");
+    }
+
+    private static bool TestFileStreamAndUsing()
+    {
+        string source = """
+            using System;
+            using System.IO;
+
+            namespace Demo
+            {
+                public class Program
+                {
+                    public static void Main()
+                    {
+                        // Binär schreiben + lesen (FileStream + Binary-Streams)
+                        using (FileStream ausgabe = File.OpenWrite("daten.bin"))
+                        {
+                            BinaryStreamWriter raus = new BinaryStreamWriter(ausgabe);
+                            raus.WriteInt(42);
+                            raus.WriteLong(9000000000L);
+                            raus.WriteString("Grüße");
+                            raus.Close();
+                        }
+
+                        using (FileStream eingabe = File.OpenRead("daten.bin"))
+                        {
+                            BinaryStreamReader rein = new BinaryStreamReader(eingabe);
+                            Console.WriteLine(rein.ReadInt());
+                            Console.WriteLine(rein.ReadLong());
+                            Console.WriteLine(rein.ReadString());
+                        }
+
+                        // using schließt auch bei Ausnahmen
+                        bool geschlossen = false;
+                        try
+                        {
+                            using (FileStream datei = File.OpenWrite("x.txt"))
+                            {
+                                geschlossen = true;
+                                throw new Exception("mittendrin");
+                            }
+                        }
+                        catch (Exception)
+                        {
+                            Console.WriteLine("Gefangen");
+                        }
+                        Console.WriteLine(geschlossen);
+                    }
+                }
+            }
+            """;
+        var (success, diag, archive) = TestHost.Compile(source);
+        if (!success) return Fail("Kompilierung fehlgeschlagen", diag);
+        var (exit, outText, errText) = TestHost.Run(archive!);
+        string expected = "42\n9000000000\nGrüße\nGefangen\ntrue\n";
+        return Check("Exit-Code 0", exit == 0, errText)
+            && Check("Ausgabe", outText == expected, "war: '" + outText + "'");
     }
 
     private static bool TestAccessError()

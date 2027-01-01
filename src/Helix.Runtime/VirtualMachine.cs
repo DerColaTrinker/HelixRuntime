@@ -186,6 +186,13 @@ public sealed class VirtualMachine
                     frame.Pc = handler.HandlerStart;
                     // Schleifenkopf: Ausführung ab dem Handler fortsetzen.
                 }
+                catch (IntrinsicThrowSignal thrown)
+                {
+                    // HCS-Ausnahme aus einem Intrinsic, das über Call/CallVirt
+                    // (Brückenklasse) erreicht wurde — in ein echtes Signal
+                    // umwandeln, damit HCS-Catches sie fangen können.
+                    ThrowFromOpcode(thrown.Exception, frame);
+                }
             }
         }
         finally
@@ -1124,6 +1131,49 @@ public sealed class VirtualMachine
         if (handle < 0 || handle >= _reflectionTypes.Count)
             throw new HelixRuntimeException($"Unbekanntes Typ-Handle {handle}.");
         return _reflectionTypes[handle];
+    }
+
+    private readonly List<System.IO.FileStream> _offeneDateien = new();
+
+    /// <summary>Öffnet eine Datei und liefert das Handle (Index in _offeneDateien).</summary>
+    public int DateiÖffnen(string pfad, bool zumSchreiben)
+    {
+        try
+        {
+            var stream = zumSchreiben
+                ? new System.IO.FileStream(pfad, System.IO.FileMode.Create, System.IO.FileAccess.Write)
+                : new System.IO.FileStream(pfad, System.IO.FileMode.Open, System.IO.FileAccess.Read);
+            _offeneDateien.Add(stream);
+            return _offeneDateien.Count - 1;
+        }
+        catch (System.IO.FileNotFoundException)
+        {
+            throw new HelixRuntimeException("DATEI_NICHT_GEFUNDEN:" + pfad);
+        }
+        catch (Exception ex)
+        {
+            throw new HelixRuntimeException("DATEI_FEHLER:" + ex.Message);
+        }
+    }
+
+    /// <summary>Liefert den offenen Datei-Stream zu einem Handle.</summary>
+    public System.IO.FileStream DateiAbrufen(int handle)
+    {
+        if (handle < 0 || handle >= _offeneDateien.Count || _offeneDateien[handle] == null)
+            throw new HelixRuntimeException($"Ungültiger Datei-Handle {handle} (Datei bereits geschlossen?).");
+        return _offeneDateien[handle];
+    }
+
+    /// <summary>
+    /// Schließt eine Datei (Handle wird ungültig). Idempotent: Ein zweites
+    /// Schließen ist kein Fehler (using + explizites Close kommen beide vor).
+    /// </summary>
+    public void DateiSchließen(int handle)
+    {
+        if (handle < 0 || handle >= _offeneDateien.Count || _offeneDateien[handle] == null)
+            return; // bereits geschlossen — kein Fehler
+        _offeneDateien[handle].Dispose();
+        _offeneDateien[handle] = null!;
     }
 
     /// <summary>

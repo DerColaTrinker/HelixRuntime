@@ -1263,6 +1263,14 @@ public sealed class HelixEmitter
     {
         if (ziel is null || wert.BoundType is null) return;
         var von = wert.BoundType.Primitive;
+        // char -> int: Ohne Cast bliebe der geboxte char in der int-Variablen
+        // (Dynamik!) und würde bei typisierten Zugriffen (z. B. byte[]-Inhalte)
+        // mit dem falschen .NET-Typ landen.
+        if (ziel.FullName == "int" && von == HelixPrimitiveKind.Char)
+        {
+            code.Op(HelixOpCode.CastClass);
+            code.U32(AddTypeRef(_binder.IntType));
+        }
         if (ziel.FullName == "long"
             && von is HelixPrimitiveKind.Int or HelixPrimitiveKind.Byte or HelixPrimitiveKind.Char)
         {
