@@ -23,6 +23,9 @@ public sealed class VirtualMachine
     public const int MaxCallDepth = 2000;
 
     public ArchiveSet Archives { get; }
+
+    /// <summary>Die Builder für zur Laufzeit erzeugte Methoden (System.Reflection.Emit).</summary>
+    internal readonly List<RuntimeMethodBuilder> MethodBuilders = new();
     public Heap Heap { get; } = new();
     public IntrinsicRegistry Intrinsics { get; } = new();
 

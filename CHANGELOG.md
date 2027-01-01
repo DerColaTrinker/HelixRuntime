@@ -36,11 +36,18 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   unveränderlich mit get-only Properties; `ExpressionFormatter.Format`
   liefert die Debug-Ansicht. Erfasste Variablen erscheinen .NET-artig
   als Member über die Display-Constant. **`Compile()`** übersetzt den
-  Baum einmal in HCS-Bytecode (das Laufzeit-Äquivalent zum LambdaCompiler
-  mit Reflection.Emit); der Delegat läuft mit voller VM-Performance,
-  erfasste Variablen bleiben live. Blockkörper (HX2187) und
+  Baum einmal in HCS-Bytecode; der Delegat läuft mit voller VM-
+  Performance, erfasste Variablen bleiben live. Blockkörper (HX2187) und
   verschachtelte Lambda-Bäume sind noch nicht dabei.
   Basis für O/R-Mapper und Code-Generierung.
+- **`System.Reflection.Emit` (BCL):** Das Bytecode-Emission-System liegt
+  in der BCL, nicht in der VM: Die VM stellt nur rohe Intrinsics bereit
+  (DynamicMethodBuilder: Op-Emission mit Operand-Formen, Label-Fixups,
+  Referenz-Tabellen, CreateDelegate); die HCS-Klassen `DynamicMethod`
+  und `OpCode` (55 Opcodes, Werte = die VM-Nummern) kapseln sie.
+  `RuntimeTreeCompiler.Compile` (BCL, in HCS) walkt die Knoten typsicher
+  per is/Cast und erzeugt den Bytecode — der Compile()-Pfad läuft
+  komplett in der BCL.
 
 ### Standardbibliothek
 

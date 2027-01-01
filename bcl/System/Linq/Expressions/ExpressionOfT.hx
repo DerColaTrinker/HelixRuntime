@@ -13,10 +13,14 @@ namespace System.Linq.Expressions
         }
 
         /// <summary>
-        /// Kompiliert den Baum in einen aufrufbaren Delegaten. Der Compiler
-        /// erzeugt bei diesem Aufruf HCS-Bytecode aus dem Baum (einmalig);
-        /// der Delegat läuft danach mit voller VM-Performance.
+        /// Kompiliert den Baum in einen aufrufbaren Delegaten. Die BCL
+        /// walkt die Knoten und emittiert über System.Reflection.Emit
+        /// HCS-Bytecode (einmalig); der Delegat läuft danach mit voller
+        /// VM-Performance.
         /// </summary>
-        public extern T Compile();
+        public T Compile()
+        {
+            return RuntimeTreeCompiler.Compile<T>(this);
+        }
     }
 }

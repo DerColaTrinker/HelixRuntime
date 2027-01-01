@@ -699,14 +699,200 @@ public static class BuiltinIntrinsics
 
         // ---- System.Int32 ------------------------------------------------
 
-        // ---- System.Linq.Expressions (Compile: Baum -> HCS-Bytecode) ----
-        // Das Laufzeit-Äquivalent zum LambdaCompiler: Der Baum wird einmal
-        // in eine synthetische RuntimeMethod übersetzt; der Delegat läuft
-        // danach mit voller VM-Performance.
-        registry.Register("System.Linq.Expressions.Expression<T>::Compile", 1, (machine, args) =>
+        // ---- System.Reflection.Emit (rohe Bytecode-Emission) ------------
+        // Die Bausteine für zur Laufzeit erzeugten Code: Die BCL baut
+        // darauf auf (DynamicMethod, RuntimeTreeCompiler). Die Builder-
+        // Handles sind Indizes in machine.MethodBuilders.
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::Create", 3, (machine, args) =>
         {
-            var compiler = new RuntimeTreeCompiler(machine);
-            return compiler.Kompilieren((HelixInstance)args[0]!);
+            var builder = new RuntimeMethodBuilder
+            {
+                Name = (string)args[0]!,
+                ReturnTypeName = (string)args[1]!,
+            };
+            if (args[2] is HelixArray parameter)
+            {
+                foreach (var p in parameter.Data)
+                {
+                    builder.ParamTypeNames.Add((string)p!);
+                }
+            }
+            machine.MethodBuilders.Add(builder);
+            return machine.MethodBuilders.Count - 1;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitOp", 2, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            builder.Code.Add((byte)(int)args[1]!);
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitU16", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            int op = (int)args[1]!;
+            int wert = (int)args[2]!;
+            builder.Code.Add((byte)op);
+            builder.Code.Add((byte)wert);
+            builder.Code.Add((byte)(wert >> 8));
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitI4", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            int op = (int)args[1]!;
+            int wert = (int)args[2]!;
+            builder.Code.Add((byte)op);
+            builder.Code.AddRange(new[] { (byte)wert, (byte)(wert >> 8), (byte)(wert >> 16), (byte)(wert >> 24) });
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitU32", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            int op = (int)args[1]!;
+            int wert = (int)args[2]!;
+            builder.Code.Add((byte)op);
+            builder.Code.AddRange(new[] { (byte)wert, (byte)(wert >> 8), (byte)(wert >> 16), (byte)(wert >> 24) });
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitI8", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            int op = (int)args[1]!;
+            long wert = (long)args[2]!;
+            builder.Code.Add((byte)op);
+            for (int i = 0; i < 8; i++) { builder.Code.Add((byte)(wert >> (i * 8))); }
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitR8", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            int op = (int)args[1]!;
+            long bits = BitConverter.DoubleToInt64Bits((double)args[2]!);
+            builder.Code.Add((byte)op);
+            for (int i = 0; i < 8; i++) { builder.Code.Add((byte)(bits >> (i * 8))); }
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitString", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            builder.Code.Add((byte)(int)args[1]!);
+            var wert = (string)args[2]!;
+            int index = builder.Strings.Count;
+            builder.Strings.Add(wert);
+            builder.Code.AddRange(new[] { (byte)index, (byte)(index >> 8), (byte)(index >> 16), (byte)(index >> 24) });
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitMethodRef", 5, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            builder.Code.Add((byte)(int)args[1]!);
+            string klassenName = (string)args[2]!;
+            string methodeName = (string)args[3]!;
+            int index = builder.MethodRefs.Count;
+            var paramIndices = new List<int>();
+            if (args[4] is HelixArray parameter)
+            {
+                foreach (var p in parameter.Data)
+                {
+                    string name = (string)p!;
+                    paramIndices.Add(builder.TypeRefs.Count);
+                    builder.TypeRefs.Add(name);
+                }
+            }
+            builder.MethodRefs.Add(new MethodRefEntry
+            {
+                TypeRefIndex = builder.TypeRefs.Count,
+                Name = methodeName,
+                ParamTypeRefIndices = paramIndices.ToArray(),
+            });
+            builder.TypeRefs.Add(klassenName);
+            // Der Typ-Index der Klasse ist der LETZTE Eintrag.
+            builder.MethodRefs[index] = new MethodRefEntry
+            {
+                TypeRefIndex = builder.TypeRefs.Count - 1,
+                Name = methodeName,
+                ParamTypeRefIndices = paramIndices.ToArray(),
+            };
+            builder.Code.AddRange(new[] { (byte)index, (byte)(index >> 8), (byte)(index >> 16), (byte)(index >> 24) });
+            return index;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitFieldRef", 4, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            builder.Code.Add((byte)(int)args[1]!);
+            string klassenName = (string)args[2]!;
+            string feldName = (string)args[3]!;
+            int typeIndex = builder.TypeRefs.Count;
+            builder.TypeRefs.Add(klassenName);
+            int index = builder.FieldRefs.Count;
+            builder.FieldRefs.Add(new FieldRefEntry { TypeRefIndex = typeIndex, Name = feldName });
+            builder.Code.AddRange(new[] { (byte)index, (byte)(index >> 8), (byte)(index >> 16), (byte)(index >> 24) });
+            return index;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitTypeRef", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            builder.Code.Add((byte)(int)args[1]!);
+            string typName = (string)args[2]!;
+            int index = builder.TypeRefs.Count;
+            builder.TypeRefs.Add(typName);
+            builder.Code.AddRange(new[] { (byte)index, (byte)(index >> 8), (byte)(index >> 16), (byte)(index >> 24) });
+            return index;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::NewLabel", 1, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            return builder.NextLabel++;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::MarkLabel", 2, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            builder.LabelOffsets[(int)args[1]!] = builder.Code.Count;
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::EmitBranch", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            builder.Code.Add((byte)(int)args[1]!);
+            int label = (int)args[2]!;
+            builder.Pending.Add((builder.Code.Count, label));
+            builder.Code.AddRange(new byte[] { 0, 0, 0, 0 });
+            return null;
+        });
+        registry.Register("System.Reflection.Emit.DynamicMethodBuilder::CreateDelegate", 3, (machine, args) =>
+        {
+            var builder = machine.MethodBuilders[(int)args[0]!];
+            string delegatTypName = (string)args[1]!;
+            var target = args[2];
+
+            // Sprung-Platzhalter auflösen.
+            foreach (var (position, label) in builder.Pending)
+            {
+                var ziel = builder.LabelOffsets[label];
+                builder.Code[position] = (byte)ziel;
+                builder.Code[position + 1] = (byte)(ziel >> 8);
+                builder.Code[position + 2] = (byte)(ziel >> 16);
+                builder.Code[position + 3] = (byte)(ziel >> 24);
+            }
+
+            var delegatTyp = machine.Archives.FindType(delegatTypName)
+                ?? throw new HelixRuntimeException($"CreateDelegate: Delegattyp '{delegatTypName}' nicht gefunden.");
+            var invoke = delegatTyp.Methods.FirstOrDefault(m => m.Name == ".invoke")
+                ?? throw new HelixRuntimeException($"CreateDelegate: '{delegatTypName}' hat keine invoke-Signatur.");
+
+            // Pro Builder ein synthetischer Typ (lokale Referenz-Tabellen).
+            var typ = machine.Archives.EnsureSyntheticType("System.Reflection.Emit.CompiledCode_" + (int)args[0]!);
+            typ.Strings = builder.Strings.ToArray();
+            typ.TypeRefs = builder.TypeRefs.ToArray();
+            typ.MethodRefTable = builder.MethodRefs;
+            typ.FieldRefTable = builder.FieldRefs;
+
+            var methode = new RuntimeMethod(
+                builder.Name, invoke.ReturnTypeRef, invoke.ParamTypeRefs, MemberFlags.Public,
+                typ, localCount: 0, maxStack: 256, code: builder.Code.ToArray(),
+                exceptions: new List<ExceptionTableEntry>(), lines: new List<DebugLineEntry>(),
+                localNames: new List<LocalNameEntry>(), sourceFiles: new List<string>());
+            return new HelixDelegate(target, methode);
         });
 
         // ---- System.Math (Gleitkomma – rohe VM-Fähigkeiten) --------
