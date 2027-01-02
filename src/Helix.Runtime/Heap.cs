@@ -45,8 +45,8 @@ public sealed class Heap
             foreach (var feld in t.Fields)
             {
                 if (feld.IsStatic || feld.Slot >= instance.Fields.Length) continue;
-                var standard = RuntimeType.StandardWertFür(feld.TypeRef);
-                if (standard != null) instance.Fields[feld.Slot] = standard;
+                var defaultValue = RuntimeType.DefaultValueFor(feld.TypeRef);
+                if (defaultValue != null) instance.Fields[feld.Slot] = defaultValue;
             }
         }
         _objects.Add(instance);
@@ -62,10 +62,10 @@ public sealed class Heap
         // Primitive Elemente defaulten zu 0/false (wie in .NET) — aber nur
         // bei KONKRETEN Element-Typen; Typ-Parameter ("T") sind typgelöscht
         // und bleiben null.
-        var standard = RuntimeType.StandardWertFür(elementTypeRef);
-        if (standard != null)
+        var defaultValue = RuntimeType.DefaultValueFor(elementTypeRef);
+        if (defaultValue != null)
         {
-            for (int i = 0; i < length; i++) { array.Data[i] = standard; }
+            for (int i = 0; i < length; i++) { array.Data[i] = defaultValue; }
         }
         _objects.Add(array);
         TotalAllocations++;
@@ -106,9 +106,9 @@ public sealed class Heap
             {
                 foreach (var element in array.Data) Mark(element, worklist);
             }
-            else if (current is HelixDelegate delegat)
+            else if (current is HelixDelegate del)
             {
-                Mark(delegat.Target, worklist); // Empfänger am Leben halten
+                Mark(del.Target, worklist); // Empfänger am Leben halten
             }
         }
 

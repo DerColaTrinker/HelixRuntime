@@ -30,11 +30,11 @@ public class PrimitivesTests
     test public static void ArrayElementsDefaultLikeDotNet()
     {
         // Neue Arrays starten bei 0/false — wie in .NET.
-        int[] zahlen = new int[3];
-        Assert.Equal(0, zahlen[0]);
-        Assert.Equal(0, zahlen[2]);
-        bool[] flaggen = new bool[2];
-        Assert.False(flaggen[1]);
+        int[] numbers = new int[3];
+        Assert.Equal(0, numbers[0]);
+        Assert.Equal(0, numbers[2]);
+        bool[] flags = new bool[2];
+        Assert.False(flags[1]);
         long[] bigNumbers = new long[2];
         Assert.Equal(0L, bigNumbers[0]);
     }

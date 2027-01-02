@@ -16,10 +16,10 @@ public class LinqTests
 
     test public static void WhereSelectChain()
     {
-        var gerade = OneToTen().Where(n => n % 2 == 0).Select<int>(n => n * 10).ToList();
-        Assert.Equal(5, gerade.Count);
-        Assert.Equal(20, gerade[0]);
-        Assert.Equal(100, gerade[4]);
+        var evenNumbers = OneToTen().Where(n => n % 2 == 0).Select<int>(n => n * 10).ToList();
+        Assert.Equal(5, evenNumbers.Count);
+        Assert.Equal(20, evenNumbers[0]);
+        Assert.Equal(100, evenNumbers[4]);
     }
 
     test public static void FirstLastAndDefaults()
@@ -33,9 +33,9 @@ public class LinqTests
 
         // FirstOrDefault auf einer leeren Sequenz liefert den Typ-Default —
         // bei Referenz-Typen null.
-        List<string> worte = new List<string>();
-        Assert.True(worte.FirstOrDefault() == null);
-        Assert.True(worte.FirstOrDefault(w => w.Length > 0) == null);
+        List<string> words = new List<string>();
+        Assert.True(words.FirstOrDefault() == null);
+        Assert.True(words.FirstOrDefault(w => w.Length > 0) == null);
     }
 
     test public static void CountAnyAllContains()
@@ -68,40 +68,40 @@ public class LinqTests
         names.Add("aa");
         names.Add("cc");
         names.Add("a");
-        var sortiert = names.OrderBy(n => n.Length).ThenBy(n => n).ToList();
-        AssertCollection.Equal(new string[] { "a", "aa", "cc", "bbb" }, sortiert.ToArray());
+        var sorted = names.OrderBy(n => n.Length).ThenBy(n => n).ToList();
+        AssertCollection.Equal(new string[] { "a", "aa", "cc", "bbb" }, sorted.ToArray());
     }
 
     test public static void OrderByWithDoubleKey()
     {
-        var sortiert = OneToTen().OrderBy(n => n * 1.0).ToList();
-        Assert.Equal(1, sortiert[0]);
-        Assert.Equal(10, sortiert[9]);
+        var sorted = OneToTen().OrderBy(n => n * 1.0).ToList();
+        Assert.Equal(1, sorted[0]);
+        Assert.Equal(10, sorted[9]);
     }
 
     test public static void ConcatKeepsDuplicates()
     {
-        List<int> erste = new List<int>();
-        erste.Add(1); erste.Add(2); erste.Add(3);
-        List<int> zweite = new List<int>();
-        zweite.Add(3); zweite.Add(4);
-        AssertCollection.Equal(new int[] { 1, 2, 3, 3, 4 }, erste.Concat(zweite).ToArray());
+        List<int> first = new List<int>();
+        first.Add(1); first.Add(2); first.Add(3);
+        List<int> second = new List<int>();
+        second.Add(3); second.Add(4);
+        AssertCollection.Equal(new int[] { 1, 2, 3, 3, 4 }, first.Concat(second).ToArray());
     }
 
     test public static void UnionExceptZipAndDistinct()
     {
-        List<int> erste = new List<int>();
-        erste.Add(1); erste.Add(2); erste.Add(3); erste.Add(4);
-        List<int> zweite = new List<int>();
-        zweite.Add(3); zweite.Add(4); zweite.Add(5); zweite.Add(6);
+        List<int> first = new List<int>();
+        first.Add(1); first.Add(2); first.Add(3); first.Add(4);
+        List<int> second = new List<int>();
+        second.Add(3); second.Add(4); second.Add(5); second.Add(6);
 
-        AssertCollection.Equal(new int[] { 1, 2, 3, 4, 5, 6 }, erste.Union(zweite).ToArray());
-        AssertCollection.Equal(new int[] { 1, 2 }, erste.Except(zweite).ToArray());
-        AssertCollection.Equal(new int[] { 3, 8, 15, 24 }, erste.Zip<int, int>(zweite, (x, y) => x * y).ToArray());
+        AssertCollection.Equal(new int[] { 1, 2, 3, 4, 5, 6 }, first.Union(second).ToArray());
+        AssertCollection.Equal(new int[] { 1, 2 }, first.Except(second).ToArray());
+        AssertCollection.Equal(new int[] { 3, 8, 15, 24 }, first.Zip<int, int>(second, (x, y) => x * y).ToArray());
 
-        List<int> doppelt = new List<int>();
-        doppelt.Add(1); doppelt.Add(2); doppelt.Add(2); doppelt.Add(3); doppelt.Add(3); doppelt.Add(3);
-        AssertCollection.Equal(new int[] { 1, 2, 3 }, doppelt.Distinct().ToArray());
+        List<int> duplicates = new List<int>();
+        duplicates.Add(1); duplicates.Add(2); duplicates.Add(2); duplicates.Add(3); duplicates.Add(3); duplicates.Add(3);
+        AssertCollection.Equal(new int[] { 1, 2, 3 }, duplicates.Distinct().ToArray());
     }
 
     test public static void ReverseList()
@@ -114,8 +114,8 @@ public class LinqTests
         // Take/Skip sind Iterator-Methoden — über einen Generator bewiesen,
         // der jeden Zug in einem statischen Zähler mitprotokolliert.
         GeneratorBeweis.produced = 0;
-        var erste = GeneratorBeweis.NumbersFrom(1).Take(3).ToList();
-        AssertCollection.Equal(new int[] { 1, 2, 3 }, erste.ToArray());
+        var first = GeneratorBeweis.NumbersFrom(1).Take(3).ToList();
+        AssertCollection.Equal(new int[] { 1, 2, 3 }, first.ToArray());
         // 3 Werte + 1 End-Prüfung (ToList zieht bis zur Erschöpfung).
         Assert.Equal(4, GeneratorBeweis.produced);
 
@@ -128,12 +128,12 @@ public class LinqTests
     test public static void ChainedOperationsRunInOnePass()
     {
         GeneratorBeweis.produced = 0;
-        var treffer = GeneratorBeweis.NumbersFrom(1)
+        var matches = GeneratorBeweis.NumbersFrom(1)
             .Where(n => n % 2 == 0)
             .Select<int>(n => n * n)
             .Take(3)
             .ToList();
-        AssertCollection.Equal(new int[] { 4, 16, 36 }, treffer.ToArray());
+        AssertCollection.Equal(new int[] { 4, 16, 36 }, matches.ToArray());
         // Ein Durchlauf: die Kette zieht nur, was sie braucht (kein blindes
         // Materialisieren — über den unbegrenzten Generator bewiesen, denn
         // der Laufschaft endet überhaupt erst).

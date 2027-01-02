@@ -1455,6 +1455,24 @@ kontext bleibt unverändert (keine Typkonflikte, kein Seiteneffekt).
 Die Flags-Getter lesen Bitmasken (dokumentiert in den BCL-Dateien) —
 die Wrapper prüfen Bits mit dem bitweisen Und: `(flags & bit) != 0`.
 
+### Instanzen zur Laufzeit — System.Activator
+
+`Activator.CreateInstance` erzeugt Objekte zur Laufzeit — nach Typnamen
+oder generisch; Konstruktor-Argumente werden positional übergeben:
+
+```hx
+object objekt = Activator.CreateInstance("Demo.Invoice");
+var invoice = Activator.CreateInstance<Invoice>(7, "Coffee");
+
+// Fehlerfälle: unbekannter Typ (InvalidOperationException), kein
+// passender Konstruktor (MissingMethodException), Argument passt
+// nicht (ArgumentException).
+```
+
+Die generische Form bindet der Binder zur Compile-Zeit (der Typname
+wird als Literal eingebacken — Generics sind typgelöscht); Typparameter
+und Primitive werden mit HX2201 abgelehnt.
+
 ### Unit-Tests (`helix test`)
 
 Statische Methoden mit dem `test`-Modifier (oder `test`-Klassen, deren
@@ -1473,13 +1491,13 @@ Exit-Code). Prüfungen stellt die BCL: `Assert.*`, `AssertCollection.*`,
 
 ```hx
 [Repeat(3)]
-test public static void ZaehltHoch()
+test public static void CountsUp()
 {
-    Counter.aufrufe = Counter.aufrufe + 1;
+    Counter.count = Counter.count + 1;
 }
 
 [SkipOnOs("windows")]
-test public static void NurAufUnix()
+test public static void OnlyOnUnix()
 {
     Assert.True(File.Exists("/bin/sh"));
 }

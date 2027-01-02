@@ -71,9 +71,9 @@ public class IoTests
         string path = "bcl-tests-temp.txt";
         File.Delete(path);
         File.WriteAllText(path, "erste\n");
-        using (FileStream anhaengen = File.OpenAppend(path))
+        using (FileStream append = File.OpenAppend(path))
         {
-            var writer = new TextStreamWriter(anhaengen);
+            var writer = new TextStreamWriter(append);
             writer.Write("zweite\n");
             writer.Close();
         }
@@ -95,9 +95,9 @@ public class IoTests
                 throw new Exception("absichtlich");
             }
         }
-        catch (Exception ausnahme)
+        catch (Exception exception)
         {
-            Assert.Equal("absichtlich", ausnahme.Message);
+            Assert.Equal("absichtlich", exception.Message);
         }
         Assert.True(geschlossen);
         File.Delete(path);
@@ -108,8 +108,8 @@ public class IoTests
         Directory.CreateDirectory("bcl-tests-ordner");
         Assert.True(Directory.Exists("bcl-tests-ordner"));
         File.WriteAllText("bcl-tests-ordner/eine.txt", "x");
-        string[] dateien = Directory.GetFiles("bcl-tests-ordner");
-        Assert.Equal(1, dateien.Length);
+        string[] files = Directory.GetFiles("bcl-tests-ordner");
+        Assert.Equal(1, files.Length);
         File.Delete("bcl-tests-ordner/eine.txt");
         Directory.Delete("bcl-tests-ordner");
         Assert.False(Directory.Exists("bcl-tests-ordner"));

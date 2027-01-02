@@ -154,6 +154,7 @@ verbinden und teilen** (HTTP/JSON/Prozesse, Pakete).
 | **Paketmanager** (`helix add`) | Bibliothek wird bytecode-verifiziert, versioniert nach `libs/<name>-<version>.lib.hxa` installiert; der Build bettet alles aus `libs/` in die App-`.hxa` ein; Verifikation auch beim Laden (ArchiveSet) | ✅ erledigt |
 | **Bytecode-Verifikation** | BytecodeVerifier: unbekannte Opcodes, Referenz-Indizes außerhalb der Tabellen, Sprungziele/Exception-Bereiche außerhalb des Codes — beim LADEN jedes Archivs | ✅ erledigt |
 | Test-Runner: `--filter` | ✅ `helix test --filter <muster>` + Filter-Modus im generierten Runner (Exit 1 bei Fehlern) | ✅ erledigt |
+| **`System.Activator`** (`CreateInstance`/`CreateInstance<T>`) | ✅ VM-Intrinsic (Typ auflösen, passenden Konstruktor wählen, Argumente wandeln); die generische Form löst der Binder zur Compile-Zeit auf (Typname als Literal, Generics sind typgelöscht) | ✅ erledigt |
 | String.Trim: Whitespace (\n, \r, \t) | ✅ Trim kennt jetzt Leerraum wie in .NET | ✅ erledigt |
 
 Reihenfolge: Closures ✅ → Erweiterungsmethoden ✅ → LINQ-Stil-APIs ✅ →
@@ -195,7 +196,7 @@ JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
 
 ## 10. Qualitätsstandards (etabliert)
 
-- **Tests**: 80 End-to-End-Tests (eigener Runner ohne NuGet) — jede
+- **Tests**: 81 End-to-End-Tests (eigener Runner ohne NuGet) — jede
   Sprach- und BCL-Änderung kommt mit einem Test. Dazu die BCL-Unit-Tests
   in HCS (`bcl/Tests/`, per `helix test bcl/Tests`): die Standardbibliothek
   testet sich in ihrer eigenen Sprache.

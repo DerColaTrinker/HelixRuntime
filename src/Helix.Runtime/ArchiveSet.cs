@@ -145,7 +145,7 @@ public sealed class ArchiveSet : IDisposable
         }
 
         // Kopie der Definition mit substituierten Strings erzeugen.
-        var instanzDef = new TypeDefinition
+        var instanceDef = new TypeDefinition
         {
             FullName = fullName,
             Flags = definition.Flags & ~TypeFlags.Enum,
@@ -153,11 +153,11 @@ public sealed class ArchiveSet : IDisposable
         };
         foreach (string iface in definition.InterfaceRefs)
         {
-            instanzDef.InterfaceRefs.Add(SubstituteStringRef(iface, map));
+            instanceDef.InterfaceRefs.Add(SubstituteStringRef(iface, map));
         }
         foreach (var field in definition.Fields)
         {
-            instanzDef.Fields.Add(new FieldDefinition
+            instanceDef.Fields.Add(new FieldDefinition
             {
                 Name = field.Name,
                 TypeRef = SubstituteStringRef(field.TypeRef, map),
@@ -167,7 +167,7 @@ public sealed class ArchiveSet : IDisposable
         }
         foreach (var method in definition.Methods)
         {
-            instanzDef.Methods.Add(new MethodDefinition
+            instanceDef.Methods.Add(new MethodDefinition
             {
                 Name = method.Name,
                 ReturnTypeRef = SubstituteStringRef(method.ReturnTypeRef, map),
@@ -185,7 +185,7 @@ public sealed class ArchiveSet : IDisposable
         }
         foreach (var prop in definition.Properties)
         {
-            instanzDef.Properties.Add(new PropertyDefinition
+            instanceDef.Properties.Add(new PropertyDefinition
             {
                 Name = prop.Name,
                 TypeRef = SubstituteStringRef(prop.TypeRef, map),
@@ -196,17 +196,17 @@ public sealed class ArchiveSet : IDisposable
         }
 
         // Typ-Refs substituieren (die Indizes in den Ref-Tabellen bleiben gültig).
-        instanzDef.TypeRefs = definition.TypeRefs
+        instanceDef.TypeRefs = definition.TypeRefs
             .Select(r => SubstituteStringRef(r, map))
             .ToList();
-        instanzDef.Strings = definition.Strings;
+        instanceDef.Strings = definition.Strings;
 
         // MethodRefs/FeldRefs: TypeRef-Indizes bleiben, aber die Tabelle
         // dahinter wurde substituiert ✓.
-        instanzDef.MethodRefs = definition.MethodRefs;
-        instanzDef.FieldRefs = definition.FieldRefs;
+        instanceDef.MethodRefs = definition.MethodRefs;
+        instanceDef.FieldRefs = definition.FieldRefs;
 
-        var type = BuildType(instanzDef);
+        var type = BuildType(instanceDef);
         _types[fullName] = type;
         return type;
     }
@@ -350,8 +350,8 @@ public sealed class ArchiveSet : IDisposable
         {
             // const-Felder sind implizit statisch, tragen aber keinen Slot (-1).
             if (!feld.IsStatic || feld.StaticSlot < 0) continue;
-            var standard = RuntimeType.StandardWertFür(feld.TypeRef);
-            if (standard != null) type.StaticStorage[feld.StaticSlot] = standard;
+            var defaultValue = RuntimeType.DefaultValueFor(feld.TypeRef);
+            if (defaultValue != null) type.StaticStorage[feld.StaticSlot] = defaultValue;
         }
 
         foreach (var methodDef in definition.Methods)

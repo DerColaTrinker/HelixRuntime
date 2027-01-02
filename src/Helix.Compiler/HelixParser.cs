@@ -221,7 +221,7 @@ public sealed class HelixParser
     /// </summary>
     private bool IsTypeArgumentList()
     {
-        int gesichert = _index;
+        int saved = _index;
         int diagCount = _diagnostics.Items.Count;
         try
         {
@@ -240,7 +240,7 @@ public sealed class HelixParser
         }
         finally
         {
-            _index = gesichert; // Backtracking: Parserstand restaurieren
+            _index = saved; // Backtracking: Parserstand restaurieren
             // Beim Scheitern erzeugte Diagnosen verwerfen (Lookahead darf nichts melden).
             if (_diagnostics.Items.Count > diagCount) _diagnostics.RemoveFrom(diagCount);
         }

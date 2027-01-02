@@ -85,11 +85,11 @@ public sealed class DiagnosticBag
             yield return "    " + lineText;
 
             // Caret-Zeile: ^ unter dem Fehlerbereich.
-            int spalte = Math.Max(0, diag.Column - 1);
-            int length = Math.Max(1, Math.Min(lineText.Length - spalte, diag.Message.Length > 20 ? 10 : diag.Message.Length));
+            int column = Math.Max(0, diag.Column - 1);
+            int length = Math.Max(1, Math.Min(lineText.Length - column, diag.Message.Length > 20 ? 10 : diag.Message.Length));
             // Die Länge schätzen: so viele Zeichen wie sinnvoll markieren.
-            length = Math.Max(1, Math.Min(length, lineText.Length - spalte));
-            string caret = new string(' ', 4 + spalte) + new string('^', length);
+            length = Math.Max(1, Math.Min(length, lineText.Length - column));
+            string caret = new string(' ', 4 + column) + new string('^', length);
             yield return caret;
             yield return "";
         }

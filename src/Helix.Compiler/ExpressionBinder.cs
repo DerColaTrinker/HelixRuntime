@@ -814,9 +814,9 @@ public sealed class ExpressionBinder
                     foreach (var owner in new[] { left, right })
                     {
                         if (!owner.IsClass) continue;
-                        var kandidaten = owner.GetMethodCandidates(bitName).ToList();
-                        if (kandidaten.Count == 0) continue;
-                        var best = ResolveMethodOverload(kandidaten,
+                        var candidates = owner.GetMethodCandidates(bitName).ToList();
+                        if (candidates.Count == 0) continue;
+                        var best = ResolveMethodOverload(candidates,
                             new List<TypeSymbol> { left, right }, binary.Span, bitName);
                         if (best != null)
                         {
@@ -840,11 +840,11 @@ public sealed class ExpressionBinder
                 // (der Aufrufer-Typ muss die Klasse sein — der linke Operand).
                 if (left.IsClass)
                 {
-                    var shiftKandidaten = left.GetMethodCandidates(
+                    var shiftCandidates = left.GetMethodCandidates(
                         binary.Op == BinaryOperatorKind.Shl ? "op_LeftShift" : "op_RightShift").ToList();
-                    if (shiftKandidaten.Count > 0)
+                    if (shiftCandidates.Count > 0)
                     {
-                        var shiftBest = ResolveMethodOverload(shiftKandidaten,
+                        var shiftBest = ResolveMethodOverload(shiftCandidates,
                             new List<TypeSymbol> { left, right }, binary.Span, "op_Shift");
                         if (shiftBest != null)
                         {
@@ -1174,6 +1174,7 @@ public sealed class ExpressionBinder
             var accessedType = BindMemberAccess(memberAccess, ctx, allowMethod: true);
 
             // Der Zugriff hat sich als punktierter Typname aufgelöst (z. B. System.Console).
+            // Der Zugriff hat sich als punktierter Typname aufgelöst (z. B. System.Console).
             if (memberAccess.BoundSymbol is TypeSymbol typeFromDotted)
             {
                 var staticMethod = typeFromDotted.GetMethodCandidates(memberAccess.MemberName)
@@ -1191,6 +1192,35 @@ public sealed class ExpressionBinder
 
             if (memberAccess.BoundSymbol is MethodSymbol method)
             {
+                // Activator.CreateInstance<T>(...): Generics sind typgelöscht —
+                // der Binder backt den vollen Typnamen als Literal ein und
+                // bindet die Extern-Version (string, params object[]). Das
+                // Ergebnis ist zur Laufzeit genau eine Instanz des Zieltyps,
+                // deshalb gilt T als Ergebnis-Typ (kein Cast nötig).
+                if (method.Owner.FullName == "System.Activator"
+                    && method.Name == "CreateInstance"
+                    && invocation.TypeArguments.Count == 1)
+                {
+                    var (activatorNs, activatorUsings) = _binder.GetFileScopeForContext(ctx);
+                    var targetType = _binder.ResolveTypeSyntax(
+                        invocation.TypeArguments[0], activatorNs, activatorUsings, invocation.Span);
+                    if (targetType is null) { return _binder.ObjectType; }
+                    if (targetType.IsTypeParameter || targetType.Primitive != HelixPrimitiveKind.None
+                        || targetType.FullName == "string")
+                    {
+                        _diag.Add(DiagnosticSeverity.Error, "HX2201",
+                            $"CreateInstance<{targetType.FullName}>() braucht einen konkreten Klassen-Typ — Typparameter und Primitive können nicht instanziiert werden (Generics sind typgelöscht).",
+                            invocation.Span);
+                        return _binder.ObjectType;
+                    }
+                    invocation.TypeArguments.Clear();
+                    invocation.Arguments.Insert(0, new LiteralExpressionSyntax(
+                        LiteralKind.String, 0, 0, '\0', targetType.FullName, invocation.Span));
+                    ResolveOverloadAndSet(invocation, method, ctx);
+                    invocation.BoundType = targetType;
+                    return targetType;
+                }
+
                 // Extension-Aufruf: Der Empfänger wird zum Argument 0 —
                 // "liste.Wo(p)" bindet wie "Wo(liste, p)" (statisches Lowering).
                 if (memberAccess.BoundViaExtension && !invocation.ExtensionReceiverInserted)
@@ -1269,13 +1299,13 @@ public sealed class ExpressionBinder
             }
 
             // Delegat-Feld: "callback(x)" (implizit this).
-            var delegatFeld = ctx.CurrentType.FindField(identifier.Name);
-            if (delegatFeld != null && delegatFeld.Type.IsDelegateType && CheckAccess(delegatFeld, ctx, invocation.Span))
+            var delegateField = ctx.CurrentType.FindField(identifier.Name);
+            if (delegateField != null && delegateField.Type.IsDelegateType && CheckAccess(delegateField, ctx, invocation.Span))
             {
-                var invokeFeld = FindInvokeSignature(delegatFeld.Type);
+                var invokeFeld = FindInvokeSignature(delegateField.Type);
                 if (invokeFeld != null)
                 {
-                    identifier.BoundSymbol = delegatFeld;
+                    identifier.BoundSymbol = delegateField;
                     ResolveOverloadAndSet(invocation, invokeFeld, ctx);
                     return invocation.BoundType;
                 }
@@ -1387,11 +1417,11 @@ public sealed class ExpressionBinder
         // Probe an den Kandidaten, dessen Signatur den Lambda-Körper ohne
         // Fehler annimmt; fehlgeschlagene Versuche werden verworfen.
         bool lambdaBound = false;
-        foreach (var kandidat in candidates)
+        foreach (var candidate in candidates)
         {
-            for (int i = 0; i < Math.Min(kandidat.Parameters.Count, invocation.Arguments.Count); i++)
+            for (int i = 0; i < Math.Min(candidate.Parameters.Count, invocation.Arguments.Count); i++)
             {
-                var param = kandidat.Parameters[i];
+                var param = candidate.Parameters[i];
                 var arg = invocation.Arguments[i];
                 if (param.Type.IsDelegateType && arg.BoundSymbol is MethodSymbol group)
                 {
@@ -1652,6 +1682,9 @@ public sealed class ExpressionBinder
                     if (c < 0) { fits = false; break; }
                     cost += c;
                 }
+                // C#-Tie-Break: die Normalform (leeres params-Array) verliert
+                // gegen eine gleichwertige Überladung ohne params.
+                if (fits && argTypes.Count == fest) { cost += 1; }
                 if (!fits) continue;
             }
             else if (argTypes.Count <= fest && HasOptionalParameters(candidate, argTypes.Count))
@@ -2185,11 +2218,11 @@ public sealed class ExpressionBinder
     /// </summary>
     private void BindLambdaAsExpressionTree(LambdaExpressionSyntax lambda, TypeSymbol expressionTyp, BindingContext ctx)
     {
-        var delegatTyp = expressionTyp.GenericArguments[0];
-        if (!delegatTyp.IsDelegateType)
+        var delegateType = expressionTyp.GenericArguments[0];
+        if (!delegateType.IsDelegateType)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2186",
-                $"Der Typparameter von '{expressionTyp.FullName}' muss ein Delegattyp sein (Func<…>/Action<…>), nicht '{delegatTyp.FullName}'.",
+                $"Der Typparameter von '{expressionTyp.FullName}' muss ein Delegattyp sein (Func<…>/Action<…>), nicht '{delegateType.FullName}'.",
                 lambda.Span);
             return;
         }
@@ -2200,7 +2233,7 @@ public sealed class ExpressionBinder
                 lambda.Span);
             return;
         }
-        BindLambdaAsDelegate(lambda, delegatTyp, ctx);
+        BindLambdaAsDelegate(lambda, delegateType, ctx);
         lambda.BoundAsExpressionTree = true;
         lambda.BoundExpressionTreeTarget = expressionTyp;
     }
@@ -2211,20 +2244,20 @@ public sealed class ExpressionBinder
     /// Methode ("&lt;Lambda&gt;N") übersetzt, der Knoten als
     /// Delegatkonvertierung markiert (Emitter: NewDelegate).
     /// </summary>
-    private void BindLambdaAsDelegate(LambdaExpressionSyntax lambda, TypeSymbol delegatTyp, BindingContext outerContext)
+    private void BindLambdaAsDelegate(LambdaExpressionSyntax lambda, TypeSymbol delegateType, BindingContext outerContext)
     {
         if (lambda.BoundAsDelegate) return;
-        var invoke = FindInvokeSignature(delegatTyp);
+        var invoke = FindInvokeSignature(delegateType);
         if (invoke == null)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2164",
-                $"Der Typ '{delegatTyp.FullName}' ist kein Delegat — ein Lambda braucht einen Delegat-Zieltyp.", lambda.Span);
+                $"Der Typ '{delegateType.FullName}' ist kein Delegat — ein Lambda braucht einen Delegat-Zieltyp.", lambda.Span);
             return;
         }
         if (lambda.Parameters.Count != invoke.Parameters.Count)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2165",
-                $"Das Lambda hat {lambda.Parameters.Count} Parameter, der Delegat '{delegatTyp.FullName}' erwartet {invoke.Parameters.Count}.",
+                $"Das Lambda hat {lambda.Parameters.Count} Parameter, der Delegat '{delegateType.FullName}' erwartet {invoke.Parameters.Count}.",
                 lambda.Span);
             return;
         }
@@ -2373,8 +2406,8 @@ public sealed class ExpressionBinder
         method.TotalLocalSlots = ctx.NextSlot;
         display.Methods.Add(method);
         lambda.BoundAsDelegate = true;
-        lambda.BoundSymbol = new DelegateConversionSymbol(method, delegatTyp, implicitThis: false);
-        lambda.BoundType = delegatTyp;
+        lambda.BoundSymbol = new DelegateConversionSymbol(method, delegateType, implicitThis: false);
+        lambda.BoundType = delegateType;
     }
 
     private int _lambdaCounter;
@@ -2736,20 +2769,20 @@ public sealed class ExpressionBinder
     /// NewDelegate). Regeln wie in C#: Parameter kontravariant, Rückgabe
     /// kovariant.
     /// </summary>
-    private void ConvertMethodGroup(ExpressionSyntax expr, MethodSymbol group, TypeSymbol delegatTyp)
+    private void ConvertMethodGroup(ExpressionSyntax expr, MethodSymbol group, TypeSymbol delegateType)
     {
-        var invoke = FindInvokeSignature(delegatTyp);
+        var invoke = FindInvokeSignature(delegateType);
         if (invoke == null)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                $"Der Typ '{delegatTyp.FullName}' ist kein Delegat.", expr.Span);
+                $"Der Typ '{delegateType.FullName}' ist kein Delegat.", expr.Span);
             return;
         }
 
         if (group.Parameters.Count != invoke.Parameters.Count)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                $"Die Methode '{group.Name}' hat {group.Parameters.Count} Parameter, der Delegat '{delegatTyp.FullName}' erwartet {invoke.Parameters.Count}.",
+                $"Die Methode '{group.Name}' hat {group.Parameters.Count} Parameter, der Delegat '{delegateType.FullName}' erwartet {invoke.Parameters.Count}.",
                 expr.Span);
             return;
         }
@@ -2761,7 +2794,7 @@ public sealed class ExpressionBinder
             if (ConversionCost(invoke.Parameters[i].Type, group.Parameters[i].Type) < 0)
             {
                 _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                    $"Parameter {i + 1}: '{invoke.Parameters[i].Type.FullName}' passt nicht zu '{group.Parameters[i].Type.FullName}' (Delegat '{delegatTyp.FullName}').",
+                    $"Parameter {i + 1}: '{invoke.Parameters[i].Type.FullName}' passt nicht zu '{group.Parameters[i].Type.FullName}' (Delegat '{delegateType.FullName}').",
                     expr.Span);
                 return;
             }
@@ -2772,7 +2805,7 @@ public sealed class ExpressionBinder
             && group.ReturnType.Primitive == HelixPrimitiveKind.Void)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                $"Die Methode '{group.Name}' liefert kein Ergebnis, der Delegat '{delegatTyp.FullName}' erwartet '{invoke.ReturnType.FullName}'.",
+                $"Die Methode '{group.Name}' liefert kein Ergebnis, der Delegat '{delegateType.FullName}' erwartet '{invoke.ReturnType.FullName}'.",
                 expr.Span);
             return;
         }
@@ -2780,14 +2813,14 @@ public sealed class ExpressionBinder
             && ConversionCost(group.ReturnType, invoke.ReturnType) < 0)
         {
             _diag.Add(DiagnosticSeverity.Error, "HX2157",
-                $"Die Rückgabe '{group.ReturnType.FullName}' passt nicht zu '{invoke.ReturnType.FullName}' (Delegat '{delegatTyp.FullName}').",
+                $"Die Rückgabe '{group.ReturnType.FullName}' passt nicht zu '{invoke.ReturnType.FullName}' (Delegat '{delegateType.FullName}').",
                 expr.Span);
             return;
         }
 
         bool implizitThis = expr is IdentifierExpressionSyntax && !group.IsStatic;
-        expr.BoundSymbol = new DelegateConversionSymbol(group, delegatTyp, implizitThis);
-        expr.BoundType = delegatTyp; // für Kostenrechnung/Überladungsprüfung
+        expr.BoundSymbol = new DelegateConversionSymbol(group, delegateType, implizitThis);
+        expr.BoundType = delegateType; // für Kostenrechnung/Überladungsprüfung
     }
 
     /// <summary>Liefert die .invoke-Signatur eines Delegatentyps (oder null).</summary>

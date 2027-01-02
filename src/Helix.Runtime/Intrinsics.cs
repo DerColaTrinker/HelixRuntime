@@ -154,6 +154,24 @@ public static class BuiltinIntrinsics
             return "unknown";
         });
 
+        // ---- System.Activator ------------------------------------------------
+        // Instanzen zur Laufzeit erzeugen (Reflection): Typ auflösen, den
+        // Konstruktor mit passender Signatur suchen, Argumente wandeln und
+        // den Konstruktor ausführen. EIN Intrinsic für beide BCL-Überladungen:
+        // 1 Argument = parameterlos, 2 Argumente = Typname + Argument-Array
+        // (das params-Desugaring hat die Box vorbereitet). Die Arg-Zahl am
+        // Aufrufplatz bestimmt die VM über die deklarierte Signatur — der
+        // Registry-Eintrag wird im Call-Pfad nicht nach ihr befragt.
+        registry.Register("System.Activator::CreateInstance", 1, (machine, args) =>
+        {
+            // 2 Arg-Form: der params-Desugaring hat die Rest-Argumente als
+            // HelixArray übergeben ("CreateInstance(name, a, b)" → [name, [a, b]]).
+            object?[] constructorArgs = args.Length >= 2 && args[1] is HelixArray array
+                ? array.Data
+                : Array.Empty<object?>();
+            return CreateInstanceInternal(machine, (string)args[0]!, constructorArgs);
+        });
+
         // Eine Taste ohne Echo; bei umgeleiteter Eingabe liest der Fallback
         // ein Zeichen aus dem Injektions-Stream ('\0' am Stream-Ende).
         registry.Register("System.Console::ReadKey", 0, (machine, _) =>
@@ -178,28 +196,28 @@ public static class BuiltinIntrinsics
         // ---- System.Diagnostics.Process (externe Programme über Handles) ----
         registry.Register("System.Diagnostics.Process::Start", 2, (machine, args) =>
         {
-            string datei = (string)args[0]!;
+            string file = (string)args[0]!;
             string argumente = (string)args[1]!;
             try
             {
-                int handle = machine.ProzessStarten(datei, argumente);
+                int handle = machine.ProcessStart(file, argumente);
                 return machine.CreateInstanceWithFields("System.Diagnostics.Process", handle);
             }
             catch (Exception ex)
             {
                 throw machine.CreateIntrinsicThrow("System.InvalidOperationException",
-                    $"Prozess '{datei} {argumente}' konnte nicht gestartet werden: {ex.Message}");
+                    $"Prozess '{file} {argumente}' konnte nicht gestartet werden: {ex.Message}");
             }
         });
 
         registry.Register("System.Diagnostics.Process::WaitForExit", 1, (machine, args) =>
         {
-            int handle = HandleVon(args[0]);
-            var zustand = machine.ProzessAbrufen(handle);
+            int handle = HandleOf(args[0]);
+            var state = machine.GetRunningProcess(handle);
             try
             {
-                zustand.Prozess.WaitForExit();
-                return zustand.Prozess.ExitCode;
+                state.Process.WaitForExit();
+                return state.Process.ExitCode;
             }
             catch (Exception ex)
             {
@@ -210,9 +228,9 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Diagnostics.Process::ReadOutput", 1, (machine, args) =>
         {
-            int handle = HandleVon(args[0]);
-            var zustand = machine.ProzessAbrufen(handle);
-            return zustand.Ausgabe.ToString();
+            int handle = HandleOf(args[0]);
+            var state = machine.GetRunningProcess(handle);
+            return state.Output.ToString();
         });
 
         // ---- System.Object ------------------------------------------------
@@ -246,10 +264,10 @@ public static class BuiltinIntrinsics
         // FileStream-Instanz -> Handle (Feld 0) -> offener Stream.
         static System.IO.FileStream FileFrom(VirtualMachine machine, object? value)
         {
-            return machine.GetFile(HandleVon(value));
+            return machine.GetFile(HandleOf(value));
         }
 
-        static int HandleVon(object? value)
+        static int HandleOf(object? value)
         {
             if (value is HelixInstance instance && instance.Fields.Length > 0
                 && instance.Fields[0] is int handle)
@@ -355,7 +373,7 @@ public static class BuiltinIntrinsics
         });
                 registry.Register("System.IO.FileStream::HandleSchließen", 1, (machine, args) =>
         {
-            machine.DateiSchließen(HandleVon(args[0]));
+            machine.DateiSchließen(HandleOf(args[0]));
             return IntrinsicRegistry.VoidResult;
         });
 
@@ -372,30 +390,30 @@ public static class BuiltinIntrinsics
         // ---- System.Delegate (Basisklasse aller Delegat-Typen) ------------
         registry.Register("System.Delegate::GetName", 1, (machine, args) =>
         {
-            if (args[0] is not HelixDelegate delegat)
+            if (args[0] is not HelixDelegate del)
             {
                 throw machine.CreateIntrinsicThrow("System.InvalidCastException",
                     "GetName kann nur auf Delegat-Werten aufgerufen werden.");
             }
-            return delegat.Method.Name;
+            return del.Method.Name;
         });
         registry.Register("System.Delegate::GetTarget", 1, (machine, args) =>
         {
-            if (args[0] is not HelixDelegate delegat)
+            if (args[0] is not HelixDelegate del)
             {
                 throw machine.CreateIntrinsicThrow("System.InvalidCastException",
                     "GetTarget kann nur auf Delegat-Werten aufgerufen werden.");
             }
-            return delegat.Target;
+            return del.Target;
         });
         registry.Register("System.Delegate::ToString", 1, (machine, args) =>
         {
-            if (args[0] is not HelixDelegate delegat)
+            if (args[0] is not HelixDelegate del)
             {
                 throw machine.CreateIntrinsicThrow("System.InvalidCastException",
                     "ToString kann nur auf Delegat-Werten aufgerufen werden.");
             }
-            return "delegate: " + delegat.Method.Name;
+            return "delegate: " + del.Method.Name;
         });
 
         // ---- System.Reflection ---------------------------------------------
@@ -936,7 +954,7 @@ public static class BuiltinIntrinsics
         registry.Register("System.Reflection.Emit.DynamicMethodBuilder::CreateDelegate", 3, (machine, args) =>
         {
             var builder = machine.MethodBuilders[(int)args[0]!];
-            string delegatTypName = (string)args[1]!;
+            string delegateTypeName = (string)args[1]!;
             var target = args[2];
 
             // Sprung-Platzhalter auflösen.
@@ -949,10 +967,10 @@ public static class BuiltinIntrinsics
                 builder.Code[position + 3] = (byte)(offset >> 24);
             }
 
-            var delegatTyp = machine.Archives.FindType(delegatTypName)
-                ?? throw new HelixRuntimeException($"CreateDelegate: Delegattyp '{delegatTypName}' nicht gefunden.");
-            var invoke = delegatTyp.Methods.FirstOrDefault(m => m.Name == ".invoke")
-                ?? throw new HelixRuntimeException($"CreateDelegate: '{delegatTypName}' hat keine invoke-Signatur.");
+            var delegateType = machine.Archives.FindType(delegateTypeName)
+                ?? throw new HelixRuntimeException($"CreateDelegate: Delegattyp '{delegateTypeName}' nicht gefunden.");
+            var invoke = delegateType.Methods.FirstOrDefault(m => m.Name == ".invoke")
+                ?? throw new HelixRuntimeException($"CreateDelegate: '{delegateTypeName}' hat keine invoke-Signatur.");
 
             // Pro Builder ein synthetischer Typ (lokale Referenz-Tabellen).
             var typ = machine.Archives.EnsureSyntheticType("System.Reflection.Emit.CompiledCode_" + (int)args[0]!);
@@ -1226,7 +1244,7 @@ public static class BuiltinIntrinsics
 
         registry.Register("System.Net.Socket::Close", 1, (machine, args) =>
         {
-            int handle = HandleVon(args[0]);
+            int handle = HandleOf(args[0]);
             try { machine.GetSocket(handle).Dispose(); }
             catch (HelixRuntimeException) { /* bereits geschlossen — kein Fehler */ }
             machine.ReleaseSocket(handle);
@@ -1264,6 +1282,137 @@ public static class BuiltinIntrinsics
         char c => c,
         _ => 0,
     };
+
+    // ---- System.Activator: Instanzen zur Laufzeit ------------------------
+
+    /// <summary>
+    /// Erzeugt eine Instanz zur Laufzeit: Typ auflösen, den Konstruktor
+    /// mit passender Signatur suchen (erste Überladung, deren Parameter
+    /// alle Argumente annehmen), Argumente wandeln, Konstruktor ausführen.
+    /// </summary>
+    private static object? CreateInstanceInternal(VirtualMachine machine, string typeName, object?[] arguments)
+    {
+        var type = machine.Archives.FindType(typeName);
+        if (type is null)
+        {
+            throw machine.CreateIntrinsicThrow("System.InvalidOperationException",
+                $"Der Typ '{typeName}' wurde nicht gefunden.");
+        }
+
+        var candidates = type.Methods
+            .Where(m => m.Name == ".ctor" && m.ParamTypeRefs.Length == arguments.Length)
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            throw machine.CreateIntrinsicThrow("System.MissingMethodException",
+                $"Kein Konstruktor von '{typeName}' mit {arguments.Length} Argument(en) gefunden.");
+        }
+
+        RuntimeMethod? constructor = null;
+        object?[]? converted = null;
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                var values = new object?[arguments.Length];
+                for (int i = 0; i < arguments.Length; i++)
+                {
+                    values[i] = ConvertArgument(machine, arguments[i], candidate.ParamTypeRefs[i], typeName, i);
+                }
+                constructor = candidate;
+                converted = values;
+                break;
+            }
+            catch (IntrinsicThrowSignal)
+            {
+                // Nächster Konstruktor-Kandidat.
+            }
+        }
+        if (constructor is null || converted is null)
+        {
+            throw machine.CreateIntrinsicThrow("System.MissingMethodException",
+                $"Kein Konstruktor von '{typeName}' passt zu den angegebenen Argumenten.");
+        }
+
+        type.EnsureInitialized(machine);
+        var instance = machine.Heap.Allocate(type);
+        var fullArgs = new object?[converted.Length + 1];
+        fullArgs[0] = instance;
+        Array.Copy(converted, 0, fullArgs, 1, converted.Length);
+        machine.ExecuteMethod(constructor, fullArgs);
+        return instance;
+    }
+
+    /// <summary>
+    /// Wandelt ein Boxed Argument auf den Parameter-Typ des Konstruktors:
+    /// genaue Primitive plus die impliziten numerischen Erweiterungen
+    /// (byte/char -> int -> long -> double), "object" nimmt alles an,
+    /// Referenz-Typen über Klassenhierarchie und Interfaces.
+    /// </summary>
+    private static object? ConvertArgument(VirtualMachine machine, object? value, string typeRef, string typeName, int index)
+    {
+        if (value is null)
+        {
+            if (typeRef is "int" or "long" or "double" or "bool" or "char" or "byte")
+            {
+                throw machine.CreateIntrinsicThrow("System.ArgumentException",
+                    $"Argument {index} ist null, der Konstruktor von '{typeName}' erwartet '{typeRef}'.");
+            }
+            return null;
+        }
+        switch (typeRef)
+        {
+            case "int":
+                if (value is int) return value;
+                if (value is byte b) return (int)b;
+                if (value is char c) return (int)c;
+                break;
+            case "long":
+                if (value is long) return value;
+                if (value is int i) return (long)i;
+                if (value is byte b2) return (long)b2;
+                break;
+            case "double":
+                if (value is double) return value;
+                if (value is int i2) return (double)i2;
+                if (value is long l) return (double)l;
+                if (value is byte b3) return (double)b3;
+                break;
+            case "byte":
+                if (value is byte) return value;
+                break;
+            case "bool":
+                if (value is bool) return value;
+                break;
+            case "char":
+                if (value is char) return value;
+                break;
+            case "string":
+                if (value is string) return value;
+                break;
+            case "object":
+            case "System.Object":
+                return value;
+            default:
+                if (value is HelixInstance instance && IsInstanceOfType(instance.Type, typeRef, machine)) return value;
+                break;
+        }
+        throw machine.CreateIntrinsicThrow("System.ArgumentException",
+            $"Argument {index} passt nicht zum Parameter-Typ '{typeRef}' des Konstruktors von '{typeName}'.");
+    }
+
+    /// <summary>Prüft die Klassenhierarchie (Basis-Kette) und die Interfaces einer Instanz gegen den Ziel-Typnamen.</summary>
+    private static bool IsInstanceOfType(RuntimeType type, string typeRef, VirtualMachine machine)
+    {
+        var target = machine.Archives.FindType(typeRef);
+        if (target is null) return false;
+        for (var t = type; t is not null; t = t.Base)
+        {
+            if (t == target) return true;
+            if (t.Interfaces.Contains(target)) return true;
+        }
+        return false;
+    }
 
     // Der gemeinsame Zufallsgenerator (für alle HCS-Programme).
     private static readonly Random _random = new();

@@ -10,14 +10,14 @@ public class JsonTests
     test public static void ParseObjectWithAllTypes()
     {
         JsonValue root = JsonReader.Parse(
-            "{\"name\":\"Anna\",\"alter\":31,\"aktiv\":true,\"leer\":null,\"zahlen\":[1,2,3],\"kind\":{\"ort\":\"Berlin\"}}");
+            "{\"name\":\"Anna\",\"age\":31,\"active\":true,\"leer\":null,\"numbers\":[1,2,3],\"child\":{\"city\":\"Berlin\"}}");
         if (root is JsonObject obj)
         {
             Assert.Equal(6, obj.Count);
             Assert.True(obj.ContainsKey("name"));
             Assert.False(obj.ContainsKey("nirgends"));
             AssertCollection.Equal(
-                new string[] { "name", "alter", "aktiv", "leer", "zahlen", "kind" },
+                new string[] { "name", "age", "active", "leer", "numbers", "child" },
                 obj.Names().ToArray());
 
             if (obj["name"] is JsonString name)
@@ -26,17 +26,17 @@ public class JsonTests
             }
             else { Assert.Fail("name sollte ein String sein"); }
 
-            if (obj["alter"] is JsonNumber alter)
+            if (obj["age"] is JsonNumber age)
             {
-                Assert.Equal(31.0, alter.Value, 0.0001);
+                Assert.Equal(31.0, age.Value, 0.0001);
             }
-            else { Assert.Fail("alter sollte eine Zahl sein"); }
+            else { Assert.Fail("age sollte eine Zahl sein"); }
 
-            if (obj["aktiv"] is JsonBool aktiv)
+            if (obj["active"] is JsonBool active)
             {
-                Assert.True(aktiv.Value);
+                Assert.True(active.Value);
             }
-            else { Assert.Fail("aktiv sollte ein Bool sein"); }
+            else { Assert.Fail("active sollte ein Bool sein"); }
 
             Assert.True(obj["leer"] is JsonNull);
         }
@@ -45,32 +45,32 @@ public class JsonTests
 
     test public static void ParseNestedObjectAndArray()
     {
-        JsonValue root = JsonReader.Parse("{\"kind\":{\"ort\":\"Berlin\"},\"zahlen\":[1,2,3]}");
+        JsonValue root = JsonReader.Parse("{\"child\":{\"city\":\"Berlin\"},\"numbers\":[1,2,3]}");
         if (root is JsonObject obj)
         {
-            if (obj["kind"] is JsonObject kind)
+            if (obj["child"] is JsonObject child)
             {
-                if (kind["ort"] is JsonString ort)
+                if (child["city"] is JsonString city)
                 {
-                    Assert.Equal("Berlin", ort.Value);
+                    Assert.Equal("Berlin", city.Value);
                 }
-                else { Assert.Fail("ort sollte ein String sein"); }
+                else { Assert.Fail("city sollte ein String sein"); }
             }
-            else { Assert.Fail("kind sollte ein Objekt sein"); }
+            else { Assert.Fail("child sollte ein Objekt sein"); }
 
-            if (obj["zahlen"] is JsonArray zahlen)
+            if (obj["numbers"] is JsonArray numbers)
             {
-                Assert.Equal(3, zahlen.Count);
+                Assert.Equal(3, numbers.Count);
                 double sum = 0;
-                foreach (JsonValue element in zahlen)
+                foreach (JsonValue element in numbers)
                 {
                     sum = sum + ((JsonNumber)element).Value;
                 }
                 Assert.Equal(6.0, sum, 0.0001);
                 // JsonArray ist IEnumerable<JsonValue> — LINQ direkt darauf.
-                Assert.Equal(2, zahlen.Where(e => ((JsonNumber)e).Value > 1.5).Count());
+                Assert.Equal(2, numbers.Where(e => ((JsonNumber)e).Value > 1.5).Count());
             }
-            else { Assert.Fail("zahlen sollte ein Array sein"); }
+            else { Assert.Fail("numbers sollte ein Array sein"); }
         }
         else { Assert.Fail("Wurzel sollte ein Objekt sein"); }
     }
@@ -89,13 +89,13 @@ public class JsonTests
 
     test public static void TryParseReportsErrorsInsteadOfThrowing()
     {
-        if (JsonReader.TryParse("{\"x\":1}", out JsonValue wert))
+        if (JsonReader.TryParse("{\"x\":1}", out JsonValue value))
         {
-            Assert.True(wert is JsonObject);
+            Assert.True(value is JsonObject);
         }
         else { Assert.Fail("Gueltiges JSON sollte parsen"); }
 
-        Assert.False(JsonReader.TryParse("{kaputt", out JsonValue nichts));
+        Assert.False(JsonReader.TryParse("{kaputt", out JsonValue nothing));
         Assert.Throws(() => JsonReader.Parse("{kaputt"));
     }
 
@@ -103,18 +103,18 @@ public class JsonTests
     {
         JsonValue root = JsonReader.Parse(
             "{\"b\":true,\"n\":-2.5,\"s\":\"mit \\\"Anfuehrung\\\"\",\"l\":[1,null,2]}");
-        string kompakt = JsonWriter.Write(root);
+        string compact = JsonWriter.Write(root);
         // Kompakt heißt: keine Leerzeichen außerhalb von Text-Werten.
-        Assert.False(kompakt.Contains(": "));
+        Assert.False(compact.Contains(": "));
         // Roundtrip: erneut parsen und schreiben liefert denselben Text.
-        Assert.Equal(kompakt, JsonWriter.Write(JsonReader.Parse(kompakt)));
+        Assert.Equal(compact, JsonWriter.Write(JsonReader.Parse(compact)));
     }
 
     test public static void WriteIndentedUsesNewlines()
     {
-        string eingerueckt = JsonWriter.WriteIndented(JsonReader.Parse("{\"a\":[1,2]}"));
-        Assert.True(eingerueckt.Contains("\n"));
+        string indented = JsonWriter.WriteIndented(JsonReader.Parse("{\"a\":[1,2]}"));
+        Assert.True(indented.Contains("\n"));
         // Die kompakte Form desselben Baums bleibt ohne Umbrüche.
-        Assert.False(JsonWriter.Write(JsonReader.Parse(eingerueckt)).Contains("\n"));
+        Assert.False(JsonWriter.Write(JsonReader.Parse(indented)).Contains("\n"));
     }
 }

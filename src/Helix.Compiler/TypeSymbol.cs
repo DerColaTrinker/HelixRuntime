@@ -124,9 +124,9 @@ public sealed class TypeSymbol : Symbol
         for (int i = 0; i < pendingInstances.Count; i++)
         {
             var (definition, instance, map) = pendingInstances[i];
-            bool ganzLeer = instance.Methods.Count == 0 && instance.Fields.Count == 0 && instance.Properties.Count == 0;
+            bool isEmptyShell = instance.Methods.Count == 0 && instance.Fields.Count == 0 && instance.Properties.Count == 0;
             bool interfacesFehlen = instance.Interfaces.Count == 0 && definition.Interfaces.Count > 0;
-            if (ganzLeer && (definition.Methods.Count > 0 || definition.Fields.Count > 0))
+            if (isEmptyShell && (definition.Methods.Count > 0 || definition.Fields.Count > 0))
             {
                 FillInstance(definition, instance, map);
                 pendingInstances.RemoveAt(i);

@@ -248,23 +248,23 @@ public sealed class HelixBinder
 
         // Pro Test: Name + Timeout (aus [Timeout(ms)], 0 = keiner) +
         // SkipOnOs-Ziel (aus [SkipOnOs("os")], leer = keiner).
-        var einträge = new List<(int Index, string Name, long Timeout, string SkipOs)>();
-        var ignorierte = new List<(string Name, string Grund)>();
+        var entries = new List<(int Index, string Name, long Timeout, string SkipOs)>();
+        var ignored = new List<(string Name, string Grund)>();
         int index = 0;
         foreach (var (owner, testMethod) in tests)
         {
             string name = owner.FullName + "::" + testMethod.Name;
-            var ignoriert = testMethod.Attributes.FirstOrDefault(a => a.Name == "Ignore");
-            if (ignoriert != null)
+            var isIgnored = testMethod.Attributes.FirstOrDefault(a => a.Name == "Ignore");
+            if (isIgnored != null)
             {
-                string grund = ignoriert.ValueAsText();
-                if (grund.Length == 0) { grund = "ohne Angabe"; }
-                ignorierte.Add((name, grund));
+                string reason = isIgnored.ValueAsText();
+                if (reason.Length == 0) { reason = "ohne Angabe"; }
+                ignored.Add((name, reason));
                 continue;
             }
             var timeout = testMethod.Attributes.FirstOrDefault(a => a.Name == "Timeout");
-            var skipOsAttribut = testMethod.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
-            einträge.Add((index, name, timeout?.IntValue ?? 0, skipOsAttribut?.ValueAsText() ?? ""));
+            var skipOsAttribute = testMethod.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
+            entries.Add((index, name, timeout?.IntValue ?? 0, skipOsAttribute?.ValueAsText() ?? ""));
             index++;
         }
 
@@ -278,15 +278,15 @@ public sealed class HelixBinder
         var argsBlock = new BlockSyntax { Span = SourceSpan.None };
 
         // if (args[0] == "liste") { TEST-Zeilen; return 0; }
-        var listenBlock = new BlockSyntax { Span = SourceSpan.None };
-        foreach (var (nr, name, timeout, skipOs) in einträge)
+        var listBlock = new BlockSyntax { Span = SourceSpan.None };
+        foreach (var (nr, name, timeout, skipOs) in entries)
         {
             if (skipOs.Length > 0)
             {
                 // [SkipOnOs]: erst zur LAUFZEIT entscheiden — passt das
                 // Betriebssystem, als IGNORED melden (die CLI zählt den Test
                 // dann als übersprungen), sonst als normalen Test aufführen.
-                listenBlock.Statements.Add(new IfStatementSyntax(
+                listBlock.Statements.Add(new IfStatementSyntax(
                     OsVergleich(skipOs),
                     new BlockSyntax
                     {
@@ -302,13 +302,13 @@ public sealed class HelixBinder
             }
             else
             {
-                listenBlock.Statements.Add(WriteLineAnweisung("TEST " + nr + " " + name + " " + timeout));
+                listBlock.Statements.Add(WriteLineAnweisung("TEST " + nr + " " + name + " " + timeout));
             }
         }
-        listenBlock.Statements.Add(new ReturnStatementSyntax(
+        listBlock.Statements.Add(new ReturnStatementSyntax(
             new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", SourceSpan.None), SourceSpan.None));
 
-        var listeIf = new IfStatementSyntax(
+        var listIf = new IfStatementSyntax(
             new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
                 new ElementAccessExpressionSyntax(
                     new IdentifierExpressionSyntax("args", SourceSpan.None),
@@ -316,11 +316,11 @@ public sealed class HelixBinder
                     SourceSpan.None),
                 new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', "liste", SourceSpan.None),
                 SourceSpan.None),
-            listenBlock, null, SourceSpan.None);
-        argsBlock.Statements.Add(listeIf);
+            listBlock, null, SourceSpan.None);
+        argsBlock.Statements.Add(listIf);
 
         // Pro Test: if (args[0] == "i") { return RunI(); }
-        foreach (var (nr, name, timeout, _) in einträge)
+        foreach (var (nr, name, timeout, _) in entries)
         {
             var indexIf = new IfStatementSyntax(
                 new BinaryExpressionSyntax(BinaryOperatorKind.Eq,
@@ -383,7 +383,7 @@ public sealed class HelixBinder
                     },
                 },
             }, null, SourceSpan.None);
-        foreach (var (nr, name, timeout, _) in einträge)
+        foreach (var (nr, name, timeout, _) in entries)
         {
             var enthaeltIf = new IfStatementSyntax(
                 new InvocationExpressionSyntax(
@@ -446,37 +446,37 @@ public sealed class HelixBinder
         foreach (var (owner, testMethod) in tests)
         {
             string name = owner.FullName + "::" + testMethod.Name;
-            var ignoriert = testMethod.Attributes.FirstOrDefault(a => a.Name == "Ignore");
-            var skipOsAttribut = testMethod.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
-            string skipOs = skipOsAttribut != null ? skipOsAttribut.ValueAsText() : "";
+            var isIgnored = testMethod.Attributes.FirstOrDefault(a => a.Name == "Ignore");
+            var skipOsAttribute = testMethod.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
+            string skipOs = skipOsAttribute != null ? skipOsAttribute.ValueAsText() : "";
 
-            if (ignoriert != null)
+            if (isIgnored != null)
             {
                 // Ignore: sofort überspringen (Grund zur Compile-Zeit bekannt).
-                string grund = ignoriert.ValueAsText();
-                if (grund.Length == 0) { grund = "ohne Angabe"; }
+                string reason = isIgnored.ValueAsText();
+                if (reason.Length == 0) { reason = "ohne Angabe"; }
                 var skipCall = new InvocationExpressionSyntax(
                     new MemberAccessExpressionSyntax(
                         new IdentifierExpressionSyntax("runner", SourceSpan.None), "Skip", SourceSpan.None),
                     SourceSpan.None);
                 skipCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
-                skipCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', grund, SourceSpan.None));
+                skipCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', reason, SourceSpan.None));
                 mainBody.Statements.Add(new ExpressionStatementSyntax(skipCall, SourceSpan.None));
                 continue;
             }
 
             // [Repeat(n)]: eine Wrapper-Methode läuft den Test n-mal (Default 1)
-            // — der Runner registriert die Wrapper statt der Test-Methode.
+            // — der Runner registered die Wrapper statt der Test-Methode.
             var span = SourceSpan.None;
-            var repeatAttribut2 = testMethod.Attributes.FirstOrDefault(a => a.Name == "Repeat");
-            int repeatAnzahl2 = repeatAttribut2 != null ? (int)repeatAttribut2.IntValue : 1;
-            if (repeatAnzahl2 < 1) { repeatAnzahl2 = 1; }
+            var repeatAttribute = testMethod.Attributes.FirstOrDefault(a => a.Name == "Repeat");
+            int repeatCount = repeatAttribute != null ? (int)repeatAttribute.IntValue : 1;
+            if (repeatCount < 1) { repeatCount = 1; }
 
-            var registriert = testMethod;
-            if (repeatAnzahl2 > 1)
+            var registered = testMethod;
+            if (repeatCount > 1)
             {
                 // Eine Wrapper-Methode in der Owner-Klasse: läuft den Test
-                // repeatAnzahl2-mal. Der Runner registriert die Wrapper statt
+                // repeatCount-mal. Der Runner registered die Wrapper statt
                 // des Tests — Repeat wirkt in beiden Modi (Runner + Einzellauf).
                 var wrapperName = testMethod.Name + "_Wiederholt";
                 var wrapperSpan = SourceSpan.None;
@@ -484,18 +484,18 @@ public sealed class HelixBinder
                 wrapperBlock.Statements.Add(new ForStatementSyntax(
                     new LocalDeclarationStatementSyntax(new TypeSyntax("int", false, wrapperSpan), wrapperSpan)
                     {
-                        Declarators = { new VariableDeclaratorSyntax("durchlauf",
+                        Declarators = { new VariableDeclaratorSyntax("iteration",
                             new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", wrapperSpan), wrapperSpan) },
                     },
                     new BinaryExpressionSyntax(BinaryOperatorKind.Lt,
-                        new IdentifierExpressionSyntax("durchlauf", wrapperSpan),
-                        new LiteralExpressionSyntax(LiteralKind.Int, repeatAnzahl2, 0, '\0', "", wrapperSpan),
+                        new IdentifierExpressionSyntax("iteration", wrapperSpan),
+                        new LiteralExpressionSyntax(LiteralKind.Int, repeatCount, 0, '\0', "", wrapperSpan),
                         wrapperSpan),
                     new AssignmentExpressionSyntax(
                         AssignmentOperatorKind.Assign,
-                        new IdentifierExpressionSyntax("durchlauf", wrapperSpan),
+                        new IdentifierExpressionSyntax("iteration", wrapperSpan),
                         new BinaryExpressionSyntax(BinaryOperatorKind.Add,
-                            new IdentifierExpressionSyntax("durchlauf", wrapperSpan),
+                            new IdentifierExpressionSyntax("iteration", wrapperSpan),
                             new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", wrapperSpan),
                             wrapperSpan),
                         wrapperSpan),
@@ -508,7 +508,7 @@ public sealed class HelixBinder
                 var wrapper = new MethodSymbol(testMethod.Name + "_Wiederholt", _voidType, MemberFlags.Static | MemberFlags.Public, owner, wrapperBlock);
                 owner.Methods.Add(wrapper);
                 BindMethodBody(owner, wrapper);
-                registriert = wrapper;
+                registered = wrapper;
             }
 
             var addCall = new InvocationExpressionSyntax(
@@ -516,7 +516,7 @@ public sealed class HelixBinder
                     new IdentifierExpressionSyntax("runner", SourceSpan.None), "Add", SourceSpan.None),
                 SourceSpan.None);
             addCall.Arguments.Add(new LiteralExpressionSyntax(LiteralKind.String, 0, 0, '\0', name, SourceSpan.None));
-            addCall.Arguments.Add(methodGroupExpression(owner, registriert.Name));
+            addCall.Arguments.Add(methodGroupExpression(owner, registered.Name));
 
             if (skipOs.Length > 0)
             {
@@ -575,12 +575,12 @@ public sealed class HelixBinder
         typ.Methods.Add(method);
         _classFile[classInfo] = ("", new List<string>());
 
-        var standardCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax());
-        typ.Methods.Add(standardCtor);
-        BindMethodBody(typ, standardCtor);
+        var defaultCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax());
+        typ.Methods.Add(defaultCtor);
+        BindMethodBody(typ, defaultCtor);
 
         // Pro Test eine RunN-Methode (Einzelausführung für die CLI):
-        foreach (var (nr, name, timeout, _) in einträge)
+        foreach (var (nr, name, timeout, _) in entries)
         {
             var (owner, testMethod) = tests.First(t => t.Owner.FullName + "::" + t.Method.Name == name);
             typ.Methods.Add(CreateSingleTest(typ, nr, name, owner, testMethod));
@@ -625,10 +625,10 @@ public sealed class HelixBinder
                 gleichheit = new BinaryExpressionSyntax(BinaryOperatorKind.AndAnd, gleichheit, vergleich, span);
             }
             eqBlock.Statements.Add(new ReturnStatementSyntax(gleichheit, span));
-            var eqMethode = new MethodSymbol("op_Equality", _boolType, MemberFlags.Static | MemberFlags.Public, type, eqBlock);
-            eqMethode.Parameters.Add(new ParameterSymbol("a", type));
-            eqMethode.Parameters.Add(new ParameterSymbol("b", type));
-            type.Methods.Add(eqMethode);
+            var equalsMethod = new MethodSymbol("op_Equality", _boolType, MemberFlags.Static | MemberFlags.Public, type, eqBlock);
+            equalsMethod.Parameters.Add(new ParameterSymbol("a", type));
+            equalsMethod.Parameters.Add(new ParameterSymbol("b", type));
+            type.Methods.Add(equalsMethod);
 
             // op_Inequality: return !(a == b);
             var ineqBlock = new BlockSyntax { Span = span };
@@ -638,10 +638,10 @@ public sealed class HelixBinder
                 span);
             ineqBlock.Statements.Add(new ReturnStatementSyntax(
                 new UnaryExpressionSyntax(UnaryOperatorKind.Not, gleichheitsAufruf, span), span));
-            var ineqMethode = new MethodSymbol("op_Inequality", _boolType, MemberFlags.Static | MemberFlags.Public, type, ineqBlock);
-            ineqMethode.Parameters.Add(new ParameterSymbol("a", type));
-            ineqMethode.Parameters.Add(new ParameterSymbol("b", type));
-            type.Methods.Add(ineqMethode);
+            var notEqualsMethod = new MethodSymbol("op_Inequality", _boolType, MemberFlags.Static | MemberFlags.Public, type, ineqBlock);
+            notEqualsMethod.Parameters.Add(new ParameterSymbol("a", type));
+            notEqualsMethod.Parameters.Add(new ParameterSymbol("b", type));
+            type.Methods.Add(notEqualsMethod);
         }
     }
 
@@ -684,8 +684,8 @@ public sealed class HelixBinder
         var method = new MethodSymbol("Run" + nr, _intType, MemberFlags.Static | MemberFlags.Public, typ, block);
 
         // [SkipOnOs("os")]: zur Laufzeit prüfen — ⊘-Ausgabe + Exit 0.
-        var skipOsAttribut = test.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
-        string skipOs = skipOsAttribut != null ? skipOsAttribut.ValueAsText() : "";
+        var skipOsAttribute = test.Attributes.FirstOrDefault(a => a.Name == "SkipOnOs");
+        string skipOs = skipOsAttribute != null ? skipOsAttribute.ValueAsText() : "";
         if (skipOs.Length > 0)
         {
             var osIf = new IfStatementSyntax(
@@ -708,40 +708,40 @@ public sealed class HelixBinder
 
         // [Repeat(n)]: der Test läuft n-mal in einer Schleife (Default 1).
         var repeatAttribut = test.Attributes.FirstOrDefault(a => a.Name == "Repeat");
-        int repeatAnzahl = repeatAttribut != null ? (int)repeatAttribut.IntValue : 1;
-        if (repeatAnzahl < 1) { repeatAnzahl = 1; }
+        int repeatCount = repeatAttribut != null ? (int)repeatAttribut.IntValue : 1;
+        if (repeatCount < 1) { repeatCount = 1; }
 
         // try { [n×] Test(); Console.WriteLine("  ✓ name"); return 0; }
         var tryBlock = new BlockSyntax { Span = span };
-        var testAufruf = new ExpressionStatementSyntax(
+        var testCall = new ExpressionStatementSyntax(
             new InvocationExpressionSyntax(methodGroupExpression(owner, test.Name), span), span);
-        if (repeatAnzahl == 1)
+        if (repeatCount == 1)
         {
-            tryBlock.Statements.Add(testAufruf);
+            tryBlock.Statements.Add(testCall);
         }
         else
         {
-            var schleifenBody = new BlockSyntax { Span = span };
-            schleifenBody.Statements.Add(testAufruf);
+            var loopBody = new BlockSyntax { Span = span };
+            loopBody.Statements.Add(testCall);
             tryBlock.Statements.Add(new ForStatementSyntax(
                 new LocalDeclarationStatementSyntax(new TypeSyntax("int", false, span), span)
                 {
-                    Declarators = { new VariableDeclaratorSyntax("durchlauf",
+                    Declarators = { new VariableDeclaratorSyntax("iteration",
                         new LiteralExpressionSyntax(LiteralKind.Int, 0, 0, '\0', "", span), span) },
                 },
                 new BinaryExpressionSyntax(BinaryOperatorKind.Lt,
-                    new IdentifierExpressionSyntax("durchlauf", span),
-                    new LiteralExpressionSyntax(LiteralKind.Int, repeatAnzahl, 0, '\0', "", span),
+                    new IdentifierExpressionSyntax("iteration", span),
+                    new LiteralExpressionSyntax(LiteralKind.Int, repeatCount, 0, '\0', "", span),
                     span),
                 new AssignmentExpressionSyntax(
                     AssignmentOperatorKind.Assign,
-                    new IdentifierExpressionSyntax("durchlauf", span),
+                    new IdentifierExpressionSyntax("iteration", span),
                     new BinaryExpressionSyntax(BinaryOperatorKind.Add,
-                        new IdentifierExpressionSyntax("durchlauf", span),
+                        new IdentifierExpressionSyntax("iteration", span),
                         new LiteralExpressionSyntax(LiteralKind.Int, 1, 0, '\0', "", span),
                         span),
                     span),
-                schleifenBody, span));
+                loopBody, span));
         }
         tryBlock.Statements.Add(WriteLineAnweisung("  ✓ " + name));
         tryBlock.Statements.Add(new ReturnStatementSyntax(
@@ -1021,13 +1021,13 @@ public sealed class HelixBinder
                 args2.Add(arg);
             }
 
-            string instanzName = definition.FullName[..definition.FullName.IndexOf('<')]
+            string instanceName = definition.FullName[..definition.FullName.IndexOf('<')]
                 + "<" + string.Join(", ", args2.Select(a => a.FullName)) + ">";
-            if (_genericInstances.TryGetValue(instanzName, out var cachedInst))
+            if (_genericInstances.TryGetValue(instanceName, out var cachedInst))
                 return cachedInst;
             var instance = TypeSymbol.GenericInstance(definition, args2);
-            _genericInstances[instanzName] = instance;
-            _internalByName[instanzName] = instance;
+            _genericInstances[instanceName] = instance;
+            _internalByName[instanceName] = instance;
             return instance;
         }
 
@@ -1074,6 +1074,9 @@ public sealed class HelixBinder
                 var returnType = ReadMethodType(methodDef.ReturnTypeRef);
                 if (returnType is null) continue;
                 var method = new MethodSymbol(methodDef.Name, returnType, methodDef.Flags, type, body: null);
+                // params wird über das Flags-Bit serialisiert — für die
+                // Überladungsprüfung am Aufrufort (Rest-Argumente als Array).
+                method.IsParams = methodDef.Flags.HasFlag(MemberFlags.Params);
                 foreach (string typparam in methodDef.TypeParameters)
                 {
                     method.TypeParameters.Add(typparam);
@@ -2883,14 +2886,14 @@ public sealed class HelixBinder
         foreach (var method in methods)
         {
             _mockCounter++;
-            string delegatName = "__Delegate_" + baseName + "_" + method.Name + "_" + _mockCounter;
-            var delegatTyp = CreateMockDelegate(delegatName, method);
+            string delegateName = "__Delegate_" + baseName + "_" + method.Name + "_" + _mockCounter;
+            var delegateType = CreateMockDelegate(delegateName, method);
 
-            var handlerFeld = new FieldSymbol("handler" + method.Name, delegatTyp, MemberFlags.Private, typ);
+            var handlerFeld = new FieldSymbol("handler" + method.Name, delegateType, MemberFlags.Private, typ);
             typ.Fields.Add(handlerFeld);
 
             typ.Methods.Add(CreateMockImplementation(typ, method, handlerFeld, logFeld, isClass));
-            typ.Methods.Add(CreateMockSetup(typ, method.Name, delegatTyp, handlerFeld));
+            typ.Methods.Add(CreateMockSetup(typ, method.Name, delegateType, handlerFeld));
         }
 
         // Steuerungs-Member: Log() + Standard-Konstruktor.
@@ -2901,16 +2904,16 @@ public sealed class HelixBinder
         logMethod.TotalLocalSlots = 1;
         typ.Methods.Add(logMethod);
 
-        var standardCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
+        var defaultCtor = new MethodSymbol(".ctor", _voidType, MemberFlags.Public, typ, new BlockSyntax { Span = SourceSpan.None });
         // Log-Feld im Konstruktor initialisieren (VOR dem Binden,
         // damit die Anweisung gebunden wird).
-        standardCtor.Body!.Statements.Add(new ExpressionStatementSyntax(
+        defaultCtor.Body!.Statements.Add(new ExpressionStatementSyntax(
             new AssignmentExpressionSyntax(AssignmentOperatorKind.Assign,
                 new IdentifierExpressionSyntax(logFeld.Name, SourceSpan.None),
                 new NewObjectExpressionSyntax(listenTyp!.FullName, SourceSpan.None),
                 SourceSpan.None),
             SourceSpan.None));
-        typ.Methods.Add(standardCtor);
+        typ.Methods.Add(defaultCtor);
 
         // Körper binden (Implementierungen + Handler + Log + Konstruktor).
         foreach (var method in typ.Methods.ToList())
@@ -3005,7 +3008,7 @@ public sealed class HelixBinder
 
         // if (beiM != null) { return beiM(a, b); }  bzw. beiM(a, b);
         var handlerZugriff = new IdentifierExpressionSyntax(handlerFeld.Name, span);
-        var bedingung = new BinaryExpressionSyntax(BinaryOperatorKind.Ne, handlerZugriff,
+        var condition = new BinaryExpressionSyntax(BinaryOperatorKind.Ne, handlerZugriff,
             new LiteralExpressionSyntax(LiteralKind.Null, 0, 0, '\0', "", span), span);
         var handlerCall = new InvocationExpressionSyntax(handlerZugriff, span);
         foreach (var param in impl.Parameters)
@@ -3017,7 +3020,7 @@ public sealed class HelixBinder
             : new ReturnStatementSyntax(handlerCall, span);
         var thenBlock = new BlockSyntax { Span = span };
         thenBlock.Statements.Add(handlerBranch);
-        block.Statements.Add(new IfStatementSyntax(bedingung, thenBlock, null, span));
+        block.Statements.Add(new IfStatementSyntax(condition, thenBlock, null, span));
 
         // return <Standardwert>; (void: nichts)
         if (impl.ReturnType.Primitive != HelixPrimitiveKind.Void)
@@ -3061,12 +3064,12 @@ public sealed class HelixBinder
     }
 
     /// <summary>Erzeugt das Bei&lt;M&gt;-Setup-Member (Handler-Feld setzen).</summary>
-    private MethodSymbol CreateMockSetup(TypeSymbol typ, string methodName, TypeSymbol delegatTyp, FieldSymbol handlerFeld)
+    private MethodSymbol CreateMockSetup(TypeSymbol typ, string methodName, TypeSymbol delegateType, FieldSymbol handlerFeld)
     {
         var span = SourceSpan.None;
         var block = new BlockSyntax { Span = span };
         var method = new MethodSymbol("Setup" + methodName, _voidType, MemberFlags.Public, typ, block);
-        var param = new ParameterSymbol("handler", delegatTyp) { Slot = 0 };
+        var param = new ParameterSymbol("handler", delegateType) { Slot = 0 };
         method.Parameters.Add(param);
 
         // this.beiM = handler;  (Feldzuweisung über Identifier)
@@ -3299,17 +3302,17 @@ public sealed class HelixBinder
 
         // Instanz erzeugen (gecacht) und unter vollem Namen registrieren.
         string baseWithoutSuffix = definition.FullName[..definition.FullName.IndexOf('<')];
-        string instanzName = baseWithoutSuffix + "<" + string.Join(", ", args.Select(a => a.FullName)) + ">";
-        if (_genericInstances.TryGetValue(instanzName, out var cached)) return cached;
+        string instanceName = baseWithoutSuffix + "<" + string.Join(", ", args.Select(a => a.FullName)) + ">";
+        if (_genericInstances.TryGetValue(instanceName, out var cached)) return cached;
         var instance = TypeSymbol.GenericInstance(definition, args);
-        _genericInstances[instanzName] = instance;
+        _genericInstances[instanceName] = instance;
         // Die Definition behält ihren Platz: Eine Instanz mit Typparameter-
         // Argumenten trägt denselben Namen ("List<T>" mit T als Typparameter)
         // und dürfte die Definition nicht verdrängen — sonst scheitern
         // spätere Auflösungen aus fremden Namespaces am Seitenast-Pfad.
-        if (!_internalByName.ContainsKey(instanzName))
+        if (!_internalByName.ContainsKey(instanceName))
         {
-            _internalByName[instanzName] = instance;
+            _internalByName[instanceName] = instance;
         }
 
         // Externe Instanzen (z. B. List<int> aus der BCL) werden NICHT in das
@@ -3317,7 +3320,7 @@ public sealed class HelixBinder
         // Definition im BCL-Archiv (String-Substitution der Typ-Refs).
         if (!definition.IsExternal)
         {
-            _genericInstances[instanzName] = instance;
+            _genericInstances[instanceName] = instance;
         }
         return instance;
     }

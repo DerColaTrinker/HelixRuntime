@@ -405,7 +405,7 @@ public sealed class HelixEmitter
                             // int -> long/double: Repräsentation anpassen,
                             // damit die Variable wirklich den deklarierten
                             // Typ trägt (wichtig für << >>, Division, …).
-                            EmitBreitenKonvertierung(localSymbol.Type, declarator.Initializer, code);
+                            EmitWideningConversion(localSymbol.Type, declarator.Initializer, code);
                         }
                         else
                         {
@@ -1032,9 +1032,9 @@ public sealed class HelixEmitter
         }
 
         // Methodengruppe -> Delegat ("v = Werkzeuge.Max;"): NewDelegate.
-        if (expr.BoundSymbol is DelegateConversionSymbol konvertierung)
+        if (expr.BoundSymbol is DelegateConversionSymbol conversion)
         {
-            EmitDelegateConversion(expr, konvertierung, code, recordLine);
+            EmitDelegateConversion(expr, conversion, code, recordLine);
             return;
         }
 
@@ -1593,7 +1593,7 @@ public sealed class HelixEmitter
     /// ohne Cast würde eine long-Variable mit einem int weiterarbeiten
     /// (falsche Verschiebe-Masken, int-Überlauf bei Arithmetik).
     /// </summary>
-    private void EmitBreitenKonvertierung(TypeSymbol? target, ExpressionSyntax value, CodeBuffer code)
+    private void EmitWideningConversion(TypeSymbol? target, ExpressionSyntax value, CodeBuffer code)
     {
         if (target is null || value.BoundType is null) return;
         var von = value.BoundType.Primitive;
@@ -1659,7 +1659,7 @@ public sealed class HelixEmitter
                 {
                     EmitExpression(assignment.Value, code, recordLine);
                     // int -> long/double: Repräsentation anpassen (siehe oben).
-                    EmitBreitenKonvertierung(local.Type, assignment.Value, code);
+                    EmitWideningConversion(local.Type, assignment.Value, code);
                     code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
                     EmitLocalStore(local, code);
                 }
@@ -1676,7 +1676,7 @@ public sealed class HelixEmitter
                 else
                 {
                     EmitExpression(assignment.Value, code, recordLine);
-                    EmitBreitenKonvertierung(parameter.Type, assignment.Value, code);
+                    EmitWideningConversion(parameter.Type, assignment.Value, code);
                 }
                 code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
                 code.Op(HelixOpCode.StArg);
@@ -1705,7 +1705,7 @@ public sealed class HelixEmitter
                 else if (field.IsStatic)
                 {
                     EmitExpression(assignment.Value, code, recordLine);
-                    EmitBreitenKonvertierung(field.Type, assignment.Value, code);
+                    EmitWideningConversion(field.Type, assignment.Value, code);
                     code.Op(HelixOpCode.Dup); // Zuweisung als Ausdruck: Wert bleibt
                     code.Op(HelixOpCode.StSFld);
                     code.U32(AddFieldRef(field));
@@ -1717,7 +1717,7 @@ public sealed class HelixEmitter
                     // das letzte Pop nimmt den doppelten Empfänger zurück.
                     EmitImplicitThis(code);
                     EmitExpression(assignment.Value, code, recordLine);
-                    EmitBreitenKonvertierung(field.Type, assignment.Value, code);
+                    EmitWideningConversion(field.Type, assignment.Value, code);
                     code.Op(HelixOpCode.Dup2);
                     code.Op(HelixOpCode.StFld);
                     code.U32(AddFieldRef(field));
@@ -2003,16 +2003,16 @@ public sealed class HelixEmitter
     /// Erzeugt einen Delegaten: Bei Instanzmethoden zuerst den Empfänger
     /// auf den Stapel legen, dann NewDelegate mit der Methodenreferenz.
     /// </summary>
-    private void EmitDelegateConversion(ExpressionSyntax node, DelegateConversionSymbol konvertierung,
+    private void EmitDelegateConversion(ExpressionSyntax node, DelegateConversionSymbol conversion,
         CodeBuffer code, Action<SourceSpan> recordLine)
     {
-        if (!konvertierung.Method.IsStatic)
+        if (!conversion.Method.IsStatic)
         {
             if (node is MemberAccessExpressionSyntax memberAccess)
             {
                 EmitExpression(memberAccess.Receiver, code, recordLine);
             }
-            else if (konvertierung.Method.Owner.IsClosureClass)
+            else if (conversion.Method.Owner.IsClosureClass)
             {
                 // Lambda-Delegat: die Display-Instanz ist das Target.
                 EmitClosureInstance(code);
@@ -2025,7 +2025,7 @@ public sealed class HelixEmitter
             }
         }
         code.Op(HelixOpCode.NewDelegate);
-        code.U32(AddMethodRef(konvertierung.Method));
+        code.U32(AddMethodRef(conversion.Method));
     }
 
     private void EmitInvocation(InvocationExpressionSyntax invocation, CodeBuffer code, Action<SourceSpan> recordLine)
@@ -2080,7 +2080,7 @@ public sealed class HelixEmitter
                 var argument = arguments[i];
                 EmitExpression(argument, code, recordLine);
                 // int -> long/double-Parameter: Repräsentation anpassen.
-                EmitBreitenKonvertierung(parameter.Type, argument, code);
+                EmitWideningConversion(parameter.Type, argument, code);
             }
             else if (parameter.DefaultValue is LiteralExpressionSyntax defaultValue)
             {
@@ -2262,8 +2262,8 @@ public sealed class HelixEmitter
     /// </summary>
     private void EmitExpressionTree(LambdaExpressionSyntax lambda, CodeBuffer code, Action<SourceSpan> recordLine)
     {
-        var konvertierung = (DelegateConversionSymbol)lambda.BoundSymbol!;
-        var method = konvertierung.Method;
+        var conversion = (DelegateConversionSymbol)lambda.BoundSymbol!;
+        var method = conversion.Method;
         var paramTyp = _binder.ResolveWrittenName("System.Linq.Expressions.ParameterExpression", "", new List<string>())!;
         var paramSlots = new List<int>();
 

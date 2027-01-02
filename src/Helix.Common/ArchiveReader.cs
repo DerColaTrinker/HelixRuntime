@@ -127,17 +127,17 @@ public sealed class ArchiveReader : IDisposable
     /// </summary>
     public List<string> VerifyAll()
     {
-        var fehler = new List<string>();
+        var errors = new List<string>();
         foreach (string typeName in TypeNames)
         {
             var def = TryReadType(typeName);
             if (def is null) continue;
-            foreach (string meldung in BytecodeVerifier.Verify(def))
+            foreach (string message in BytecodeVerifier.Verify(def))
             {
-                fehler.Add($"[{DisplayName}] {meldung}");
+                errors.Add($"[{DisplayName}] {message}");
             }
         }
-        return fehler;
+        return errors;
     }
 
     public void Dispose() => _zip.Dispose();

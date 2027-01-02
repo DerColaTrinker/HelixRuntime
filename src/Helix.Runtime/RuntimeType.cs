@@ -24,7 +24,7 @@ public sealed class RuntimeType
     /// verhalten sich sonst still falsch ("null + 1"). Referenz-Felder
     /// bleiben null.
     /// </summary>
-    public static object? StandardWertFür(string typeRef) => typeRef switch
+    public static object? DefaultValueFor(string typeRef) => typeRef switch
     {
         "int" or "byte" => 0,
         "long" => 0L,

@@ -726,23 +726,23 @@ public sealed class VirtualMachine
                         // Delegat aufrufen: Delegat + Argumente vom Stapel.
                         // Der Empfänger steckt IM Delegaten (Target), nicht
                         // auf dem Stapel – daher immer N Argumente poppen.
-                        var delegat = (HelixDelegate)frame.Pop()!;
-                        int count = delegat.Method.ParamTypeRefs.Length;
+                        var del = (HelixDelegate)frame.Pop()!;
+                        int count = del.Method.ParamTypeRefs.Length;
                         var argValues = frame.PopArgs(count);
 
                         object? result;
-                        if (delegat.Method.IsStatic)
+                        if (del.Method.IsStatic)
                         {
-                            result = InvokeResolved(delegat.Method, argValues);
+                            result = InvokeResolved(del.Method, argValues);
                         }
                         else
                         {
-                            var voll = new object?[argValues.Length + 1];
-                            voll[0] = delegat.Target;
-                            Array.Copy(argValues, 0, voll, 1, argValues.Length);
-                            result = InvokeResolved(delegat.Method, voll);
+                            var fullArgs = new object?[argValues.Length + 1];
+                            fullArgs[0] = del.Target;
+                            Array.Copy(argValues, 0, fullArgs, 1, argValues.Length);
+                            result = InvokeResolved(del.Method, fullArgs);
                         }
-                        if (delegat.Method.ReturnTypeRef != "void") frame.Push(result);
+                        if (del.Method.ReturnTypeRef != "void") frame.Push(result);
                         break;
                     }
                 case HelixOpCode.CallIntr:
@@ -1214,8 +1214,8 @@ public sealed class VirtualMachine
                 return typeName == array.ElementTypeRef + "[]";
             case HelixDelegate:
                 if (typeName == "object") return true;
-                var delegatTyp = Archives.FindType(typeName);
-                if (delegatTyp != null && delegatTyp.IsDelegate) return true;
+                var delegateType = Archives.FindType(typeName);
+                if (delegateType != null && delegateType.IsDelegate) return true;
                 // Generische Delegat-Typen (Action<string>, Func<int, int>)
                 // sind zur Laufzeit typgelöscht — die Basis (Action, Func)
                 // entscheidet, ob der Wert ein passender Delegat ist.
@@ -1435,41 +1435,41 @@ public sealed class VirtualMachine
 
     // ---- Externe Prozesse ---------------------------------------------------
 
-    internal sealed class LaufenderProzess
+    internal sealed class RunningProcess
     {
-        public System.Diagnostics.Process Prozess = null!;
-        public System.Text.StringBuilder Ausgabe = new();
+        public System.Diagnostics.Process Process = null!;
+        public System.Text.StringBuilder Output = new();
     }
 
-    private readonly Dictionary<int, LaufenderProzess> _laufendeProzesse = new();
-    private int _naechsterProzessHandle = 1;
+    private readonly Dictionary<int, RunningProcess> _runningProcesses = new();
+    private int _nextProcessHandle = 1;
 
-    internal int ProzessStarten(string fileName, string arguments)
+    internal int ProcessStart(string fileName, string arguments)
     {
         var psi = new System.Diagnostics.ProcessStartInfo(fileName, arguments)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
         };
-        var prozess = new System.Diagnostics.Process { StartInfo = psi };
-        var zustand = new LaufenderProzess { Prozess = prozess };
-        prozess.OutputDataReceived += (_, e) =>
+        var process = new System.Diagnostics.Process { StartInfo = psi };
+        var state = new RunningProcess { Process = process };
+        process.OutputDataReceived += (_, e) =>
         {
-            if (e.Data != null) { zustand.Ausgabe.AppendLine(e.Data); }
+            if (e.Data != null) { state.Output.AppendLine(e.Data); }
         };
-        prozess.Start();
-        prozess.BeginOutputReadLine();
-        int handle = _naechsterProzessHandle;
-        _naechsterProzessHandle = _naechsterProzessHandle + 1;
-        _laufendeProzesse[handle] = zustand;
+        process.Start();
+        process.BeginOutputReadLine();
+        int handle = _nextProcessHandle;
+        _nextProcessHandle = _nextProcessHandle + 1;
+        _runningProcesses[handle] = state;
         return handle;
     }
 
-    internal LaufenderProzess ProzessAbrufen(int handle)
+    internal RunningProcess GetRunningProcess(int handle)
     {
-        if (!_laufendeProzesse.TryGetValue(handle, out var zustand) || zustand == null)
+        if (!_runningProcesses.TryGetValue(handle, out var state) || state == null)
             throw new HelixRuntimeException($"Ungültiger Prozess-Handle {handle}.");
-        return zustand;
+        return state;
     }
 
     /// <summary>Setzt einen eingefrorenen Generator-Frame fort (MoveNext):

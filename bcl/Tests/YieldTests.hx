@@ -61,18 +61,18 @@ public class YieldTests
 
     test public static void YieldBreakStopsEarly()
     {
-        var werte = GeneratorBeweis.UptoExclusive(2, 5).ToList();
-        Assert.Equal(3, werte.Count);
-        Assert.Equal(2, werte[0]);
-        Assert.Equal(4, werte[2]);
+        var values = GeneratorBeweis.UptoExclusive(2, 5).ToList();
+        Assert.Equal(3, values.Count);
+        Assert.Equal(2, values[0]);
+        Assert.Equal(4, values[2]);
     }
 
     test public static void ChainedGeneratorConsumesAnother()
     {
-        var zeilen = GeneratorFixtures.SquareLines(3).ToList();
-        Assert.Equal(3, zeilen.Count);
-        Assert.Equal("q=1", zeilen[0]);
-        Assert.Equal("q=9", zeilen[2]);
+        var lines = GeneratorFixtures.SquareLines(3).ToList();
+        Assert.Equal(3, lines.Count);
+        Assert.Equal("q=1", lines[0]);
+        Assert.Equal("q=9", lines[2]);
     }
 
     test public static void ForeachBreakStopsPulling()
@@ -112,7 +112,7 @@ public class YieldTests
     {
         // Lokale des Iterator-Rumpfs leben zwischen zwei Werten weiter.
         GeneratorBeweis.produced = 0;
-        var werte = GeneratorBeweis.UptoExclusive(10, 13).ToList();
-        AssertCollection.Equal(new int[] { 10, 11, 12 }, werte.ToArray());
+        var values = GeneratorBeweis.UptoExclusive(10, 13).ToList();
+        AssertCollection.Equal(new int[] { 10, 11, 12 }, values.ToArray());
     }
 }

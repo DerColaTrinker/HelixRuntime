@@ -14,7 +14,7 @@ namespace Helix.Cli;
 ///
 /// Der Compiler erzeugt einen Lauf, der jeden [Test]-Aufruf einzeln
 /// ausführt (Fehler stoppen die übrigen nicht) und die Anzahl der
-/// Fehlschläge als Exit-Code liefert (0 = all bestanden).
+/// Fehlschläge als Exit-Code liefert (0 = all passed).
 ///
 /// Im Normal-Build ("helix build") werden [Test]-Member NICHT in das
 /// Archiv kompiliert.
@@ -31,9 +31,9 @@ public static class TestCommand
         {
             // Einzelne Datei testen: die Datei selbst plus alle .hx-Dateien
             // im selben Verzeichnis (damit die getestete Klasse mitkommt).
-            string ordner = Path.GetDirectoryName(Path.GetFullPath(path))!;
-            baseDirectory = ordner;
-            foreach (string file in Directory.EnumerateFiles(ordner, "*" + HelixFormat.SourceExtension))
+            string folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            baseDirectory = folder;
+            foreach (string file in Directory.EnumerateFiles(folder, "*" + HelixFormat.SourceExtension))
             {
                 sources.Add((Path.GetFileName(file), file));
             }
@@ -71,10 +71,10 @@ public static class TestCommand
             }
             // Die Tests/-Konvention (Großschreibung, z. B. bcl/Tests) gilt
             // ebenfalls — dort liegen die HCS-Unit-Tests des Projekts.
-            string testsDirGross = Path.Combine(projektDir, "Tests");
-            if (Directory.Exists(testsDirGross))
+            string testsDirCapital = Path.Combine(projektDir, "Tests");
+            if (Directory.Exists(testsDirCapital))
             {
-                foreach (string file in Directory.EnumerateFiles(testsDirGross, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
+                foreach (string file in Directory.EnumerateFiles(testsDirCapital, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
                 {
                     sources.Add((Path.GetRelativePath(projektDir, file).Replace('\\', '/'), file));
                     sourceFound = true;
@@ -99,32 +99,32 @@ public static class TestCommand
         }
 
         // Bibliotheken: die BCL enthält die Testklassen (System.UnitTest.*).
-        var referenzen = new List<string>();
-        referenzen.AddRange(args.OptionList("ref"));
+        var references = new List<string>();
+        references.AddRange(args.OptionList("ref"));
         if (baseDirectory != null)
         {
-            referenzen.AddRange(ProjectLayout.CollectLibReferences(baseDirectory));
+            references.AddRange(ProjectLayout.CollectLibReferences(baseDirectory));
         }
-        string? bclPfad = BclLocator.Find(args.Option("bcl"), null);
-        if (bclPfad == null)
+        string? bclPath = BclLocator.Find(args.Option("bcl"), null);
+        if (bclPath == null)
         {
             Console.Error.WriteLine("Fehler: Basisklassenbibliothek (libs/core.lib.hxa) wurde nicht gefunden.");
             return 1;
         }
-        referenzen.Add(bclPfad);
+        references.Add(bclPath);
 
-        var gesehen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        referenzen = referenzen.Where(r => gesehen.Add(Path.GetFullPath(r))).ToList();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        references = references.Where(r => seen.Add(Path.GetFullPath(r))).ToList();
 
         // Kompilieren (Test-Modus: Runner wird generiert, nichts wird gestrippt).
-        string ausgabePfad = Path.Combine(baseDirectory, "bin", "tests.hxa");
-        Directory.CreateDirectory(Path.GetDirectoryName(ausgabePfad)!);
+        string outputPath = Path.Combine(baseDirectory, "bin", "tests.hxa");
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var options = new CompilerOptions
         {
             SourceFiles = sources.Select(q => q.Relativ).ToList(),
-            ReferencePaths = referenzen,
+            ReferencePaths = references,
             ArchiveName = "tests",
-            OutputPath = ausgabePfad,
+            OutputPath = outputPath,
             IncludeSource = true,
             BaseDirectory = baseDirectory,
             TestMode = true,
@@ -137,17 +137,17 @@ public static class TestCommand
         }
         if (!result.Success)
         {
-            Console.Error.WriteLine("Kompilierung fehlgeschlagen.");
+            Console.Error.WriteLine("Kompilierung failed.");
             return 1;
         }
 
         // Projekt-Bibliotheken nach bin/libs/ kopieren, damit die Laufzeit
         // sie findet (wie beim Build); die BCL kommt aus dem SDK.
-        string libsOutDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(ausgabePfad))!, "libs");
+        string libsOutDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, "libs");
         Directory.CreateDirectory(libsOutDir);
-        foreach (string reference in referenzen)
+        foreach (string reference in references)
         {
-            if (Path.GetFullPath(reference) == Path.GetFullPath(bclPfad)) continue;
+            if (Path.GetFullPath(reference) == Path.GetFullPath(bclPath)) continue;
             if (!File.Exists(reference)) continue;
             string target = Path.Combine(libsOutDir, Path.GetFileName(reference));
             File.Copy(reference, target, overwrite: true);
@@ -160,8 +160,8 @@ public static class TestCommand
         var opened = new List<IDisposable>();
         try
         {
-            var app = new ArchiveReader(ausgabePfad);
-            string appDir = Path.GetDirectoryName(Path.GetFullPath(ausgabePfad)) ?? ".";
+            var app = new ArchiveReader(outputPath);
+            string appDir = Path.GetDirectoryName(Path.GetFullPath(outputPath)) ?? ".";
             string? bcl = BclLocator.Find(args.Option("bcl"), appDir);
             var set = ArchiveSetBuilder.Build(app, bcl, errors, opened);
             if (set == null)
@@ -179,7 +179,7 @@ public static class TestCommand
             }
 
             var tests = new List<(int Index, string Name, long Timeout)>();
-            var ignorierte = new List<(string Name, string Grund)>();
+            var ignored = new List<(string Name, string Grund)>();
             foreach (string line in list.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 var teile = line.Trim().Split(' ');
@@ -194,11 +194,11 @@ public static class TestCommand
                 else if (teile[0] == "IGNORED" && teile.Length >= 3)
                 {
                     // "IGNORED <name> <grund...>" — der Grund darf Leerzeichen haben.
-                    ignorierte.Add((teile[1], string.Join(" ", teile[2..])));
+                    ignored.Add((teile[1], string.Join(" ", teile[2..])));
                 }
             }
 
-            if (tests.Count == 0 && ignorierte.Count == 0)
+            if (tests.Count == 0 && ignored.Count == 0)
             {
                 Console.WriteLine("Keine Tests gefunden.");
                 return 0;
@@ -220,17 +220,17 @@ public static class TestCommand
             }
 
             // 2) Ignorierte Tests melden.
-            int übersprungen = 0;
-            foreach (var (name, grund) in ignorierte)
+            int skipped = 0;
+            foreach (var (name, grund) in ignored)
             {
                 if (filter != null && !name.Contains(filter, StringComparison.Ordinal)) { continue; }
-                Console.WriteLine("  ⊘ " + name + " — übersprungen: " + grund);
-                übersprungen++;
+                Console.WriteLine("  ⊘ " + name + " — skipped: " + grund);
+                skipped++;
             }
 
             // 3) Jeden Test einzeln ausführen (frische VM pro Test).
-            int bestanden = 0;
-            int fehlgeschlagen = 0;
+            int passed = 0;
+            int failed = 0;
             foreach (var (testIndex, name, timeout) in tests)
             {
                 int exitCode = -1;
@@ -239,7 +239,7 @@ public static class TestCommand
                     try
                     {
                         var vm = new Helix.Runtime.VirtualMachine(
-                            ArchiveSetBuilder.Build(new ArchiveReader(ausgabePfad), bcl, errors, opened)!);
+                            ArchiveSetBuilder.Build(new ArchiveReader(outputPath), bcl, errors, opened)!);
                         var result = vm.RunProgram(app, new[] { testIndex.ToString() });
                         exitCode = result.ExitCode;
                     }
@@ -256,31 +256,31 @@ public static class TestCommand
                 if (!done)
                 {
                     Console.WriteLine("  ✗ " + name + " — Zeitüberschreitung (> " + timeout + " ms)");
-                    fehlgeschlagen++;
+                    failed++;
                 }
                 else if (exitCode == 0)
                 {
-                    bestanden++; // ✓-Zeile kam von der VM
+                    passed++; // ✓-Zeile kam von der VM
                 }
                 else
                 {
-                    fehlgeschlagen++; // ✗-Zeile kam von der VM
+                    failed++; // ✗-Zeile kam von der VM
                 }
             }
 
             // 4) Zusammenfassung (gleiche Form wie der TestRunner).
             Console.WriteLine("");
-            if (übersprungen > 0)
+            if (skipped > 0)
             {
-                Console.WriteLine(bestanden + " bestanden, " + fehlgeschlagen + " fehlgeschlagen, "
-                    + übersprungen + " übersprungen (" + tests.Count + " gesamt).");
+                Console.WriteLine(passed + " passed, " + failed + " failed, "
+                    + skipped + " skipped (" + tests.Count + " gesamt).");
             }
             else
             {
-                Console.WriteLine(bestanden + " bestanden, " + fehlgeschlagen + " fehlgeschlagen ("
+                Console.WriteLine(passed + " passed, " + failed + " failed ("
                     + tests.Count + " gesamt).");
             }
-            return fehlgeschlagen;
+            return failed;
         }
         catch (InvalidDataException ex)
         {

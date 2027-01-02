@@ -28,7 +28,7 @@ public static class DocCommand
         }
 
         // Ausgabe-Ordner: --out oder "docs" im aktuellen Ordner.
-        string ausgabeOrdner = args.Option("out") ?? "docs";
+        string outputDir = args.Option("out") ?? "docs";
 
         using var reader = new ArchiveReader(path);
 
@@ -36,7 +36,7 @@ public static class DocCommand
         var groups = new SortedDictionary<string, List<TypeDefinition>>(StringComparer.Ordinal);
         foreach (string typeName in reader.TypeNames)
         {
-            if (IstGeneriert(typeName)) continue;
+            if (IsGenerated(typeName)) continue;
             var def = reader.TryReadType(typeName);
             if (def is null) continue;
             string ns = def.FullName.Contains('.')
@@ -58,29 +58,29 @@ public static class DocCommand
 
         // Pro Typ eine Datei im Namespaces-Ordner ("Demo.Punkt" →
         // <out>/Demo/Punkt.md; Typen ohne Namespace direkt in <out>/).
-        Directory.CreateDirectory(ausgabeOrdner);
-        int typen = 0;
+        Directory.CreateDirectory(outputDir);
+        int typeCount = 0;
         foreach (var group in groups)
         {
             foreach (var def in group.Value.OrderBy(d => d.FullName, StringComparer.Ordinal))
             {
                 string name = def.FullName[(def.FullName.LastIndexOf('.') + 1)..];
-                string ordnerAnteil = group.Key.Length == 0 ? "" : group.Key.Replace('.', '/');
-                string dateiPfad = Path.Combine(ausgabeOrdner,
-                    (ordnerAnteil.Length == 0 ? name + ".md" : ordnerAnteil + "/" + name + ".md").Replace('/', Path.DirectorySeparatorChar));
-                Directory.CreateDirectory(Path.GetDirectoryName(dateiPfad)!);
-                File.WriteAllText(dateiPfad, TypMarkdown(def, group.Key));
-                typen++;
+                string namespacePath = group.Key.Length == 0 ? "" : group.Key.Replace('.', '/');
+                string filePath = Path.Combine(outputDir,
+                    (namespacePath.Length == 0 ? name + ".md" : namespacePath + "/" + name + ".md").Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+                File.WriteAllText(filePath, TypeMarkdown(def, group.Key));
+                typeCount++;
             }
         }
 
-        File.WriteAllText(Path.Combine(ausgabeOrdner, "index.md"), IndexMarkdown(reader, groups));
-        Console.WriteLine($"Dokumentation erzeugt: {ausgabeOrdner}/ (index.md, {typen} Typen)");
+        File.WriteAllText(Path.Combine(outputDir, "index.md"), IndexMarkdown(reader, groups));
+        Console.WriteLine($"Dokumentation erzeugt: {outputDir}/ (index.md, {typeCount} Typen)");
         return 0;
     }
 
     /// <summary>Compiler-generierte Typen/Member nicht dokumentieren.</summary>
-    private static bool IstGeneriert(string name)
+    private static bool IsGenerated(string name)
         => name.Contains("__Mock_") || name.Contains("__Delegate_")
            || name.Contains("__Closure_") || name.Contains("<Lambda>")
            || name.EndsWith("__TestRunner");
@@ -94,9 +94,9 @@ public static class DocCommand
         {
             sb.AppendLine("Version " + reader.Manifest.Version);
         }
-        int typen = groups.Sum(g => g.Value.Count);
+        int typeCount = groups.Sum(g => g.Value.Count);
         sb.AppendLine();
-        sb.AppendLine(typen + " Typen in " + groups.Count + (groups.Count == 1 ? " Namespace:" : " Namespaces:"));
+        sb.AppendLine(typeCount + " Typen in " + groups.Count + (groups.Count == 1 ? " Namespace:" : " Namespaces:"));
         sb.AppendLine();
 
         foreach (var group in groups)
@@ -110,8 +110,8 @@ public static class DocCommand
                 string name = def.FullName[(def.FullName.LastIndexOf('.') + 1)..];
                 string link = group.Key.Length == 0 ? name + ".md"
                     : group.Key.Replace('.', '/') + "/" + name + ".md";
-                string beschreibung = firstLine(def.Doc).Replace("|", "\\|");
-                sb.AppendLine("| [" + name + "](" + link + ") | " + TypArt(def) + " | " + beschreibung + " |");
+                string description = firstLine(def.Doc).Replace("|", "\\|");
+                sb.AppendLine("| [" + name + "](" + link + ") | " + TypeArt(def) + " | " + description + " |");
             }
             sb.AppendLine();
         }
@@ -122,29 +122,29 @@ public static class DocCommand
     /// Eine Typ-Datei: Zurück-Link, Überschrift, Namespace, dann die
     /// Member-Details (Modifier, Basis, Doku, Attribute, Felder, ...).
     /// </summary>
-    private static string TypMarkdown(TypeDefinition def, string ns)
+    private static string TypeMarkdown(TypeDefinition def, string ns)
     {
         var sb = new System.Text.StringBuilder();
 
         // Zurück zum Index — so viele Ebenen hoch wie der Namespace tief ist.
-        int tiefe = ns.Length == 0 ? 0 : ns.Split('.').Length;
-        string zurück = tiefe == 0 ? "[← Index](index.md)"
-            : "[← Index](" + string.Join("/", Enumerable.Repeat("..", tiefe)) + "/index.md)";
-        sb.AppendLine(zurück);
+        int depth = ns.Length == 0 ? 0 : ns.Split('.').Length;
+        string backLink = depth == 0 ? "[← Index](index.md)"
+            : "[← Index](" + string.Join("/", Enumerable.Repeat("..", depth)) + "/index.md)";
+        sb.AppendLine(backLink);
         sb.AppendLine();
 
         string name = def.FullName[(def.FullName.LastIndexOf('.') + 1)..];
-        sb.AppendLine("# " + TypArt(def) + " " + name);
+        sb.AppendLine("# " + TypeArt(def) + " " + name);
         sb.AppendLine();
         sb.AppendLine("*Namespace: " + (ns.Length == 0 ? "(global)" : ns) + "*");
         sb.AppendLine();
 
-        DokumentiereMember(sb, def);
+        DocumentMembers(sb, def);
         return sb.ToString();
     }
 
     /// <summary>Art eines Typs als Text ("class", "struct", "enum", ...).</summary>
-    private static string TypArt(TypeDefinition def)
+    private static string TypeArt(TypeDefinition def)
         => def.Flags.HasFlag(TypeFlags.Interface) ? "interface"
            : def.Flags.HasFlag(TypeFlags.Enum) ? "enum"
            : def.Flags.HasFlag(TypeFlags.Delegate) ? "delegate"
@@ -152,7 +152,7 @@ public static class DocCommand
            : "class";
 
     /// <summary>Modifier, Basisklasse, Doku, Attribute und öffentliche Member.</summary>
-    private static void DokumentiereMember(System.Text.StringBuilder sb, TypeDefinition def)
+    private static void DocumentMembers(System.Text.StringBuilder sb, TypeDefinition def)
     {
         // Modifier-Zeile
         var modifier = new List<string>();
@@ -172,7 +172,7 @@ public static class DocCommand
         // beim Rendern entfernt — beide Quell-Stile erzeugen sauberes Markdown)
         if (def.Doc.Length > 0)
         {
-            foreach (string line in def.Doc.Split('\n')) sb.AppendLine(BereinigeDoc(line.Trim()));
+            foreach (string line in def.Doc.Split('\n')) sb.AppendLine(CleanDoc(line.Trim()));
             sb.AppendLine();
         }
 
@@ -186,10 +186,10 @@ public static class DocCommand
         // Enum-Werte (const-Felder mit Konstante)
         if (def.Flags.HasFlag(TypeFlags.Enum))
         {
-            foreach (var feld in def.Fields)
+            foreach (var field in def.Fields)
             {
-                string value = feld.Constant?.ToString() ?? "?";
-                sb.AppendLine("- `" + feld.Name + "` = " + value + (feld.Doc.Length > 0 ? " — " + firstLine(feld.Doc) : ""));
+                string value = field.Constant?.ToString() ?? "?";
+                sb.AppendLine("- `" + field.Name + "` = " + value + (field.Doc.Length > 0 ? " — " + firstLine(field.Doc) : ""));
             }
             sb.AppendLine();
             return;
@@ -201,11 +201,11 @@ public static class DocCommand
         {
             sb.AppendLine("**Felder**");
             sb.AppendLine();
-            foreach (var feld in fields)
+            foreach (var field in fields)
             {
-                string statisch = feld.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
-                sb.AppendLine("- `" + statisch + feld.TypeRef + " " + feld.Name + "`"
-                    + (feld.Doc.Length > 0 ? " — " + firstLine(feld.Doc) : ""));
+                string staticPrefix = field.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
+                sb.AppendLine("- `" + staticPrefix + field.TypeRef + " " + field.Name + "`"
+                    + (field.Doc.Length > 0 ? " — " + firstLine(field.Doc) : ""));
             }
             sb.AppendLine();
         }
@@ -218,12 +218,12 @@ public static class DocCommand
             sb.AppendLine();
             foreach (var prop in props)
             {
-                string zugriff = "";
-                if (prop.GetterName.Length > 0 && prop.SetterName.Length > 0) zugriff = "{ get; set; }";
-                else if (prop.GetterName.Length > 0) zugriff = "{ get; }";
-                else if (prop.SetterName.Length > 0) zugriff = "{ set; }";
-                string statisch = prop.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
-                sb.AppendLine("- `" + statisch + prop.TypeRef + " " + prop.Name + " " + zugriff + "`"
+                string accessors = "";
+                if (prop.GetterName.Length > 0 && prop.SetterName.Length > 0) accessors = "{ get; set; }";
+                else if (prop.GetterName.Length > 0) accessors = "{ get; }";
+                else if (prop.SetterName.Length > 0) accessors = "{ set; }";
+                string staticPrefix = prop.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
+                sb.AppendLine("- `" + staticPrefix + prop.TypeRef + " " + prop.Name + " " + accessors + "`"
                     + (prop.Doc.Length > 0 ? " — " + firstLine(prop.Doc) : ""));
             }
             sb.AppendLine();
@@ -251,34 +251,34 @@ public static class DocCommand
     private static string methodSignature(MethodDefinition m)
     {
         string name = m.Name == ".ctor" ? "new" : m.Name;
-        string statisch = m.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
+        string staticPrefix = m.Flags.HasFlag(MemberFlags.Static) ? "static " : "";
         var parameter = string.Join(", ", m.ParamTypeRefs.Select((p, i) => p + " arg" + (i + 1)));
-        string rückgabe = m.ReturnTypeRef == "void" ? "void" : m.ReturnTypeRef;
-        if (m.Name == ".ctor") rückgabe = "";
-        return statisch + rückgabe + (rückgabe.Length > 0 ? " " : "") + name + "(" + parameter + ")";
+        string returnType = m.ReturnTypeRef == "void" ? "void" : m.ReturnTypeRef;
+        if (m.Name == ".ctor") returnType = "";
+        return staticPrefix + returnType + (returnType.Length > 0 ? " " : "") + name + "(" + parameter + ")";
     }
 
     /// <summary>Attribute als Text: [Name] bzw. [Name("wert")].</summary>
     private static string AttributeText(IReadOnlyList<AttributeEntry> attribute)
     {
-        var teile = new List<string>();
+        var parts = new List<string>();
         foreach (var a in attribute)
         {
             string value = a.ValueAsText();
-            teile.Add(value.Length > 0 ? "[" + a.Name + "(\"" + value + "\")]" : "[" + a.Name + "]");
+            parts.Add(value.Length > 0 ? "[" + a.Name + "(\"" + value + "\")]" : "[" + a.Name + "]");
         }
-        return string.Join(" ", teile);
+        return string.Join(" ", parts);
     }
 
     /// <summary>Erste Zeile eines Doku-Texts (für Listen-Kommentare).</summary>
     private static string firstLine(string doc)
     {
-        int umbruch = doc.IndexOf('\n');
-        return BereinigeDoc(umbruch < 0 ? doc.Trim() : doc[..umbruch].Trim());
+        int newline = doc.IndexOf('\n');
+        return CleanDoc(newline < 0 ? doc.Trim() : doc[..newline].Trim());
     }
 
     /// <summary>Entfernt &lt;summary&gt;-Markup aus ///-Texten.</summary>
-    private static string BereinigeDoc(string text)
+    private static string CleanDoc(string text)
     {
         return text.Replace("<summary>", "").Replace("</summary>", "").Trim();
     }

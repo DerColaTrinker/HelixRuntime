@@ -64,12 +64,13 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   die Test-Programme der Suite nutzen durchgehend englische Bezeichner
   (deutsche Kommentare, Meldungen und Ausgaben bleiben).
 - **BCL-Unit-Tests in HCS (`bcl/Tests/`):** die BCL testet sich in ihrer
-  eigenen Sprache — 74 Tests über Collections (List/Dictionary/Stack/
+  eigenen Sprache — 83 Tests über Collections (List/Dictionary/Stack/
   Queue/HashSet inkl. Stabilität des Sortierens und LIFO/FIFO-Reihen-
   folge), String, StringBuilder, LINQ (inkl. Lazy-Beweise über einen
   unbegrenzten Generator), yield (eingefrorene Frames, this-Capture,
   yield break), JSON (Parse/TryParse/Roundtrip), IO (Datei/Streams/
-  Directory/Path, using bei Ausnahmen), Stopwatch/Environment, Reflection
+  Directory/Path, using bei Ausnahmen), Stopwatch/Environment, Reflection,
+  Activator (Instanzen zur Laufzeit, mit und ohne Konstruktor-Argumente)
   und Math/Convert. Lauf: `helix test bcl/Tests`. Neue Konvention: Ordner
   namens `Tests/` in einem Projekt enthalten die HCS-Unit-Tests und werden
   vom Lib-/App-Build ausgeschlossen; die Suite führt die BCL-Tests als
@@ -79,6 +80,30 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   wegen typgelöschter Generics null — siehe zurückgestellt).
 - **`helix doc` räumt auf:** `<summary>`-Tags aus ///-Texten werden beim
   Rendern entfernt (beide Quell-Stile erzeugen sauberes Markdown).
+- **`System.Activator` (`CreateInstance` / `CreateInstance<T>`):** Instanzen
+  zur Laufzeit — nach Typnamen (parameterlos oder mit Konstruktor-
+  Argumenten via `params object[]`) und generisch als
+  `CreateInstance<T>(...)`. Die generische Form löst der Binder zur
+  Compile-Zeit auf (er backt den vollen Typnamen als Literal ein —
+  Generics sind typgelöscht). Als VM-Intrinsic: Typ auflösen, passenden
+  Konstruktor wählen (Überladungen per Probe-Wandlung), Argumente
+  wandeln (Primitive mit impliziten Erweiterungen byte/char→int→long→
+  double, Referenz-Typen über Klassenhierarchie und Interfaces,
+  `object` nimmt alles an), Konstruktor ausführen. Fehler:
+  `InvalidOperationException` (Typ unbekannt), die neue
+  `MissingMethodException` (kein passender Konstruktor) und
+  `ArgumentException` (Argument passt nicht zum Parameter).
+- **Fix: `params` über Archivgrenzen:** das params-Flag wurde beim Import
+  externer Methoden nicht aus den serialisierten Flags übernommen —
+  params-Methoden aus Bibliotheken scheiterten an der Überladungsprüfung.
+  Dazu der C#-Tie-Break: die Normalform (explizite Argumente) schlägt die
+  leere params-Form bei Gleichstand.
+- **Bezeichner-Sweep im Compiler/CLI:** die letzten deutschen Bezeichner
+  in src/ auf Englisch (LaufenderProzess → RunningProcess,
+  ProzessStarten → ProcessStart, delegat* → delegate*,
+  StandardWertFür → DefaultValueFor, PruefeMethode → VerifyMethod,
+  EmitBreitenKonvertierung → EmitWideningConversion, …). Deutsche
+  Kommentare, Meldungen und Ausgaben bleiben.
 - **String.Trim: Leerraum wie in .NET** — Trim entfernt jetzt auch
   Zeilenumbrüche und Tabs (vorher nur Leerzeichen).
 - **Frame-Pool (VM):** Methodenaufrufe geben ihre Frames nach der

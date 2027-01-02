@@ -11,9 +11,9 @@ public class StringTests
         Assert.Equal(5, text.Length);
         Assert.True(text[0] == 'h');
         Assert.True(text[4] == 'o');
-        char[] zeichen = text.ToCharArray();
-        Assert.Equal(5, zeichen.Length);
-        Assert.True(zeichen[1] == 'a');
+        char[] chars = text.ToCharArray();
+        Assert.Equal(5, chars.Length);
+        Assert.True(chars[1] == 'a');
     }
 
     test public static void SubstringVariants()
@@ -59,11 +59,11 @@ public class StringTests
 
     test public static void SplitAndJoin()
     {
-        string[] teile = "a,b,c".Split(",");
-        AssertCollection.Equal(new string[] { "a", "b", "c" }, teile);
-        Assert.Equal(3, teile.Length);
-        Assert.Equal("a-b-c", String.Join("-", teile));
-        Assert.Equal("abc", String.Join("", teile));
+        string[] parts = "a,b,c".Split(",");
+        AssertCollection.Equal(new string[] { "a", "b", "c" }, parts);
+        Assert.Equal(3, parts.Length);
+        Assert.Equal("a-b-c", String.Join("-", parts));
+        Assert.Equal("abc", String.Join("", parts));
     }
 
     test public static void PadLeftAndPadRight()

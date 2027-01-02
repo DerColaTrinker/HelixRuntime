@@ -27,7 +27,7 @@ public static class ProjectLayout
             foreach (string file in Directory.EnumerateFiles(srcDir, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
             {
                 string relative = Path.GetRelativePath(projectDir, file).Replace('\\', '/');
-                if (IstTestsPfad(relative)) continue;
+                if (IsTestsPath(relative)) continue;
                 result.Add((relative, file));
             }
         }
@@ -41,7 +41,7 @@ public static class ProjectLayout
                 if (relative.StartsWith("bin/", StringComparison.Ordinal) ||
                     relative.StartsWith("obj/", StringComparison.Ordinal) ||
                     relative.StartsWith("libs/", StringComparison.Ordinal) ||
-                    IstTestsPfad(relative))
+                    IsTestsPath(relative))
                 {
                     continue;
                 }
@@ -54,7 +54,7 @@ public static class ProjectLayout
     }
 
     /// <summary>Ist der Pfad innerhalb eines Tests-Ordners ("Tests/…")?</summary>
-    private static bool IstTestsPfad(string relativePath)
+    private static bool IsTestsPath(string relativePath)
     {
         return relativePath.StartsWith("Tests/", StringComparison.Ordinal)
             || relativePath.Contains("/Tests/", StringComparison.Ordinal);
