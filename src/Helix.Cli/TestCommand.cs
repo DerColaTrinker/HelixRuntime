@@ -69,6 +69,17 @@ public static class TestCommand
                     sourceFound = true;
                 }
             }
+            // Die Tests/-Konvention (Großschreibung, z. B. bcl/Tests) gilt
+            // ebenfalls — dort liegen die HCS-Unit-Tests des Projekts.
+            string testsDirGross = Path.Combine(projektDir, "Tests");
+            if (Directory.Exists(testsDirGross))
+            {
+                foreach (string file in Directory.EnumerateFiles(testsDirGross, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
+                {
+                    sources.Add((Path.GetRelativePath(projektDir, file).Replace('\\', '/'), file));
+                    sourceFound = true;
+                }
+            }
             if (!sourceFound)
             {
                 // Konvention ohne src/: alle .hx-Dateien im Ordner.

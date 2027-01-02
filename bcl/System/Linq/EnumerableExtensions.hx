@@ -35,7 +35,7 @@ namespace System.Linq
             throw new InvalidOperationException("Kein Element erfüllt das Prädikat.");
         }
 
-        /// <summary>Liefert das erste Element oder den Typ-Default (0/null) bei einer leeren Sequenz.</summary>
+        /// <summary>Liefert das erste Element, sonst den Typ-Default — bei Referenz-Typen null; für Wert-Typ-Typ-Parameter ebenfalls null (Generics sind typgelöscht).</summary>
         public T FirstOrDefault()
         {
             foreach (T element in source)
@@ -46,7 +46,7 @@ namespace System.Linq
             return leer[0];
         }
 
-        /// <summary>Liefert das erste passende Element oder den Typ-Default (0/null).</summary>
+        /// <summary>Liefert das erste passende Element, sonst den Typ-Default (siehe oben — bei Wert-Typ-Typ-Parametern null).</summary>
         public T FirstOrDefault(Func<T, bool> predicate)
         {
             foreach (T element in source)

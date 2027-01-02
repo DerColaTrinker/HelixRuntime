@@ -59,6 +59,14 @@ public sealed class Heap
     {
         MaybeCollect();
         var array = new HelixArray(elementTypeRef, new object?[length]);
+        // Primitive Elemente defaulten zu 0/false (wie in .NET) — aber nur
+        // bei KONKRETEN Element-Typen; Typ-Parameter ("T") sind typgelöscht
+        // und bleiben null.
+        var standard = RuntimeType.StandardWertFür(elementTypeRef);
+        if (standard != null)
+        {
+            for (int i = 0; i < length; i++) { array.Data[i] = standard; }
+        }
         _objects.Add(array);
         TotalAllocations++;
         return array;

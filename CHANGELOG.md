@@ -63,6 +63,22 @@ Alle nennenswerten Änderungen an Helix/HCS. Das Projekt folgt
   generierten Test-Runner-Methoden heißen `RunN` (vorher `FühreN`), und
   die Test-Programme der Suite nutzen durchgehend englische Bezeichner
   (deutsche Kommentare, Meldungen und Ausgaben bleiben).
+- **BCL-Unit-Tests in HCS (`bcl/Tests/`):** die BCL testet sich in ihrer
+  eigenen Sprache — 74 Tests über Collections (List/Dictionary/Stack/
+  Queue/HashSet inkl. Stabilität des Sortierens und LIFO/FIFO-Reihen-
+  folge), String, StringBuilder, LINQ (inkl. Lazy-Beweise über einen
+  unbegrenzten Generator), yield (eingefrorene Frames, this-Capture,
+  yield break), JSON (Parse/TryParse/Roundtrip), IO (Datei/Streams/
+  Directory/Path, using bei Ausnahmen), Stopwatch/Environment, Reflection
+  und Math/Convert. Lauf: `helix test bcl/Tests`. Neue Konvention: Ordner
+  namens `Tests/` in einem Projekt enthalten die HCS-Unit-Tests und werden
+  vom Lib-/App-Build ausgeschlossen; die Suite führt die BCL-Tests als
+  eigenen End-to-End-Test aus.
+- **Array-Element-Defaults wie in .NET:** `new int[3]` startet bei 0,
+  `new bool[2]` bei false (konkrete Element-Typen; Typ-Parameter bleiben
+  wegen typgelöschter Generics null — siehe zurückgestellt).
+- **`helix doc` räumt auf:** `<summary>`-Tags aus ///-Texten werden beim
+  Rendern entfernt (beide Quell-Stile erzeugen sauberes Markdown).
 - **String.Trim: Leerraum wie in .NET** — Trim entfernt jetzt auch
   Zeilenumbrüche und Tabs (vorher nur Leerzeichen).
 - **Frame-Pool (VM):** Methodenaufrufe geben ihre Frames nach der

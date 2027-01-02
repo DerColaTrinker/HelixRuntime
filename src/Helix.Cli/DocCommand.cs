@@ -168,10 +168,11 @@ public static class DocCommand
         }
         sb.AppendLine();
 
-        // Doku (///-Text, mehrere Zeilen erhalten)
+        // Doku (///-Text, mehrere Zeilen erhalten; <summary>-Tags werden
+        // beim Rendern entfernt — beide Quell-Stile erzeugen sauberes Markdown)
         if (def.Doc.Length > 0)
         {
-            foreach (string line in def.Doc.Split('\n')) sb.AppendLine(line.Trim());
+            foreach (string line in def.Doc.Split('\n')) sb.AppendLine(BereinigeDoc(line.Trim()));
             sb.AppendLine();
         }
 
@@ -273,6 +274,12 @@ public static class DocCommand
     private static string firstLine(string doc)
     {
         int umbruch = doc.IndexOf('\n');
-        return umbruch < 0 ? doc.Trim() : doc[..umbruch].Trim();
+        return BereinigeDoc(umbruch < 0 ? doc.Trim() : doc[..umbruch].Trim());
+    }
+
+    /// <summary>Entfernt &lt;summary&gt;-Markup aus ///-Texten.</summary>
+    private static string BereinigeDoc(string text)
+    {
+        return text.Replace("<summary>", "").Replace("</summary>", "").Trim();
     }
 }

@@ -26,6 +26,18 @@ public static class TestHost
         throw new InvalidOperationException("Repository-Root (mit bcl/) nicht gefunden.");
     }
 
+    /// <summary>Das Repository-Root (für Tests, die Projektordner brauchen).</summary>
+    public static string RepoRoot => FindRepoRoot();
+
+    /// <summary>
+    /// Schreibt die kompilierte BCL in eine Temp-Datei und liefert den Pfad
+    /// (für CLI-Aufrufe mit --bcl).
+    /// </summary>
+    public static string WriteBclFile()
+    {
+        return WriteTemp("bcl-ref-" + Guid.NewGuid().ToString("N") + HelixFormat.LibExtension, BuildBcl());
+    }
+
     /// <summary>Kompiliert die Basisklassenbibliothek einmalig (Bootstrapping).</summary>
     public static byte[] BuildBcl()
     {
@@ -35,6 +47,7 @@ public static class TestHost
         string bclDir = Path.Combine(root, "bcl");
         var sources = Directory.EnumerateFiles(bclDir, "*.hx", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(bclDir, f).Replace('\\', '/'))
+            .Where(p => !p.StartsWith("Tests/", StringComparison.Ordinal))
             .OrderBy(p => p, StringComparer.Ordinal)
             .ToList();
 

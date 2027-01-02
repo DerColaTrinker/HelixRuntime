@@ -1485,6 +1485,17 @@ test public static void NurAufUnix()
 }
 ```
 
+**Tests-Ordner als Konvention:** Ein Ordner namens `Tests` in einem
+Projekt enthält die HCS-Unit-Tests des Projekts und wird vom Build
+ausgeschlossen — er läuft ausschließlich per `helix test`. Die BCL testet
+sich so selbst: `bcl/Tests/` enthält die Unit-Tests für Collections,
+String, StringBuilder, LINQ, yield, JSON, IO, Stopwatch, Environment,
+Reflection und Math/Convert:
+
+```bash
+helix test bcl/Tests      # die BCL-Unit-Tests (in HCS geschrieben)
+```
+
 ### Markdown-Doku aus dem Archiv
 
 Die ///-Texte liegen in der .hxa — `helix doc` liest sie (ohne die VM zu

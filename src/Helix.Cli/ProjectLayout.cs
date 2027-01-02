@@ -11,7 +11,12 @@ namespace Helix.Cli;
 /// </summary>
 public static class ProjectLayout
 {
-    /// <summary>Sammelt alle HCS-Quelldateien eines Projekts (mit relativen Pfaden).</summary>
+    /// <summary>
+    /// Sammelt alle HCS-Quelldateien eines Projekts (mit relativen Pfaden).
+    /// Ordner namens "Tests" werden übersprungen — dort liegen die HCS-
+    /// Unit-Tests des Projekts (laufen per "helix test"), sie gehören
+    /// nicht in die erzeugte Bibliothek/Anwendung.
+    /// </summary>
     public static List<(string RelativePath, string FullPath)> CollectSources(string projectDir)
     {
         var result = new List<(string, string)>();
@@ -22,6 +27,7 @@ public static class ProjectLayout
             foreach (string file in Directory.EnumerateFiles(srcDir, "*" + HelixFormat.SourceExtension, SearchOption.AllDirectories))
             {
                 string relative = Path.GetRelativePath(projectDir, file).Replace('\\', '/');
+                if (IstTestsPfad(relative)) continue;
                 result.Add((relative, file));
             }
         }
@@ -34,7 +40,8 @@ public static class ProjectLayout
                 string relative = Path.GetRelativePath(projectDir, file).Replace('\\', '/');
                 if (relative.StartsWith("bin/", StringComparison.Ordinal) ||
                     relative.StartsWith("obj/", StringComparison.Ordinal) ||
-                    relative.StartsWith("libs/", StringComparison.Ordinal))
+                    relative.StartsWith("libs/", StringComparison.Ordinal) ||
+                    IstTestsPfad(relative))
                 {
                     continue;
                 }
@@ -44,6 +51,13 @@ public static class ProjectLayout
 
         result.Sort((a, b) => string.CompareOrdinal(a.Item1, b.Item1));
         return result;
+    }
+
+    /// <summary>Ist der Pfad innerhalb eines Tests-Ordners ("Tests/…")?</summary>
+    private static bool IstTestsPfad(string relativePath)
+    {
+        return relativePath.StartsWith("Tests/", StringComparison.Ordinal)
+            || relativePath.Contains("/Tests/", StringComparison.Ordinal);
     }
 
     /// <summary>Alle Bibliotheken im libs/-Ordner des Projekts.</summary>

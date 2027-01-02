@@ -177,6 +177,7 @@ JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
 | Thema | Begründung |
 |---|---|
 | Verschachtelte Lambda-Bäume | Expression<Func<...>> im Körper des Baums — Compile() kann sie noch nicht ausführen |
+| `default(T)` für Wert-Typ-Typ-Parameter | Generics sind typgelöscht — der VM fehlt die Typ-Argument-Information im Methodenrumpf (`FirstOrDefault<int>` auf leerer Sequenz liefert null statt 0; konkrete Arrays wie `new int[3]` defaulten seit 2.0 korrekt) |
 | Threading / `async` | Größter VM-Umbau; Blocking-Modell reicht für die 2.0-Use-Cases |
 | Regex | BCL-Aufwand ohne Kernnutzen |
 | Selbst-Hosting (Compiler in HCS) | Eigenes Großprojekt |
@@ -195,7 +196,9 @@ JSON → `out`/`?.`/`??`/`is` (gemeinsam) → Sockets/HTTP + `Process.Start`
 ## 10. Qualitätsstandards (etabliert)
 
 - **Tests**: 80 End-to-End-Tests (eigener Runner ohne NuGet) — jede
-  Sprach- und BCL-Änderung kommt mit einem Test
+  Sprach- und BCL-Änderung kommt mit einem Test. Dazu die BCL-Unit-Tests
+  in HCS (`bcl/Tests/`, per `helix test bcl/Tests`): die Standardbibliothek
+  testet sich in ihrer eigenen Sprache.
 - **Konventionen**: Bezeichner englisch, Kommentare und Fehlermeldungen
   deutsch; ein Typ pro Datei (BCL); HCS-Dateien unter `bcl/` bzw. `src/`
 - **Dogfooding**: neue Features werden direkt in Beispielen und

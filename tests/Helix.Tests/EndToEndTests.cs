@@ -51,6 +51,7 @@ public static class EndToEndTests
         tests.Add(("Span<T> (sichere Puffer-Sichten)", TestSpanViews));
         tests.Add(("///-Dokumentation + Attribute (Reflection)", TestDocComments));
         tests.Add(("helix doc: Index + Typ-Dateien", TestDocCommand));
+        tests.Add(("BCL-Unit-Tests in HCS (bcl/Tests)", TestBclHcsTests));
         tests.Add(("Unit-Tests (test + Assert + Runner)", TestUnitTestSystem));
         tests.Add(("Normal-Build strippt test-Code", TestTestStripping));
         tests.Add(("Lambdas (=> Ausdruck/Block)", TestLambdas));
@@ -2326,6 +2327,16 @@ public static class EndToEndTests
             Directory.Delete(ordner, recursive: true);
             File.Delete(archivPfad);
         }
+    }
+
+    private static bool TestBclHcsTests()
+    {
+        // Die BCL-Unit-Tests (bcl/Tests/*.hx) per helix test ausführen —
+        // die BCL testet sich damit in ihrer eigenen Sprache.
+        string testsDir = Path.Combine(TestHost.RepoRoot, "bcl", "Tests");
+        var cliArgs = CliArguments.Parse(new[] { "test", testsDir, "--bcl", TestHost.WriteBclFile() });
+        int exit = Helix.Cli.TestCommand.Run(cliArgs);
+        return Check("BCL-Unit-Tests bestanden (Exit 0)", exit == 0, "Exit-Code " + exit.ToString());
     }
 
     private static bool TestUnitTestSystem()
